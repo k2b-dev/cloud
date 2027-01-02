@@ -63,12 +63,13 @@ const harness = () => {
     runStatus: "idle",
     runError: null,
     unreadCompletion: false,
-    createdByUserId: person.id,
     createdAt: "2026-11-08T00:00:00Z",
     updatedAt: "2026-11-08T00:00:00Z",
     place: { ref, title: "Marta" },
   };
   let active = true;
+  /** Who may use the chat. */
+  let chatPersonId = person.id;
   spyOn(categories, "isAccountCategoryAllowed").mockResolvedValue(true);
   spyOn(executions, "recordCapabilityExecution").mockResolvedValue("execution");
   const dispatch = mock<typeof dispatchCapability>(async (params) => {
@@ -98,7 +99,7 @@ const harness = () => {
     getConsent: async () => ({ allowed: consent, revision: 1 }),
     store: {
       getConversation: async ({ asker }: AiChatAskerInput) =>
-        asker && "storedPersonId" in asker && asker.storedPersonId === conversation.createdByUserId ? conversation : null,
+        asker && "storedPersonId" in asker && asker.storedPersonId === chatPersonId ? conversation : null,
       getConversationUnchecked: async () => conversation,
     },
     getUser: async () => (active ? person : null),
@@ -138,6 +139,9 @@ const harness = () => {
     },
     deactivate: () => {
       active = false;
+    },
+    giveChatTo: (personId: string) => {
+      chatPersonId = personId;
     },
   };
 };
@@ -193,7 +197,7 @@ test("read-only, inactive and foreign-owner chats reject forced place calls", as
   await expect(executeAiCapability(h.call)).rejects.toMatchObject({ code: "PLACE_REJECTED" });
   expect(h.calls).toEqual([]);
   const other = harness();
-  other.conversation.createdByUserId = PLACE_FIXTURE_PEOPLE.ben;
+  other.giveChatTo(PLACE_FIXTURE_PEOPLE.ben);
   await expect(executeAiCapability(other.call)).rejects.toMatchObject({ code: "PLACE_REJECTED" });
   expect(other.providerCalls).toEqual([]);
 });

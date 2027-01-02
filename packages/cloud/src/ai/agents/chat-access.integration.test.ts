@@ -10,9 +10,9 @@ import { createAccess } from "../../server/services/access";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
 import { serviceAccounts } from "../../services/service-accounts";
 import { createAiShortId } from "../short-id";
-import { prepareAgents } from "./agents.test-fixture";
+import { defaultAgentId, prepareAgents } from "./agents.test-fixture";
 import { CHAT_LEVELS, type ChatAccess, type ChatLevel, chatAccess, chatAccessSql, chatLevelReaches } from "./chat-access";
-import { addChat, asAccount, inBrowser, inEveryWay, WAYS } from "./chat-access.test-fixture";
+import { addChat, addRefusedChat, asAccount, inBrowser, inEveryWay, WAYS } from "./chat-access.test-fixture";
 import { AGENT_ACCESS_LEVELS, type AgentAccessLevel } from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
@@ -46,18 +46,12 @@ const TABLE = {
     "private: manage by group": { "manage by group": ["manage", "read"] },
     "private: stranger": {},
   },
-  "no agent": {
-    "started by the owner": { owner: "manage" },
-    "started by the account with use": { "account with use": "manage" },
-    "started by nobody": {},
-  },
   "must not exist": {
     "a private chat without its person": {},
-    "a private chat without its agent": {},
     "a team chat with a person": {},
     "a personal chat with a person": {},
   },
-} as const satisfies Record<AgentKind | "no agent" | "must not exist", Record<string, Row>>;
+} as const satisfies Record<AgentKind | "must not exist", Record<string, Row>>;
 type ChatName = { [Kind in keyof typeof TABLE]: keyof (typeof TABLE)[Kind] }[keyof typeof TABLE];
 
 const idOf = (rows: { id: string }[]) => {
@@ -157,17 +151,12 @@ databaseSuite()("who may use a chat", () => {
     await addChat({ agentId: (await agents.addTeam()).id });
 
     chats["the chat of the owner's agent"] = await addChat({ agentId: personal.owner });
-    // The person who started a chat has nothing from that alone.
-    chats["a chat that the group shares"] = await addChat({ agentId: shared.team, userId: people.stranger });
+    chats["a chat that the group shares"] = await addChat({ agentId: shared.team });
     for (const person of ["use", "use by group", "manage", "manage by group", "stranger"] as const)
-      chats[`private: ${person}`] = await addChat({ agentId: shared.private, privateTo: people[person], userId: people.owner });
-    chats["started by the owner"] = await addChat({ userId: people.owner });
-    chats["started by the account with use"] = await addChat({ accountId: accounts["account with use"] });
-    chats["started by nobody"] = await addChat({});
-    chats["a private chat without its person"] = await addChat({ agentId: shared.private, userId: people.use });
-    chats["a private chat without its agent"] = await addChat({ privateTo: people.owner, userId: people.owner });
-    chats["a team chat with a person"] = await addChat({ agentId: shared.team, privateTo: people.use });
-    chats["a personal chat with a person"] = await addChat({ agentId: personal.owner, privateTo: people.owner });
+      chats[`private: ${person}`] = await addChat({ agentId: shared.private, privateTo: people[person] });
+    chats["a private chat without its person"] = await addRefusedChat({ agentId: shared.private });
+    chats["a team chat with a person"] = await addRefusedChat({ agentId: shared.team, privateTo: people.use });
+    chats["a personal chat with a person"] = await addRefusedChat({ agentId: personal.owner, privateTo: people.owner });
   }, 60_000);
   afterAll(async () => {
     await settleBackgroundIndexBuilds();
@@ -175,7 +164,7 @@ databaseSuite()("who may use a chat", () => {
   }, 60_000);
 
   test("the table has a row for every kind of agent", () => {
-    expect(Object.keys(TABLE).sort()).toEqual([...Object.keys(AGENT_KINDS), "must not exist", "no agent"].sort());
+    expect(Object.keys(TABLE).sort()).toEqual([...Object.keys(AGENT_KINDS), "must not exist"].sort());
     expect(
       Object.values(TABLE)
         .flatMap((rows) => Object.keys(rows))
@@ -298,12 +287,10 @@ databaseSuite()("who may use a chat", () => {
     const account = await serviceAccounts.createOwnOfPerson({ name: "Example program", userId: mia, createdBy: mia });
     if (!account.ok) throw new Error(account.error.message);
     const [team, support] = [await agents.addTeam(), await agents.addPrivateChats()];
-    const own = await addChat({ accountId: account.data.id });
     const ids = [
       await addChat({ agentId: team.id }),
       await addChat({ agentId: support.id, privateTo: mia }),
       await addChat({ userId: mia }),
-      own,
     ];
     const bases = await Promise.all([team, support].map(({ id }) => grantAt(id, { type: "user", userId: mia }, "admin")));
     // Somebody else manages them too, so Mia can lose it.
@@ -321,22 +308,25 @@ databaseSuite()("who may use a chat", () => {
     const authority = await asAccount(account.data.id);
     const of = async () => [...(await levels(authority, ids)).values()].map(({ level }) => level);
     // It belongs to the person and still sees nothing of what is theirs alone.
-    expect(await of()).toEqual(["use", "none", "none", "manage"]);
+    expect(await of()).toEqual(["use", "none", "none"]);
     await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${bases[0]!}::uuid`;
-    expect(await of()).toEqual(["none", "none", "none", "manage"]);
+    expect(await of()).toEqual(["none", "none", "none"]);
     await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${mia}::uuid`;
-    expect(await of()).toEqual(["none", "none", "none", "none"]);
+    expect(await of()).toEqual(["none", "none", "none"]);
   });
 
   test("a locked, expired or disabled account has no chat any more, also behind an open request", async () => {
     const mia = await agents.addPerson();
     const agent = await agents.addPersonal(mia);
     const account = await addAccount();
-    const ids = [await addChat({ userId: mia }), await addChat({ agentId: agent.id }), await addChat({ accountId: account })];
+    const team = await agents.addTeam({
+      grants: [{ principal: { type: "service_account", serviceAccountId: account }, level: "read" }],
+    });
+    const ids = [await addChat({ agentId: agent.id }), await addChat({ agentId: team.id })];
     const [browser, byAgent, own] = [await inBrowser(mia), await asAccount(agent.accountId, mia), await asAccount(account)];
     const of = async (authority: RequestAuthority) => [...(await levels(authority, ids)).values()].map(({ level }) => level);
-    const theirs: ChatLevel[] = ["manage", "manage", "none"];
-    const nothing: ChatLevel[] = ["none", "none", "none"];
+    const theirs: ChatLevel[] = ["manage", "none"];
+    const nothing: ChatLevel[] = ["none", "none"];
     const both = async () => [await of(browser), await of(byAgent)];
     expect(await both()).toEqual([theirs, theirs]);
     await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${mia}::uuid`;
@@ -347,7 +337,7 @@ databaseSuite()("who may use a chat", () => {
     expect(await both()).toEqual([theirs, theirs]);
     await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${agent.accountId}::uuid`;
     expect(await both()).toEqual([theirs, nothing]);
-    expect(await of(own)).toEqual(["none", "none", "manage"]);
+    expect(await of(own)).toEqual(["none", "use"]);
     await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account}::uuid`;
     expect(await of(own)).toEqual(nothing);
   });
@@ -416,10 +406,9 @@ databaseSuite()("who may use a chat", () => {
     const ids: string[] = [];
     for (let index = 0; index < 60; index++)
       ids.push(
-        await addChat({
-          ...(below(4) ? { agentId: pick([...agentIds, ...personalAgents.map(({ id }) => id)]) } : {}),
+        await addRefusedChat({
+          agentId: pick([...agentIds, ...personalAgents.map(({ id }) => id)]),
           ...(below(2) ? { privateTo: pick(crowd) } : {}),
-          ...(below(3) ? { userId: pick(crowd) } : { accountId: pick(machines) }),
         }),
       );
     const seen = new Set<ChatLevel>();
@@ -447,17 +436,19 @@ databaseSuite()("who may use a chat", () => {
   });
 
   test("a list reads a person's chats from the indexes, among thousands of others", async () => {
-    // Other people with chats without an agent, and other agents with chats of their own.
+    // Other people with chats of their own agents, and shared agents with chats of their own.
     await sql`INSERT INTO auth.users (uid, provider, profile) SELECT 'crowd-' || n, 'local', 'user' FROM generate_series(1, 40) n`;
     for (let index = 0; index < 20; index++) {
       const agent = await agents.addTeam();
       await sql`INSERT INTO ai.conversations (short_id, title, agent_id) SELECT 'a' || ${index}::int || '-' || n, 'Chat', ${agent.id}::uuid
         FROM generate_series(1, 100) n`;
     }
-    await sql`INSERT INTO ai.conversations (short_id, title, agent_id, private_to)
-      SELECT 'p-' || uid, 'Chat', ${shared.private}::uuid, id FROM auth.users WHERE uid LIKE 'crowd-%'`;
-    await sql`INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-      SELECT 'c-' || uid || '-' || n, 'Chat', id FROM auth.users, generate_series(1, 75) n WHERE uid LIKE 'crowd-%'`;
+    await sql`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+      SELECT 'p-' || uid, 'Chat', ${shared.private}::uuid, id, true FROM auth.users WHERE uid LIKE 'crowd-%'`;
+    for (const { id } of await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid LIKE 'crowd-%'`) await defaultAgentId(id);
+    await sql`INSERT INTO ai.conversations (short_id, title, agent_id)
+      SELECT 'c-' || uid || '-' || n, 'Chat', agent.id FROM auth.users person JOIN ai.agents agent ON agent.owner_user_id = person.id,
+        generate_series(1, 75) n WHERE uid LIKE 'crowd-%'`;
     await sql`ANALYZE ai.conversations`.simple();
     const plan = async (authority: RequestAuthority) => {
       const list = chatAccessSql(authority, { atLeast: "read", alias: "chat" });
@@ -468,8 +459,8 @@ databaseSuite()("who may use a chat", () => {
       return lines.map((line) => line["QUERY PLAN"]).join("\n");
     };
     for (const [asker, indexes] of [
-      ["use by group / browser", ["idx_ai_conversations_owner_", "idx_ai_conversations_agent", "idx_ai_conversations_private_to"]],
-      ["account with use", ["idx_ai_conversations_account_sidebar", "idx_ai_conversations_agent"]],
+      ["use by group / browser", ["idx_ai_conversations_agent", "idx_ai_conversations_private_to"]],
+      ["account with use", ["idx_ai_conversations_agent"]],
     ] as const) {
       const text = await plan(authorities.get(asker)!);
       if (process.env.SHOW_CHAT_PLAN) console.log(`${asker}\n${text}`);
@@ -482,24 +473,20 @@ databaseSuite()("who may use a chat", () => {
     const [mia, tom] = [await agents.addPerson(), await agents.addPerson()];
     const own = await agents.addPersonal(mia);
     const [team, support] = [await agents.addTeam(), await agents.addPrivateChats()];
-    const [personal, common, ofMia, ofTom, plain] = [
-      await addChat({ agentId: own.id, userId: mia }),
-      await addChat({ agentId: team.id, userId: mia }),
-      await addChat({ agentId: support.id, privateTo: mia, userId: mia }),
-      await addChat({ agentId: support.id, privateTo: tom, userId: tom }),
-      await addChat({ userId: mia }),
+    const [personal, common, ofMia, ofTom] = [
+      await addChat({ agentId: own.id }),
+      await addChat({ agentId: team.id }),
+      await addChat({ agentId: support.id, privateTo: mia }),
+      await addChat({ agentId: support.id, privateTo: tom }),
     ];
     const left = async () => {
-      const found = await sql<
-        { id: string }[]
-      >`SELECT id FROM ai.conversations WHERE id IN ${sql([personal, common, ofMia, ofTom, plain])}`;
+      const found = await sql<{ id: string }[]>`SELECT id FROM ai.conversations WHERE id IN ${sql([personal, common, ofMia, ofTom])}`;
       return new Set(found.map(({ id }) => id));
     };
-    // The agent of the person goes with them, and so do its chats. A shared chat stays, and so does one without an agent.
+    // The agent of the person goes with them, and so do its chats. A shared chat stays.
     await sql`DELETE FROM auth.users WHERE id = ${mia}::uuid`;
-    expect(await left()).toEqual(new Set([common, ofTom, plain]));
-    expect((await chatAccess(await inBrowser(tom), plain)).level).toBe("none");
+    expect(await left()).toEqual(new Set([common, ofTom]));
     await sql`DELETE FROM ai.agents WHERE id IN ${sql([team.id, support.id])}`;
-    expect(await left()).toEqual(new Set([plain]));
+    expect(await left()).toEqual(new Set());
   });
 });

@@ -187,13 +187,18 @@ databaseSuite()("the personal agents of a person", () => {
     const anna = await agents.addPerson();
     const [one, two] = await three(anna);
     const addChat = (agent: Agent) =>
-      sql`INSERT INTO ai.conversations (short_id, title, created_by_user_id, agent_id)
-        VALUES (${`chat-${agent.shortId}`}, 'Example', ${anna}::uuid, ${agent.id}::uuid)`;
+      sql`INSERT INTO ai.conversations (short_id, title, agent_id)
+        VALUES (${`chat-${agent.shortId}`}, 'Example', ${agent.id}::uuid)`;
     for (const agent of [one, two]) await addChat(agent);
     expect(said(await deletePersonalAgent({ userId: anna, shortId: two.shortId }))).toBe("ok");
-    expect(await sql`SELECT short_id FROM ai.conversations WHERE created_by_user_id = ${anna}::uuid`.values()).toEqual([
+    expect(await sql`SELECT short_id FROM ai.conversations WHERE short_id LIKE 'chat-%' AND NOT is_main`.values()).toEqual([
       [`chat-${one.shortId}`],
     ]);
+    // Its main chat went with it as well, and that of every other agent stays.
+    const mainChats = await sql`SELECT agent_id FROM ai.conversations chat JOIN ai.agents agent ON agent.id = chat.agent_id
+      WHERE agent.owner_user_id = ${anna}::uuid AND chat.is_main`;
+    expect(mainChats).toHaveLength(2);
+    expect(await sql`SELECT 1 FROM ai.conversations WHERE agent_id = ${two.id}::uuid`).toHaveLength(0);
     expect(await accountOf(two)).toMatchObject({ status: "disabled" });
   });
 

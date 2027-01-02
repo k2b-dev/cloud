@@ -65,7 +65,7 @@ const fixture = async () => {
       },
     });
   const cleanup = async () => {
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
     await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   };
   return { userId, chat, authority, append, list, cleanup };

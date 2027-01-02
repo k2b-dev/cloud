@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { giveChatTo } from "./agents/agents.test-fixture";
 import { mapFixture } from "./map.test-fixture";
 import { aiMapToolResult } from "./map-contracts";
 import { AiMapConflict, aiMaps } from "./map-store";
@@ -24,7 +25,7 @@ const fixture = async () => {
     conversation,
     map,
     cleanup: async () => {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id=${owner}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id=${owner}::uuid`;
     },
   };
@@ -179,11 +180,11 @@ suite("Assistant durable map isolation", () => {
       await expect(
         aiMaps.save(a.conversation.id, { storedPersonId: a.owner }, { map: { ...a.map, revision: 2 } }, 1),
       ).rejects.toBeInstanceOf(AiMapConflict);
-      await sql`UPDATE ai.conversations SET created_by_user_id=${b.owner}::uuid WHERE id=${a.conversation.id}::uuid`;
+      await giveChatTo(a.conversation.id, b.owner);
       await expect(aiMaps.mutate(a.conversation.id, { storedPersonId: a.owner }, 2, a.map.id, async (before) => before)).rejects.toThrow(
         "MAP_FORBIDDEN",
       );
-      await sql`UPDATE ai.conversations SET created_by_user_id=${a.owner}::uuid WHERE id=${a.conversation.id}::uuid`;
+      await giveChatTo(a.conversation.id, a.owner);
     } finally {
       await a.cleanup();
       await b.cleanup();

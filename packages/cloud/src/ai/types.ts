@@ -203,9 +203,6 @@ export type AiConversation = {
   /** Public ID of the latest turn, which `runStatus` and `runError` describe; null before the first turn. */
   runTurnId?: string | null;
   unreadCompletion: boolean;
-  createdByUserId: string | null;
-  /** Null for person-owned and ownerless conversations. */
-  createdByServiceAccountId?: string | null;
   /** Application that explicitly launched this chat through `launchAssistant`; null for direct Assistant chats. */
   launchedByAppId?: string | null;
   /** Immutable tool ceiling for this conversation; null means unrestricted discovery. */
@@ -870,9 +867,15 @@ export type AiUsableConversation = { ok: true; conversation: AiConversation } | 
  * started or stopped.
  */
 export type AiConversationService = {
-  /** The new chat belongs to the asker. */
+  /**
+   * A new thread of an agent that the asker may use. An agent with private chats has one chat for each person: it is created
+   * here or found. A service account has no chats. Refusals are `AiConversationCreationError`. Only Core can create an agent
+   * for somebody who has none yet, so only Core calls this.
+   */
   createConversation(
     input: AiChatAskerInput & {
+      /** The public ID of the agent. Without it, the chat belongs to the default agent of the person for whom the request runs. */
+      agentShortId?: string;
       /** Stable identity for one logical creation; replay never creates a replacement. */
       requestId?: string;
       /** An explicit user-owned title, preserved by first-message naming and enrichment. */
@@ -889,7 +892,10 @@ export type AiConversationService = {
   ): Promise<AiConversation>;
   /** `read`. Opening a place never creates a chat. */
   findPlaceConversation(input: AiChatAskerInput & { ref: CloudResourceRef }): Promise<AiConversation | null>;
-  /** The chat belongs to the asker. Called only for the first sent message; concurrent calls reuse the active chat. */
+  /**
+   * A thread of the default agent of the person for whom the request runs. Called only for the first sent message; concurrent
+   * calls reuse the active chat.
+   */
   createPlaceConversation(
     input: AiChatAskerInput & {
       requestId?: string;
@@ -898,7 +904,7 @@ export type AiConversationService = {
   ): Promise<AiConversation>;
   /** `use` */
   archivePlaceConversation(input: AiChatAskerInput & { conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
-  /** `use` at the source. The copy belongs to the asker. */
+  /** `use` at the source. The copy is a thread of the same agent. A private chat cannot be copied. */
   forkConversation(
     input: AiChatAskerInput & {
       sourceConversationId: string;
@@ -908,7 +914,7 @@ export type AiConversationService = {
       draftOf?: RequestAuthority;
     },
   ): Promise<AiConversation>;
-  /** `read` */
+  /** `read`, and only the threads of the person's default agent, as in every list here. */
   listConversations(
     input: AiChatAskerInput & {
       search?: string;

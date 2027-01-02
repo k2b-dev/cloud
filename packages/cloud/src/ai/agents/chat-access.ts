@@ -118,19 +118,13 @@ export const agentsWithGrant = (subject: Asker["subject"], facts: KindFacts, lev
  * that holds decides, and without one it is `none`.
  *
  * Each case names all it needs, so a chat in a state that must not exist fits none of them: a private chat without its
- * person or without its agent, or a person in a chat whose agent has no private ones. Every `= ANY(ARRAY(…))` is looked up
- * once for the whole query, and the index of its column can answer it.
+ * person, or a person in a chat whose agent has no private ones. Every `= ANY(ARRAY(…))` is looked up once for the whole
+ * query, and the index of its column can answer it.
  */
 const chatCases = ({ subject, inPerson }: Asker, column: (name: string) => SQLQuery): ChatCase[] => {
   const [agentId, privateTo] = [column("agent_id"), column("private_to")];
   const cases: ChatCase[] = [];
   const add = (level: ChatLevel, holds: SQLQuery, reason: ChatLevelReason | null = null) => cases.push({ level, reason, holds });
-
-  const startedBy =
-    subject.type === "user"
-      ? sql`${column("created_by_user_id")} = ${subject.userId}::uuid`
-      : sql`${column("created_by_service_account_id")} = ${subject.serviceAccountId}::uuid`;
-  add("manage", sql`(${agentId} IS NULL AND ${privateTo} IS NULL AND ${startedBy})`);
 
   for (const facts of Object.values(AGENT_KINDS)) {
     if (facts.owned) {
@@ -205,8 +199,7 @@ export const chatAccess = async (
  * await sql`SELECT chat.id, ${chats.level} AS level FROM ai.conversations chat WHERE chat.archived_at IS NULL AND ${chats.condition}`;
  * ```
  *
- * Every way to a chat starts at an indexed column. The indexes of a person's chats without an agent cover only the chats
- * that are not archived, so a list of those says so, as above.
+ * Every way to a chat starts at an indexed column.
  */
 export const chatAccessSql = (
   authority: RequestAuthority | null,
@@ -258,8 +251,7 @@ export const storedPersonRestsSql = (userId: SQLQuery): SQLQuery =>
 
 /**
  * The person for whom a chat counts in usage, limits and reports, as an SQL value, or `NULL` for nobody: the person of a
- * personal agent, the one person of a private chat, and the person who started a chat without an agent. The chat of a team
- * counts for nobody, and neither does one that an account started.
+ * personal agent, and the one person of a private chat. The chat of a team counts for nobody.
  *
  * It never decides about access. It names a person also when they are locked or may not open the chat any more, and it names
  * nobody where many people may use a chat. Who may do something is asked with the functions above.
@@ -271,7 +263,6 @@ export const chatCountsForPersonSql = (alias: string): SQLQuery => {
     if (facts.owned) return [sql`WHEN ${isOfKind(facts)} AND ${privateTo} IS NULL THEN agent.owner_user_id`];
     return facts.privateChats ? [sql`WHEN ${isOfKind(facts)} THEN ${privateTo}`] : [];
   });
-  return sql`(CASE WHEN ${agentId} IS NOT NULL
-    THEN (SELECT CASE ${persons.reduce((all, each) => sql`${all} ${each}`, sql``)} END FROM ai.agents agent WHERE agent.id = ${agentId})
-    WHEN ${privateTo} IS NULL THEN ${column("created_by_user_id")} END)`;
+  return sql`(SELECT CASE ${persons.reduce((all, each) => sql`${all} ${each}`, sql``)} END
+    FROM ai.agents agent WHERE agent.id = ${agentId})`;
 };

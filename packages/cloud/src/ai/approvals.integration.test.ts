@@ -3,6 +3,7 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import type { AccessSubject } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestActor } from "../server/middleware/auth";
+import { defaultAgentId } from "./agents/agents.test-fixture";
 import {
   type AiToolApprovalChangeContext,
   forgetAiToolApproval,
@@ -96,7 +97,7 @@ const fixture = async () => {
         )
       )
     `;
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
     await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   };
   return { userId, actor, context, tool, events, preference, cleanup, accessSubject };
@@ -143,8 +144,8 @@ suite("remembered approval audit integration", () => {
         let conversationId: string | undefined;
         if (reach === "chat") {
           const [chat] = await sql<{ id: string }[]>`
-          INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-          VALUES (${createAiShortId()}, 'Approval reach', ${f.userId}::uuid) RETURNING id
+          INSERT INTO ai.conversations (short_id, title, agent_id)
+          VALUES (${createAiShortId()}, 'Approval reach', ${await defaultAgentId(f.userId)}::uuid) RETURNING id
         `;
           conversationId = chat!.id;
         }
@@ -182,8 +183,8 @@ suite("remembered approval audit integration", () => {
     const f = await fixture();
     try {
       const [chat] = await sql<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-        VALUES (${createAiShortId()}, 'Private chat text never enters audit', ${f.userId}::uuid) RETURNING id
+        INSERT INTO ai.conversations (short_id, title, agent_id)
+        VALUES (${createAiShortId()}, 'Private chat text never enters audit', ${await defaultAgentId(f.userId)}::uuid) RETURNING id
       `;
       const actor: RequestActor = {
         kind: "service_account",

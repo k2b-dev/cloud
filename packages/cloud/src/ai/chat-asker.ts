@@ -34,8 +34,20 @@ export const chatsOfAskerSql = (
     : chatAccessSql(asker, { atLeast, alias }).condition;
 
 /**
- * Who a new chat belongs to, and in whose name something is asked that only one person can answer: the person, also when a
- * program asks for them, or the service account with rights of its own.
+ * What the lists of the Assistant show until it has pages for every agent: the threads of the person's default agent. Its
+ * main chat is not among them, and neither is a chat of a team. Who may read a chat still decides the one rule.
+ */
+export const listedChatsSql = (asker: AiChatAsker, alias: string): SQLQuery => {
+  const subject = isStoredPerson(asker) ? { type: "user" as const, userId: asker.storedPersonId } : askerOf(asker)?.subject;
+  if (subject?.type !== "user") return sql`FALSE`;
+  // `chatsOfAskerSql` refuses an alias that is not a plain identifier.
+  return sql`(${chatsOfAskerSql(asker, { atLeast: "read", alias })} AND NOT ${sql.unsafe(`${alias}.is_main`)}
+    AND ${sql.unsafe(`${alias}.agent_id`)} = (SELECT agent.id FROM ai.agents agent WHERE agent.owner_user_id = ${subject.userId}::uuid AND agent.is_default))`;
+};
+
+/**
+ * In whose name a new chat begins, or something is asked that only one person can answer: the person, also when a program
+ * asks for them, or the service account with rights of its own.
  */
 export const identityOfAsker = (asker: AiChatAsker): { userId: string; accountId: null } | { userId: null; accountId: string } => {
   if (isStoredPerson(asker)) return { userId: asker.storedPersonId, accountId: null };
@@ -47,12 +59,6 @@ export const identityOfAsker = (asker: AiChatAsker): { userId: string; accountId
 /** Runs a query that locks and asks who may use the chat, and then asks it again without the lock. See `chatsOfAskerSql()`. */
 export const askUnderLock = async <Row>(find: (lock: boolean) => Promise<Row[]>): Promise<Row | undefined> =>
   (await find(true)).length > 0 ? (await find(false))[0] : undefined;
-
-/** The creations that this asker has asked for. A repeated request finds its chat here. */
-export const creationsOfAskerSql = (asker: AiChatAsker): SQLQuery => {
-  const { userId, accountId } = identityOfAsker(asker);
-  return userId ? sql`owner_user_id = ${userId}::uuid` : sql`owner_service_account_id = ${accountId}::uuid`;
-};
 
 /**
  * Somebody may not use a chat any more, asked again while it is locked. They get the answer for a chat that does not exist.

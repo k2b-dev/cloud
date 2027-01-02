@@ -104,7 +104,6 @@ function fixture() {
   const chat = () =>
     ({
       id: conversationId,
-      createdByUserId: owner,
       archivedAt: archived ? new Date().toISOString() : null,
       allowedTools,
     }) as AiConversation;

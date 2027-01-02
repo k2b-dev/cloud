@@ -841,7 +841,9 @@ suiteFor(
       test(`a person is removed from a chat that stays (${action}), the ${first} first: neither blocks the other`, async () => {
         const person = await agents.addPerson("Example leaving");
         sessions.set(person, await createTestSession(person));
-        const chat = await newChat(person);
+        // Only the chat of a shared agent stays when one of its people is removed.
+        const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: person }, level: "read" }] });
+        const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
         const [removed, kept, waiting] = [
           await attach(chat.id, person, "removed.txt", "1"),
           await attach(chat.id, person, "kept.txt", "2"),
@@ -852,9 +854,6 @@ suiteFor(
         const message = { key: crypto.randomUUID(), content: [kept, waiting], queue: true };
         const queued = await ask("POST", `/${chat.shortId}/turns`, message, person);
         expect(queued.status).toBe(200);
-        // No page opens such a chat yet: the person uses a shared agent, and somebody else started it.
-        const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: person }, level: "read" }] });
-        await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL, created_by_user_id = NULL WHERE id = ${chat.id}::uuid`;
         if (action === "upload into a full chat")
           await fill(chat, AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - (await aiConversationStoredBytes(sql, chat.id)));
         const files = `/${chat.shortId}/draft/files`;
@@ -882,7 +881,7 @@ suiteFor(
   /** An agent that Anna and Ben share, a chat with it, and the end of Anna's right while somebody else holds that chat. */
   const sharedChat = async () => {
     const team = await agents.addTeam({ grants: [anna, ben].map((userId) => ({ principal: { type: "user", userId }, level: "read" })) });
-    const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id, userId: ben }) }))!;
+    const chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
     const loses = (db: typeof sql) =>
       db`DELETE FROM auth.access WHERE user_id = ${anna}::uuid AND id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid)`;
     return { chat, loses };

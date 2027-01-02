@@ -14,6 +14,7 @@ import { approvalArgsDigest, approvalReviewDigest, approvals } from "../services
 import { toPgTextArray } from "../services/postgres";
 import { session as authSession } from "../services/session";
 import { createTestSession } from "../services/session/session.test-fixture";
+import { defaultAgentId } from "./agents/agents.test-fixture";
 import { streamAnswer } from "./answer-stream.test-fixture";
 import {
   forgetAiToolApproval,
@@ -537,14 +538,13 @@ suite("AI conversation store integration", () => {
       await expect(aiConversations.createConversation(input)).rejects.toThrow("no longer available");
       await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
       await expect(aiConversations.createConversation(input)).rejects.toThrow("no longer available");
-      const [count] = await sql<
-        { count: number }[]
-      >`SELECT count(*)::int AS count FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      const [count] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.conversations
+        WHERE agent_id = ${await defaultAgentId(userId)}::uuid AND NOT is_main`;
       expect(count!.count).toBe(0);
       const deliberate = await aiConversations.createConversation({ ...input, requestId: crypto.randomUUID() });
       expect(deliberate.id).not.toBe(chat.id);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${userId}::uuid, ${otherUserId}::uuid)`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${userId}::uuid, ${otherUserId}::uuid))`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherUserId}::uuid)`;
     }
   });
@@ -3417,8 +3417,8 @@ suite("AI conversation store integration", () => {
       const created: string[] = [];
       for (let index = 0; index < 12; index++) {
         const [row] = await tx<{ id: string }[]>`
-          INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-          VALUES (${createAiShortId()}, ${`Paging ${index}`}, ${userId}::uuid)
+          INSERT INTO ai.conversations (short_id, title, agent_id)
+          VALUES (${createAiShortId()}, ${`Paging ${index}`}, ${await defaultAgentId(userId)}::uuid)
           RETURNING id
         `;
         created.push(row!.id);

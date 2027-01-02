@@ -7,7 +7,7 @@ import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import * as deliveryRuntime from "@k2b/cloud/services/notifications/runtime";
-import { prepareAgents } from "../../../../../scripts/fixtures/agents";
+import { defaultAgentId, prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
@@ -29,7 +29,7 @@ import { app } from "./config";
 import type { CoreNotificationSender } from "./notifications";
 
 type Notice = Parameters<CoreNotificationSender["sendCodeReview"]>[0];
-const CHATS = ["own", "personal", "team", "private", "account", "foreign"] as const;
+const CHATS = ["own", "personal", "team", "private", "otherTeam", "foreign"] as const;
 type Chat = (typeof CHATS)[number];
 /** What Cloud may do for Anna in each chat while nobody sits there: her private chat is only read. */
 const READS: Chat[] = ["own", "personal", "team", "private"];
@@ -47,18 +47,16 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
   let teamId: string;
   let teamAccount: string;
   /**
-   * By the kind of the chat: without an agent, of Anna's agent, of a team in which she has "Use", her private chat,
-   * started by an account, and the chat of Ben.
+   * By the kind of the chat: of Anna's default agent, of a further agent of hers, of a team in which she has "Use", her
+   * private chat, of a team in which she has nothing, and the chat of Ben.
    */
   const chats = {} as Record<Chat, { id: string; shortId: string }>;
   let ordinal = 0;
 
-  const addChat = async (facts: { agentId?: string; privateTo?: string; userId?: string; accountId?: string }) => {
+  const addChat = async (agentId: string, privateTo: string | null = null) => {
     const shortId = createAiShortId();
-    const [chat] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
-      VALUES (${shortId}, 'Example chat', ${facts.agentId ?? null}::uuid, ${facts.privateTo ?? null}::uuid,
-        ${facts.userId ?? null}::uuid, ${facts.accountId ?? null}::uuid) RETURNING id`;
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+      VALUES (${shortId}, 'Example chat', ${agentId}::uuid, ${privateTo}::uuid, ${privateTo !== null}) RETURNING id`;
     if (!chat) throw new Error("The prepared chat is missing");
     return { id: chat.id, shortId };
   };
@@ -69,14 +67,14 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
     const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
     const team = await agents.addTeam({ grants: [use] });
-    chats.own = await addChat({ userId: anna });
+    chats.own = await addChat(await defaultAgentId(anna));
     const personal = await agents.addPersonal(anna);
     [annasAgent, teamId, teamAccount] = [personal.accountId, team.id, team.accountId];
-    chats.personal = await addChat({ agentId: personal.id, userId: anna });
-    chats.team = await addChat({ agentId: team.id, userId: ben });
-    chats.private = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: anna });
-    chats.account = await addChat({ accountId: team.accountId });
-    chats.foreign = await addChat({ userId: ben });
+    chats.personal = await addChat(personal.id);
+    chats.team = await addChat(team.id);
+    chats.private = await addChat((await agents.addPrivateChats({ grants: [use] })).id, anna);
+    chats.otherTeam = await addChat((await agents.addTeam()).id);
+    chats.foreign = await addChat(await defaultAgentId(ben));
   }, 60_000);
   afterAll(async () => {
     settings?.mockRestore();
@@ -199,6 +197,9 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     },
   };
 
+  /** These list the chats of the default agent only. */
+  const LISTS = ["ai.chats.search", "ai.chats.resources"];
+
   test("each query about chats answers for the person in every way, and for nobody else", async () => {
     for (const { id, shortId } of Object.values(chats)) {
       await aiConversations.indexConversationResources({
@@ -215,7 +216,8 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     const others = { ben: await inBrowser(ben), account: await asAccount(teamAccount) };
     for (const [name, finds] of Object.entries(QUERIES)) {
       const ask = (authority: RequestAuthority) => chatsWhere((chat) => finds(callFor(authority), chat));
-      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, READS]);
+      const shown: Chat[] = LISTS.includes(name) ? ["own"] : READS;
+      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, shown]);
       for (const state of ["locked", "expired"] as const)
         for (const [way, authority] of ways.slice(0, 1))
           expect([name, way, state, await whileAnnaIs(state, () => ask(authority))]).toEqual([name, way, state, []]);
@@ -274,7 +276,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     expect(await whileAnnaIs("locked", () => chatsWhere(countsFor(anna)))).toEqual(["own", "personal", "private"]);
   });
 
-  test("an answer is announced to the person for whom the chat counts, and to nobody for a team or an account", async () => {
+  test("an answer is announced to the person for whom the chat counts, and to nobody for a team", async () => {
     // The notification is stored as always, only nothing carries it to a browser.
     const enqueue = spyOn(deliveryRuntime, "enqueueNotificationDeliveries").mockResolvedValue();
     const recipients: Record<string, string | null> = {};
@@ -291,7 +293,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     } finally {
       enqueue.mockRestore();
     }
-    expect(recipients).toEqual({ own: anna, personal: anna, team: null, private: anna, account: null, foreign: ben });
+    expect(recipients).toEqual({ own: anna, personal: anna, team: null, private: anna, otherTeam: null, foreign: ben });
   });
 
   test("a turn learns the pages of Code from a chat that its person reads", async () => {

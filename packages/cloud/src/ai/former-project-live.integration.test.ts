@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { approvals } from "../services/approvals";
+import { migrateCloudAgents } from "./agents/agents-migrate";
 import { aiFileStore } from "./files-store";
 import { AiInvalidationSchema } from "./live-events";
 import { installReleaseLiveUpdates } from "./live-v0.102.test-fixture";
@@ -126,6 +127,11 @@ databaseSuite()("live updates after Projects", () => {
     await installReleaseLiveUpdates();
     expect(await projectTriggers()).toEqual(RELEASE_TRIGGERS);
   };
+  /** The part of a start that puts the functions and triggers of the chats in place. */
+  const migrateAi = async () => {
+    await migrateCloudAi();
+    await migrateCloudAgents();
+  };
   const startCurrentCore = async () => {
     const { runCoreSetup } = await import("../../../../apps/cloud/services/core/src/runtime-helpers");
     await runCoreSetup();
@@ -151,7 +157,7 @@ databaseSuite()("live updates after Projects", () => {
     for (const [table, rows] of Object.entries(before.rows)) expect({ table, empty: rows.length === 0 }).toEqual({ table, empty: false });
     expect(before.chats.filter((chat) => chat.project_id !== null)).toHaveLength(3);
     expect(before.rules.map((rule) => rule.name)).toEqual(
-      expect.arrayContaining(["conversations_project_id_fkey", "idx_ai_conversations_project_owner_updated"]),
+      expect.arrayContaining(["conversations_project_id_fkey", "idx_ai_conversations_project"]),
     );
 
     await startCurrentCore();
@@ -197,7 +203,7 @@ databaseSuite()("live updates after Projects", () => {
         "trigger ai_live_projects_changed",
       ]),
     );
-    await migrateCloudAi();
+    await migrateAi();
     expect(await naming()).toEqual([]);
   }, 60_000);
 
@@ -327,23 +333,23 @@ databaseSuite()("live updates after Projects", () => {
     expect(sent.filter((update) => update.key.startsWith("u:"))).toEqual([]);
   });
 
-  test("an older Core that starts again brings the old updates back without a failure, and the next current start ends them", async () => {
+  test("an older Core that starts again brings the old updates back and can change no chat, and the next current start ends that", async () => {
     const project = await sharedProject();
     const chat = await chatIn(project.id);
     await startOlderCore();
-    const old = await updatesOf(async () => {
-      await changeRights(project);
-      await sql`UPDATE ai.conversations SET title='Alt' WHERE id=${chat.id}::uuid`;
-    });
+    const old = await updatesOf(() => changeRights(project));
     expect(new Set(old.map((update) => update.key))).toContain(`u:${people.member}`);
-    expect(old.at(-1)?.payload.d).toMatchObject({ conversationId: chat.shortId, projectId: project.shortId });
+    // It looks for the person who started the chat, whom a chat does not name any more.
+    const write = (title: string) => sql`UPDATE ai.conversations SET title=${title} WHERE id=${chat.id}::uuid`;
+    await expect(write("Alt")).rejects.toThrow("created_by_user_id");
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.title).toBe("New chat");
     // Nothing of this form is read as an update any more. A page then loads its state again.
     for (const { payload } of old) if (payload.d) expect(AiInvalidationSchema.safeParse(payload.d).success).toBe(false);
 
-    await migrateCloudAi();
+    await migrateAi();
     expect(await projectTriggers()).toEqual([]);
     expect(await updatesOf(() => changeRights(project))).toEqual([]);
-    const [update, ...more] = await updatesOf(() => sql`UPDATE ai.conversations SET title='Neu' WHERE id=${chat.id}::uuid`);
+    const [update, ...more] = await updatesOf(() => write("Neu"));
     expect(more).toEqual([]);
     expect(update?.key).toBe(`u:${people.owner}`);
     expect(AiInvalidationSchema.parse(update?.payload.d)).toMatchObject({
@@ -354,9 +360,7 @@ databaseSuite()("live updates after Projects", () => {
 
   test("the update waits for a write that still calls the old functions, and no write fails meanwhile", async () => {
     const project = await sharedProject();
-    const chat = await chatIn(project.id);
     await startOlderCore();
-    await sql`DELETE FROM events.outbox`;
     const permission = (db: typeof sql, value: string) =>
       db`UPDATE auth.access SET permission=${value}::auth.permission_level WHERE id=${project.group}::uuid`;
     let migrated = false;
@@ -370,13 +374,12 @@ databaseSuite()("live updates after Projects", () => {
         migrated = true;
       });
       migration.catch(() => {});
-      // Somebody goes on writing into a chat and joining a group all the time.
+      // Somebody goes on joining and leaving a group all the time.
       writing = (async () => {
         while (!migrated) {
-          await sql`UPDATE ai.conversations SET title=${`Schritt ${written}`} WHERE id=${chat.id}::uuid`;
-          written += 1;
           await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${people.nested}::uuid,${groups.child}::uuid)`;
           await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${people.nested}::uuid`;
+          written += 1;
         }
       })();
       writing.catch(() => {});
@@ -396,9 +399,6 @@ databaseSuite()("live updates after Projects", () => {
     await writing;
     expect(await projectTriggers()).toEqual([]);
     expect(written).toBeGreaterThan(0);
-    // Each of these writes sent its one update, some still in the old form.
-    const own = (await updates()).filter(({ payload }) => payload.d && Reflect.get(payload.d, "conversationId") === chat.shortId);
-    expect(own).toHaveLength(written);
   }, 60_000);
 
   test("the migration of AI that finds nothing to remove waits for nobody who writes grants, groups or chats", async () => {

@@ -6,7 +6,7 @@ import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
 import { toPgTextArray, toPgUuidArray } from "../../services/postgres";
 import { prepareAgents } from "./agents.test-fixture";
 import { CHAT_LEVELS, type ChatLevel, chatCountsForPersonSql, chatLevelReaches, storedPersonChatAccessSql } from "./chat-access";
-import { addChat } from "./chat-access.test-fixture";
+import { addChat, addRefusedChat } from "./chat-access.test-fixture";
 import type { AgentAccessLevel } from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
@@ -32,18 +32,12 @@ const TABLE = {
     // Without "Use" they cannot open it any more, but what it cost still counts for them.
     "private: stranger": { may: {}, counts: "stranger" },
   },
-  "no agent": {
-    "started by the owner": { may: { owner: "manage" }, counts: "owner" },
-    "started by an account": { may: {}, counts: null },
-    "started by nobody": { may: {}, counts: null },
-  },
   "must not exist": {
     "a private chat without its person": { may: {}, counts: null },
-    "a private chat without its agent": { may: {}, counts: null },
     "a team chat with a person": { may: {}, counts: null },
     "a personal chat with a person": { may: {}, counts: null },
   },
-} as const satisfies Record<AgentKind | "no agent" | "must not exist", Record<string, Row>>;
+} as const satisfies Record<AgentKind | "must not exist", Record<string, Row>>;
 type ChatName = { [Kind in keyof typeof TABLE]: keyof (typeof TABLE)[Kind] }[keyof typeof TABLE];
 const ROWS: Record<string, Row> = Object.assign({}, ...Object.values(TABLE));
 
@@ -115,17 +109,12 @@ databaseSuite()("the questions about a chat without a request", () => {
     ];
     const [team, support] = [await agents.addTeam({ grants }), await agents.addPrivateChats({ grants })];
     chats["the chat of the owner's agent"] = await addChat({ agentId: personal.id });
-    // Whoever started a chat has nothing from that alone, and it does not count for them either.
-    chats["a chat that the group shares"] = await addChat({ agentId: team.id, userId: people.stranger });
+    chats["a chat that the group shares"] = await addChat({ agentId: team.id });
     for (const person of ["use", "use by group", "manage", "manage by group", "stranger"] as const)
-      chats[`private: ${person}`] = await addChat({ agentId: support.id, privateTo: people[person], userId: people.owner });
-    chats["started by the owner"] = await addChat({ userId: people.owner });
-    chats["started by an account"] = await addChat({ accountId: personal.accountId });
-    chats["started by nobody"] = await addChat({});
-    chats["a private chat without its person"] = await addChat({ agentId: support.id, userId: people.use });
-    chats["a private chat without its agent"] = await addChat({ privateTo: people.owner, userId: people.owner });
-    chats["a team chat with a person"] = await addChat({ agentId: team.id, privateTo: people.use });
-    chats["a personal chat with a person"] = await addChat({ agentId: personal.id, privateTo: people.owner });
+      chats[`private: ${person}`] = await addChat({ agentId: support.id, privateTo: people[person] });
+    chats["a private chat without its person"] = await addRefusedChat({ agentId: support.id });
+    chats["a team chat with a person"] = await addRefusedChat({ agentId: team.id, privateTo: people.use });
+    chats["a personal chat with a person"] = await addRefusedChat({ agentId: personal.id, privateTo: people.owner });
   }, 60_000);
   afterAll(async () => {
     await settleBackgroundIndexBuilds();
@@ -133,7 +122,7 @@ databaseSuite()("the questions about a chat without a request", () => {
   }, 60_000);
 
   test("the table has a row for every kind of agent", () => {
-    expect(Object.keys(TABLE).sort()).toEqual([...Object.keys(AGENT_KINDS), "must not exist", "no agent"].sort());
+    expect(Object.keys(TABLE).sort()).toEqual([...Object.keys(AGENT_KINDS), "must not exist"].sort());
     expect(Object.keys(ROWS).sort()).toEqual(Object.keys(chats).sort());
   });
 
@@ -200,7 +189,7 @@ databaseSuite()("the questions about a chat without a request", () => {
 
   test("a level or an alias that is not one is refused, with every kind of person", () => {
     for (const atLeast of ["none", "admin", ""])
-      for (const person of [people.owner, sql`c.created_by_user_id`])
+      for (const person of [people.owner, sql`c.private_to`])
         expect(() => storedPersonChatAccessSql(person, { atLeast: atLeast as "read", alias: "chat" })).toThrow("known level");
     expect(() => storedPersonChatAccessSql(people.owner, { atLeast: "read", alias: "chat; DROP" })).toThrow("alias");
     expect(() => chatCountsForPersonSql("chat; DROP")).toThrow("alias");

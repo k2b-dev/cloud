@@ -12,6 +12,7 @@ import {
   selectAssistantAiModel,
 } from "@k2b/cloud/ai";
 import {
+  AiChatGone,
   AiMessageQueueConflict,
   enqueueAiChatSend,
   prepareAiChatTurn,
@@ -301,6 +302,7 @@ export const aiChatSendAction = {
         (("errno" in cause && cause.errno === "55P03") || ("code" in cause && cause.code === "55P03"))
       )
         return fail({ code: "chat_busy", message: t.busy, status: 409 as const });
+      if (cause instanceof AiChatGone) return fail(err.notFound("Chat"));
       if (cause instanceof AiMessageQueueConflict) return fail({ code: "chat_busy", message: cause.message, status: 409 as const });
       if (cause instanceof AiQuotaError) return fail({ code: cause.code, message: cause.message, status: 409 as const });
       if (isAiSettingsError(cause))

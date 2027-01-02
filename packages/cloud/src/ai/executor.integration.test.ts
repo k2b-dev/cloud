@@ -26,9 +26,8 @@ import { panelContextConsent } from "../services/panel-context-consent";
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { normalizeLocale } from "../shared/locale";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { memoryOwnerOf, prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { reconcileAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, skill as appSkill, appSkillManifestHash, registerAppSkills } from "./app-skills";
 import { AI_WEBSITE_APPROVAL_TOOL, aiTurnAllowsRememberedApprovals, rememberAiToolApproval } from "./approvals";
@@ -3262,7 +3261,7 @@ suite("AI executor integration", () => {
 
     try {
       await aiMemories.create({
-        ...(await memoryOwnerForStoring({ agentId: null, userId })),
+        ...(await memoryOwnerOf(userId)),
         kind: "preference",
         content: "Prefers concise German answers.",
       });
@@ -3319,8 +3318,8 @@ suite("AI executor integration", () => {
     const agents = prepareAgents();
     const conversationIds: string[] = [];
     /** What the model is asked when the person writes in this chat. */
-    const askIn = async (chat: { agentId?: string }) => {
-      const conversationId = await addChat({ ...chat, userId });
+    const askIn = async (agentId: string) => {
+      const conversationId = await addChat({ agentId });
       conversationIds.push(conversationId);
       const requests: { messages: unknown[]; tools?: { function: { name: string } }[] }[] = [];
       onCompletionRequest = (body) => {
@@ -3360,11 +3359,11 @@ suite("AI executor integration", () => {
     };
 
     try {
-      const owner = await memoryOwnerForStoring({ agentId: null, userId });
+      const owner = await memoryOwnerOf(userId);
       await aiMemories.create({ ...owner, kind: "fact", content: "Keeps bees in Example Town." });
       const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId }, level: "admin" }] });
-      expect(await askIn({ agentId: owner.agentId })).toEqual({ memoryTool: true, entry: true });
-      expect(await askIn({ agentId: team.id })).toEqual({ memoryTool: false, entry: false });
+      expect(await askIn(owner.agentId)).toEqual({ memoryTool: true, entry: true });
+      expect(await askIn(team.id)).toEqual({ memoryTool: false, entry: false });
     } finally {
       onCompletionRequest = null;
       for (const id of conversationIds) await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;

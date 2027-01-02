@@ -3,7 +3,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services";
-import { prepareAgents } from "./agents/agents.test-fixture";
+import { giveChatTo, prepareAgents } from "./agents/agents.test-fixture";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { aiLiveChannels } from "./live";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
@@ -43,7 +43,7 @@ suiteFor(
   }, 30_000);
   beforeEach(async () => {
     setSystemTime(now);
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${owner}::uuid,${other}::uuid)`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${owner}::uuid,${other}::uuid))`;
     spyOn(runtime, "wakeAiMessageQueue").mockImplementation(() => {});
     spyOn(runtime, "prepareAiChatTurn").mockImplementation(async (input) => ({
       conversationId: input.conversationId,
@@ -229,7 +229,7 @@ suiteFor(
   test.each([
     ["is locked", (_chatId: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`],
     ["is expired", (_chatId: string) => sql`UPDATE auth.users SET account_expires='2000-01-01' WHERE id=${owner}::uuid`],
-    ["lost the chat", (chatId: string) => sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${chatId}::uuid`],
+    ["lost the chat", (chatId: string) => giveChatTo(chatId, other)],
     ["has only a private chat there", (chatId: string) => giveTo("private_chats", chatId)],
   ])("a due alarm of a person who %s sends nothing and stays to catch up", async (_, change) => {
     const own = await chat();

@@ -195,7 +195,6 @@ const chat = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: "2026-10-08T09:00:00.000Z",
   updatedAt: "2026-10-08T09:00:00.000Z",
 } satisfies ai.AiConversation;

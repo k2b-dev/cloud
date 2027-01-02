@@ -22,7 +22,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { session } from "../services/session/index";
 import { createTestAppSession, createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { memoryOwnerOf } from "./agents/agents.test-fixture";
 import { createAiApprovalPreferenceRoutes } from "./approval-routes";
 import { AI_WEBSITE_APPROVAL_TOOL, findRememberedAiToolApproval, hasRememberedAiToolApproval } from "./approvals";
 import * as assistantModels from "./assistant-models";
@@ -105,8 +105,8 @@ suite("global AI conversation boundaries", () => {
       return ((await response.json()) as { id: string }[]).map((memory) => memory.id);
     };
     try {
-      const owner = await memoryOwnerForStoring({ agentId: null, userId });
-      const other = await memoryOwnerForStoring({ agentId: null, userId: otherUserId });
+      const owner = await memoryOwnerOf(userId);
+      const other = await memoryOwnerOf(otherUserId);
       const noon = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at noon." });
       const dusk = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at dusk." });
       await aiMemories.create({ ...other, kind: "fact", content: "Drinks rooibos at dawn." });
@@ -192,7 +192,7 @@ suite("global AI conversation boundaries", () => {
       await sql`DELETE FROM ai.conversations WHERE short_id = ${created.id}`;
       expect((await post(body)).status).toBe(404);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${userId}::uuid, ${otherId}::uuid)`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${userId}::uuid, ${otherId}::uuid))`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherId}::uuid)`;
     }
   });
@@ -220,7 +220,7 @@ suite("global AI conversation boundaries", () => {
       expect(replay.status).toBe(201);
       expect(await replay.json()).toMatchObject({ id: first.id, title: "Neuer Chat" });
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

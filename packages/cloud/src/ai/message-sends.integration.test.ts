@@ -9,12 +9,15 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
-import { draftOf, writeDraft } from "./message-drafts.test-fixture";
-import { drainQueuedMessages } from "./message-queue";
+import { addChat, inBrowser, inEveryWay, WAYS } from "./agents/chat-access.test-fixture";
+import { AiChatGone } from "./chat-asker";
+import { draftOf } from "./message-drafts.test-fixture";
+import { drainQueuedMessages, enqueueChatMessage } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { AI_MESSAGE_QUEUE_LIMIT } from "./queue-contracts";
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
+import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 import type { AiConversationDraft } from "./types";
 import { tickAiWakeups } from "./wakeup-tick";
@@ -469,7 +472,7 @@ suiteFor(
           if (place === "their own chat") chat = await aiConversations.createConversation({ asker: { storedPersonId: id } });
           else {
             const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: id }, level: "read" }] });
-            await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL WHERE id = ${chat.id}::uuid`;
+            chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
           }
           const leaving = as("leaving");
           expect((await leaving("PUT", "/draft", { expectedRevision: 0, content: text("Seen text") })).status).toBe(200);
@@ -494,6 +497,201 @@ suiteFor(
           expect(await sql`SELECT 1 FROM auth.users WHERE id = ${id}::uuid`).toHaveLength(0);
           expect(await sql`SELECT 1 FROM ai.message_drafts WHERE user_id = ${id}::uuid`).toHaveLength(0);
         });
+  /** A chat of each kind in which `id` may write, as the current chat. */
+  const openChat = async (place: "their own chat" | "a chat of a shared agent" | "their private chat", id: string) => {
+    const grants = [{ principal: { type: "user" as const, userId: id }, level: "read" as const }];
+    const agentId = {
+      "their own chat": async () => undefined,
+      "a chat of a shared agent": async () => (await agents.addTeam({ grants })).id,
+      "their private chat": async () => (await agents.addPrivateChats({ grants })).id,
+    };
+    const agent = await agentId[place]();
+    const conversationId = await addChat(
+      agent ? { agentId: agent, ...(place === "their private chat" ? { privateTo: id } : {}) } : { userId: id },
+    );
+    chat = (await aiConversations.getConversationUnchecked({ conversationId }))!;
+    return { agentId: agent };
+  };
+  const remove = (id: string) =>
+    sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+      await deletePerson(tx, id);
+    });
+  for (const place of ["their own chat", "a chat of a shared agent", "their private chat"] as const)
+    for (const how of ["at once", "into the queue"] as const)
+      test(`a person is removed while their message without a draft is on its way ${how} in ${place}: the chat is gone for it, and nothing of it is stored`, async () => {
+        const gone = await anna(
+          "POST",
+          "/turns",
+          { key: crypto.randomUUID(), content: text("Nowhere") },
+          { ...chat, shortId: createAiShortId() },
+        );
+        expect(gone.status).toBe(404);
+        const words = `Last words ${how}`;
+        const begin = async () => {
+          const id = await agents.addPerson("Example leaving");
+          people.leaving = { id, token: await createTestSession(id) };
+          await openChat(place, id);
+          // Something is being answered, so the next message waits.
+          if (how === "into the queue") expect((await send({ content: text("First question") }, as("leaving"))).status).toBe(201);
+          return id;
+        };
+        const last = () => send({ content: text(words), ...(how === "into the queue" ? { queue: true } : {}) }, as("leaving"));
+        const removal = async (id: string): Promise<Answer | null> => (await remove(id), null);
+
+        let id = await begin();
+        // The message was let in and waits for its chat. The removal comes before it goes on.
+        const answers =
+          place === "a chat of a shared agent"
+            ? // The chat of a team stays, so the removal does not need it and is over first.
+              await inLockOrder<Answer | null>(chatLock, [last, () => removal(id)])
+            : // The removal has the person and waits for the chat; the message is let in and waits behind it.
+              await inLockOrder<Answer | null>(chatLock, [() => removal(id), last]);
+        const sent = answers.find((answer) => answer !== null)!;
+        expect({ status: sent.status, body: sent.body }).toEqual({ status: gone.status, body: gone.body });
+        expect(await times(words)).toBe(0);
+        const stays = (await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat.id}::uuid`).length;
+        expect(stays).toBe(place === "a chat of a shared agent" ? 1 : 0);
+
+        // The message comes first: it is stored, and goes with its chat unless others use that.
+        id = await begin();
+        expect((await last()).status).toBe(how === "at once" ? 201 : 200);
+        expect(await times(words)).toBe(1);
+        await remove(id);
+        expect(await times(words)).toBe(place === "a chat of a shared agent" ? 1 : 0);
+      });
+
+  // ---- messages that wait while nobody is there
+  const drain = () => drainQueuedMessages(async () => {}, chat.id);
+  const waiting = async () =>
+    (
+      await sql<{ status: string; error: string | null }[]>`SELECT status, error FROM ai.queued_messages
+      WHERE conversation_id = ${chat.id}::uuid AND status IN ('pending', 'failed') ORDER BY position`
+    ).map((row) => ({ ...row }));
+  const started = async (words: string) =>
+    (await sql`SELECT 1 FROM ai.messages WHERE conversation_id = ${chat.id}::uuid AND role = 'user' AND message::text LIKE ${`%${words}%`}`)
+      .length;
+
+  test("a message that its person wrote in a private chat starts when its turn comes, however it came to wait", async () => {
+    await openChat("their private chat", people.anna.id);
+    const ways: Record<string, (words: string) => Promise<Answer>> = {
+      "it waited": (words) => send({ content: text(words), queue: true }),
+      "it failed and was sent again": async (words) => {
+        const entry = await send({ content: text(words), queue: true });
+        await sql`UPDATE ai.queued_messages SET status = 'failed', error = 'dispatch_failed' WHERE id = ${entry.body.id}::uuid`;
+        return anna("POST", `/queue/${entry.body.id}/retry`);
+      },
+      "it was changed while it waited": async (words) => {
+        const entry = await send({ content: text("Other words"), queue: true });
+        return anna("PATCH", `/queue/${entry.body.id}`, { text: words });
+      },
+      "it came from the input": async (words) => {
+        const { revision } = await stored();
+        expect((await save(words, revision)).status).toBe(200);
+        return send({ draftRevision: revision + 1, queue: true });
+      },
+    };
+    for (const [way, write] of Object.entries(ways)) {
+      await busy();
+      const words = `Private words, ${way}`;
+      const answer = await write(words);
+      expect({ way, status: answer.status }).toEqual({ way, status: 200 });
+      await drain();
+      expect({ way, started: await started(words) }).toEqual({ way, started: 0 });
+      await finishTurn();
+      await drain();
+      expect({ way, started: await started(words), waiting: await waiting() }).toEqual({ way, started: 1, waiting: [] });
+      await finishTurn();
+    }
+    // The person asks for the same answer once more.
+    const [message] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.messages WHERE conversation_id = ${chat.id}::uuid
+      AND role = 'user' ORDER BY seq DESC LIMIT 1`;
+    expect((await anna("POST", `/messages/${message!.short_id}/retry`, {})).status).toBe(201);
+  });
+
+  test("no program and no agent puts a message into a private chat, also not for its person and not into the queue", async () => {
+    await openChat("their private chat", people.anna.id);
+    const authority = await inBrowser(people.anna.id);
+    const submission = (words: string) => ({
+      conversationId: chat.id,
+      modelId: "mock-sends",
+      userMessage: { role: "user" as const, content: text(words) },
+      runConfig: {
+        kind: "chat" as const,
+        input: words,
+        actor: authority.actor,
+        writerOrigin: { kind: "person" as const, id: people.anna.id },
+        toolSource: { kind: "none" as const },
+      },
+    });
+    await busy();
+    const ways = await inEveryWay(people.anna.id, (await agents.addPersonal(people.anna.id)).accountId);
+    for (const [way, { inPerson }] of Object.entries(WAYS)) {
+      const words = `Words of ${way}`;
+      const put = enqueueChatMessage(crypto.randomUUID(), { ...submission(words), asker: ways[way as keyof typeof WAYS] }, text(words));
+      if (inPerson) await put;
+      else await expect(put).rejects.toBeInstanceOf(AiChatGone);
+      expect({ way, times: await times(words) }).toEqual({ way, times: inPerson ? 1 : 0 });
+    }
+    // Work that names nobody who asks runs for a stored person, and that is never the person themselves.
+    for (const origin of [
+      { kind: "person" as const, id: people.anna.id },
+      { kind: "automation" as const, id: "example" },
+      { kind: "wakeup" as const, id: "example", scheduledAt: new Date(0).toISOString() },
+    ]) {
+      const input = submission("Work in the background");
+      await expect(
+        enqueueChatMessage(
+          crypto.randomUUID(),
+          { ...input, runConfig: { ...input.runConfig, writerOrigin: origin } },
+          text("Work in the background"),
+        ),
+      ).rejects.toBeInstanceOf(AiChatGone);
+    }
+    expect(await times("Work in the background")).toBe(0);
+  });
+
+  test("whoever loses a private chat while their message waits gets no answer, and gets it when they have the chat again", async () => {
+    const { agentId } = await openChat("their private chat", people.anna.id);
+    await busy();
+    await send({ content: text("Private words"), queue: true });
+    await finishTurn();
+    const grants = () => sql`SELECT access_id FROM ai.agent_access WHERE agent_id = ${agentId!}::uuid`;
+    const [grant] = await grants();
+    await sql`UPDATE auth.access SET user_id = ${people.ben.id}::uuid WHERE id = ${grant!.access_id}::uuid`;
+    await drain();
+    expect([await started("Private words"), await waiting()]).toEqual([0, [{ status: "pending", error: null }]]);
+    await sql`UPDATE auth.access SET user_id = ${people.anna.id}::uuid WHERE id = ${grant!.access_id}::uuid`;
+    await drain();
+    expect([await started("Private words"), await waiting()]).toEqual([1, []]);
+  });
+
+  test("in a chat of a team the message of somebody who may not use it any more says so, and holds up nobody for good", async () => {
+    const team = await agents.addTeam({
+      grants: [people.anna.id, people.ben.id].map((userId) => ({ principal: { type: "user" as const, userId }, level: "read" as const })),
+    });
+    chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
+    const ben = as("ben");
+    await busy();
+    const annas = await send({ content: text("Words of Anna"), queue: true });
+    await send({ content: text("Words of Ben"), queue: true }, ben);
+    await sql`DELETE FROM auth.access WHERE user_id = ${people.anna.id}::uuid
+      AND id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid)`;
+    await finishTurn();
+    await drain();
+    expect(await waiting()).toEqual([
+      { status: "failed", error: "not_allowed" },
+      { status: "pending", error: null },
+    ]);
+    // Nothing starts it again by itself, and Anna gets the answer for a chat that does not exist.
+    await drain();
+    expect(await started("Words of Anna")).toBe(0);
+    expect((await anna("POST", `/queue/${annas.body.id}/retry`)).status).toBe(404);
+    expect((await ben("DELETE", `/queue/${annas.body.id}`)).status).toBe(200);
+    await drain();
+    expect([await started("Words of Anna"), await started("Words of Ben"), await waiting()]).toEqual([0, 1, []]);
+  });
+
   test("the queue starts a message at the moment when the person takes it back: it is in one place", async () => {
     for (const first of ["start", "take back"] as const) {
       chat = await aiConversations.createConversation({ asker: { storedPersonId: people.anna.id } });
@@ -510,42 +708,13 @@ suiteFor(
     }
   });
 
-  // ---- what an older Core still writes during an update
-  test("the triggers stand in the database exactly as the migration writes them", async () => {
+  test("the trigger stands in the database exactly as the migration writes it", async () => {
     // `replaceTrigger` compares the texts: a difference would replace the trigger, with its lock, at every start.
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(new URL("./message-drafts-migrate.ts", import.meta.url), "utf8").replace(/" \+\n\s*"/g, "");
     const triggers = await sql<{ definition: string }[]>`SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger
-      WHERE tgname IN ('ai_live_message_drafts_changed', 'ai_former_chat_draft_written', 'ai_former_chat_draft_created')`;
-    expect(triggers).toHaveLength(3);
+      WHERE tgname = 'ai_live_message_drafts_changed'`;
+    expect(triggers).toHaveLength(1);
     for (const { definition } of triggers) expect(source).toContain(definition);
-  });
-  /** As the last release saves, and takes the text out when it sends it. */
-  const olderCoreWrites = (value: string | null) =>
-    sql`UPDATE ai.conversations SET draft_content = ${JSON.stringify(value === null ? [] : text(value))}::text::jsonb,
-      draft_revision = draft_revision + 1, draft_updated_at = now() WHERE id = ${chat.id}::uuid`;
-  test("a text that an older Core stores during the update arrives and never replaces a newer one", async () => {
-    await olderCoreWrites("Old page, first words");
-    expect(await stored()).toMatchObject({ content: text("Old page, first words"), revision: 1 });
-    await olderCoreWrites("Old page, more words");
-    expect(await stored()).toMatchObject({ content: text("Old page, more words"), revision: 2 });
-    // The new page goes on from it, and the old page saves once more.
-    await writeDraft(chat.id, people.anna.id, "New page");
-    await olderCoreWrites("Old page, last words");
-    const { content, revision } = await stored();
-    expect(content).toEqual([...text("New page"), ...text("\n\n"), ...text("Old page, last words")]);
-    expect(revision).toBeGreaterThan(3);
-    // The older Core sends its text: only that leaves the draft.
-    await olderCoreWrites(null);
-    expect(await stored()).toMatchObject({ content: text("New page") });
-  });
-  test("a chat that an older Core creates with a text brings it along; one without a person does not fail", async () => {
-    const [created] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
-      VALUES ('Old001', 'Example', ${people.anna.id}::uuid, '[{"type":"text","text":"Launch text"}]', 1, now()) RETURNING id`;
-    expect(await draftOf(created!.id, people.anna.id)).toMatchObject({ content: text("Launch text"), revision: 1 });
-    const [nobody] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, draft_content, draft_revision) VALUES ('Old002', 'Example', '[]', 1) RETURNING id`;
-    expect(await sql`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${nobody!.id}::uuid`).toHaveLength(0);
   });
 });

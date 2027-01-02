@@ -26,6 +26,9 @@ const messages = /* @__PURE__ */ i18n.define({
       },
       /** The title of a chat nobody named yet; automatic naming replaces it after the first answer. */
       newChat: "New chat",
+      newChatDeleted: "This chat was deleted. No new one was created.",
+      newChatNoPerson: "A service account has no chats of its own. Only people talk to an agent.",
+      privateChatCopy: "You cannot copy a private chat.",
       tableEmpty: "No matching rows.",
       chartUnavailable: "This chart cannot be shown.",
       chartLoadFailed: "The chart could not be loaded.",
@@ -500,6 +503,9 @@ const messages = /* @__PURE__ */ i18n.define({
         return `${labels[code] ?? code}${action ? ` ${action}` : ""}`;
       },
       newChat: "Neuer Chat",
+      newChatDeleted: "Dieser Chat wurde gelöscht. Es wurde kein neuer angelegt.",
+      newChatNoPerson: "Ein Dienstkonto hat keine eigenen Chats. Nur Menschen sprechen mit einem Agenten.",
+      privateChatCopy: "Einen privaten Chat kannst du nicht kopieren.",
       tableEmpty: "Keine passenden Zeilen.",
       chartUnavailable: "Dieses Diagramm kann nicht angezeigt werden.",
       chartLoadFailed: "Das Diagramm konnte nicht geladen werden.",

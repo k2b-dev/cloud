@@ -33,8 +33,8 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
   const agents = prepareAgents();
   let owner: string;
   let stranger: string;
-  /** By the kind of the chat: without an agent, of a personal agent, of a team, and started by an account. */
-  const chats = {} as Record<"own" | "personal" | "team" | "account", string>;
+  /** By the kind of the chat: of the default agent, of a further agent of the same person, and of two teams. */
+  const chats = {} as Record<"own" | "personal" | "team" | "otherTeam", string>;
   /** "Use" at the team, and a private chat of their own, where a stored person only reads. */
   let member: string;
   let privateChat: string;
@@ -42,15 +42,15 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
   beforeAll(async () => {
     database = await useMigratedDatabase("chat_owner_answers");
     [owner, stranger] = [await agents.addPerson("Example owner"), await agents.addPerson("Example stranger")];
+    chats.own = await addChat({ userId: owner });
     const personal = await agents.addPersonal(owner);
     member = await agents.addPerson("Example member");
     const use = { principal: { type: "user" as const, userId: member }, level: "read" as const };
     const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: owner }, level: "admin" }, use] });
     privateChat = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: member });
-    chats.own = await addChat({ userId: owner });
-    chats.personal = await addChat({ agentId: personal.id, userId: owner });
-    chats.team = await addChat({ agentId: team.id, userId: stranger });
-    chats.account = await addChat({ accountId: team.accountId });
+    chats.personal = await addChat({ agentId: personal.id });
+    chats.team = await addChat({ agentId: team.id });
+    chats.otherTeam = await addChat({ agentId: (await agents.addTeam()).id });
     spyOn(settings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture());
   }, 60_000);
   afterAll(async () => {
@@ -168,7 +168,7 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     },
     "a copy": {
       work: () => aiConversations.forkConversation({ sourceConversationId: chats.team, asker: { storedPersonId: member }, throughSeq: 1 }),
-      refused: "Source conversation no longer exists.",
+      refused: "The conversation from this request is no longer available.",
     },
     "an alarm": {
       work: async () => {
@@ -237,7 +237,7 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     for (const state of ["locked", "expired"] as const) expect(await whileOwnerIs(state, () => load(owner))).toEqual(nothing);
   });
 
-  const expectedPersons = () => ({ own: owner, personal: owner, team: null, account: null });
+  const expectedPersons = () => ({ own: owner, personal: owner, team: null, otherTeam: null });
 
   test("a call and a structured run without a person of their own count for the person of the chat", async () => {
     const [profile] = aiSettingsFixture().profiles;
@@ -286,7 +286,7 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
         { ...config, enabled: true, rules: [{ scope: "*", hours: 168, anchor: "1970-01-01T00:00:00.000Z", grants }] },
         owner,
       );
-      const turns = [await addTurn(chats.team, { assistantChat: true }), await addTurn(chats.account, { assistantChat: true })];
+      const turns = [await addTurn(chats.team, { assistantChat: true }), await addTurn(chats.otherTeam, { assistantChat: true })];
       expect(await list()).toEqual([]);
       turns.push(await addTurn(chats.personal, { assistantChat: true }));
       // Usage counts for them whatever their account is like now.

@@ -29,12 +29,13 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, askUnderLock, chatsOfAskerSql, creationsOfAskerSql, identityOfAsker } from "./chat-asker";
+import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
-import { copyMessageDraft, createMessageDraft, lockDraftPerson, takeMessageDraft } from "./message-drafts";
+import { copyMessageDraft, createMessageDraft, lockDraftPerson, saveMessageDraft, takeMessageDraft } from "./message-drafts";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
+import { AiConversationCreationError, createChat, requireNewChat } from "./new-chat";
 import { placeAiAttachments } from "./place-attachments";
 import { AI_MEMORY_LEARNING_DEFAULT_ENABLED } from "./prefs";
 import type { AiTurnBlock } from "./protocol";
@@ -157,7 +158,7 @@ export const recentSentResourceMarkersQuery = (asker: AiChatAsker) => sql<
 >`
       WITH conversations AS MATERIALIZED (
         SELECT chat.id FROM ai.conversations chat
-        WHERE ${chatsOfAskerSql(asker, { atLeast: "read", alias: "chat" })} AND chat.archived_at IS NULL
+        WHERE ${listedChatsSql(asker, "chat")} AND chat.archived_at IS NULL
         ORDER BY chat.updated_at DESC
         LIMIT ${RECENT_SENT_CONVERSATION_SCAN_LIMIT}
       ), recent_messages AS MATERIALIZED (
@@ -243,8 +244,6 @@ type ConversationRow = {
   latest_turn_completed_at?: Date | string | null;
   latest_turn_short_id?: string | null;
   enrich_fail_count: number | null;
-  created_by_user_id: string | null;
-  created_by_service_account_id: string | null;
   launched_by_app_id: string | null;
   allowed_tools: string[] | null;
   created_at: Date | string;
@@ -648,6 +647,35 @@ const visibleToTurn = (turnId?: string) => sql`(
   ))
 )`;
 
+/**
+ * What a read of a chat selects, by name: an open connection would fail once on a `SELECT *` from before a new column, and the
+ * texts of the search are large. `alias` names `ai.conversations` in the query.
+ */
+const CONVERSATION_COLUMNS = [
+  "id",
+  "short_id",
+  "title",
+  "title_source",
+  "place_type",
+  "place_id",
+  "place_title",
+  "description",
+  "description_source",
+  "keywords",
+  "pinned_at",
+  "archived_at",
+  "done",
+  "last_used_at",
+  "background_received_at",
+  "last_viewed_at",
+  "enrich_fail_count",
+  "launched_by_app_id",
+  "allowed_tools",
+  "created_at",
+  "updated_at",
+] as const satisfies readonly (keyof ConversationRow)[];
+const conversationColumns = (alias = "conversation") => sql.unsafe(CONVERSATION_COLUMNS.map((column) => `${alias}.${column}`).join(", "));
+
 const rowToConversation = (row: ConversationRow): AiConversation => ({
   place: row.place_type && row.place_id ? { ref: { type: row.place_type, id: row.place_id }, title: row.place_title ?? "" } : null,
   ...(row.activity ? { activity: row.activity } : {}),
@@ -679,8 +707,6 @@ const rowToConversation = (row: ConversationRow): AiConversation => ({
     (row.latest_turn_status === "completed" &&
       Boolean(row.latest_turn_completed_at) &&
       (!row.last_viewed_at || new Date(row.latest_turn_completed_at!).getTime() > new Date(row.last_viewed_at).getTime())),
-  createdByUserId: row.created_by_user_id,
-  createdByServiceAccountId: row.created_by_service_account_id,
   launchedByAppId: row.launched_by_app_id,
   allowedTools: row.allowed_tools ?? null,
   createdAt: iso(row.created_at),
@@ -883,7 +909,7 @@ const loadConversationSummary = async (
 ): Promise<AiConversation | null> => {
   const rows = await sql<ConversationRow[]>`
     SELECT
-      conversation.*,
+      ${conversationColumns()},
       ${effectiveDone()} AS is_done,
       latest.status AS latest_turn_status,
       ${browserWorkPending()} AS latest_browser_pending,
@@ -917,6 +943,15 @@ const loadConversationSummary = async (
 /** The condition of whoever asks for the chats under `alias`, at the level that the function needs. */
 const asked = (input: AiChatAskerInput, atLeast: "read" | "use", alias = "conversation") =>
   chatsOfAskerSql(input.asker, { atLeast, alias });
+
+const listed = (input: AiChatAskerInput, alias = "conversation") => listedChatsSql(input.asker, alias);
+
+/** The chat that a request has created, or an error when it is gone by now. */
+const createdChat = async (input: AiChatAskerInput, conversationId: string): Promise<AiConversation> => {
+  const conversation = await loadConversationSummary({ conversationId }, asked(input, "read"));
+  if (!conversation) throw new AiConversationCreationError("unavailable");
+  return conversation;
+};
 
 /** Holds an active chat until the end of the transaction, if the asker may use it. */
 const lockChatToUse = async (tx: SQL, input: AiChatAskerInput & { conversationId: string }): Promise<boolean> =>
@@ -1393,16 +1428,6 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
-export class AiConversationCreationError extends Error {
-  constructor(readonly reason: "conflict" | "unavailable") {
-    super(
-      reason === "conflict"
-        ? "This creation request was already used with different input."
-        : "The conversation from this request is no longer available.",
-    );
-  }
-}
-
 export class AiConversationRestoreConflict extends Error {
   constructor() {
     super("Archive the current chat at this place before restoring an older one.");
@@ -1425,8 +1450,6 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
 
 export const aiConversations: AiConversationService = {
   createConversation: async (input) => {
-    const { asker } = input;
-    const { userId, accountId } = identityOfAsker(asker);
     const normalized = {
       title: input.title?.trim() || input.defaultTitle?.trim() || "New chat",
       description: input.description?.trim() ?? "",
@@ -1435,123 +1458,70 @@ export const aiConversations: AiConversationService = {
       allowedTools: input.allowedTools ?? null,
       launchedByAppId: input.launchedByAppId?.trim() || null,
     };
-    const insert = async (db: SQL) => {
-      const rows = await withAiShortIdForDb(
-        db,
-        "idx_ai_conversations_short_id",
-        (attempt, shortId) => attempt<ConversationRow[]>`
-      INSERT INTO ai.conversations (
-        short_id,
-        title,
-        title_source,
-        description,
-        loaded_tools,
-        created_by_user_id,
-        created_by_service_account_id,
-        launched_by_app_id,
-        allowed_tools
-      )
-      VALUES (
-        ${shortId},
-        ${normalized.title},
-        ${input.title?.trim() ? "user" : "default"},
-        ${normalized.description},
-        ${toPgTextArray(input.preloadTools ?? [])}::text[],
-        ${userId}::uuid,
-        ${accountId}::uuid,
-        ${input.launchedByAppId?.trim() || null},
-        ${input.allowedTools === undefined ? null : toPgTextArray(input.allowedTools)}::text[]
-      )
-      RETURNING *
-      `,
-      );
-      const conversation = rowToConversation(rows[0]!);
-      if (input.draft?.content.length) await createMessageDraft(db, { ...input.draft, conversationId: conversation.id });
-      return conversation;
-    };
-    if (!input.requestId) return input.draft?.content.length ? sql.begin(insert) : insert(sql);
     // The replay identity is what the caller asked for; a default title follows the request's locale and may differ.
     // Requests hashed before Projects went away carry `projectId: null`: a repeated key must still find its chat.
     const hash = capabilityRequestHash({ ...normalized, projectId: null, title: input.title?.trim() || "New chat" });
-    return sql.begin(async (tx) => {
-      const reserved = await tx<{ request_id: string }[]>`
-        INSERT INTO ai.conversation_creations (owner_user_id, owner_service_account_id, request_id, input_hash)
-        VALUES (${userId}::uuid, ${accountId}::uuid, ${input.requestId}::uuid, ${hash})
-        ON CONFLICT DO NOTHING RETURNING request_id
-      `;
-      const [claim] = await tx<{ input_hash: string; conversation_id: string | null }[]>`
-        SELECT input_hash, conversation_id FROM ai.conversation_creations
-        WHERE ${creationsOfAskerSql(asker)} AND request_id = ${input.requestId}::uuid
-        FOR UPDATE
-      `;
-      if (!claim || claim.input_hash !== hash) throw new AiConversationCreationError("conflict");
-      if (!reserved.length) {
-        const [existing] = await tx<ConversationRow[]>`
-          SELECT conversation.* FROM ai.conversations conversation WHERE conversation.id = ${claim.conversation_id}::uuid
-            AND ${asked(input, "read")} AND conversation.archived_at IS NULL
-        `;
-        if (!existing) throw new AiConversationCreationError("unavailable");
-        return rowToConversation(existing);
+    const id = await createChat({ ...input, hash }, async (tx, agent, existing) => {
+      if (existing) {
+        await requireNewChat(tx, input, existing);
+        // A text that stands there already stays, and the caller hears about it.
+        if (input.draft?.content.length) await saveMessageDraft(tx, { ...input.draft, conversationId: existing, expectedRevision: 0 });
+        return existing;
       }
-      const conversation = await insert(tx);
-      await tx`UPDATE ai.conversation_creations SET conversation_id = ${conversation.id}::uuid
-        WHERE ${creationsOfAskerSql(asker)} AND request_id = ${input.requestId}::uuid`;
-      return conversation;
+      const [chat] = await withAiShortIdForDb(
+        tx,
+        "idx_ai_conversations_short_id",
+        (attempt, shortId) => attempt<{ id: string }[]>`
+          INSERT INTO ai.conversations (
+            short_id, title, title_source, description, loaded_tools, agent_id, private_to, is_main, launched_by_app_id, allowed_tools
+          )
+          VALUES (
+            ${shortId}, ${normalized.title}, ${input.title?.trim() ? "user" : "default"}, ${normalized.description},
+            ${toPgTextArray(normalized.preloadTools)}::text[], ${agent.id}::uuid, ${agent.privateTo}::uuid, ${agent.privateTo !== null},
+            ${normalized.launchedByAppId}, ${normalized.allowedTools && toPgTextArray(normalized.allowedTools)}::text[]
+          )
+          ON CONFLICT (agent_id, private_to) WHERE is_main DO NOTHING RETURNING id`,
+      );
+      if (!chat) return null;
+      await requireNewChat(tx, input, chat.id);
+      if (input.draft?.content.length) await createMessageDraft(tx, { ...input.draft, conversationId: chat.id });
+      return chat.id;
     });
+    return createdChat(input, id);
   },
 
   findPlaceConversation: async (input) => {
     const { ref } = input;
     const [row] = await sql<{ id: string }[]>`
       SELECT conversation.id FROM ai.conversations conversation
-      WHERE ${asked(input, "read")} AND conversation.archived_at IS NULL
+      WHERE ${listed(input)} AND conversation.archived_at IS NULL
         AND conversation.place_type = ${ref.type} AND conversation.place_id = ${ref.id}
     `;
     return row ? loadConversationSummary({ conversationId: row.id }, asked(input, "read")) : null;
   },
 
   createPlaceConversation: async (input) => {
-    const { requestId, place } = input;
-    const { asker } = input;
-    const { userId, accountId } = identityOfAsker(asker);
-    return sql.begin(async (tx) => {
-      if (requestId) {
-        const hash = capabilityRequestHash({ ref: place.ref });
-        const reserved = await tx<{ request_id: string }[]>`
-          INSERT INTO ai.conversation_creations(owner_user_id, owner_service_account_id, request_id, input_hash)
-          VALUES (${userId}::uuid, ${accountId}::uuid, ${requestId}::uuid, ${hash})
-          ON CONFLICT DO NOTHING RETURNING request_id`;
-        const [claim] = await tx<{ input_hash: string; conversation_id: string | null }[]>`
-          SELECT input_hash, conversation_id FROM ai.conversation_creations
-          WHERE ${creationsOfAskerSql(asker)} AND request_id = ${requestId}::uuid FOR UPDATE`;
-        if (!claim || claim.input_hash !== hash) throw new AiConversationCreationError("conflict");
-        if (!reserved.length) {
-          const [existing] = await tx<ConversationRow[]>`SELECT conversation.* FROM ai.conversations conversation
-            WHERE conversation.id = ${claim.conversation_id}::uuid AND ${asked(input, "read")} AND conversation.archived_at IS NULL`;
-          if (!existing) throw new AiConversationCreationError("unavailable");
-          return rowToConversation(existing);
-        }
-      }
+    const { place } = input;
+    const id = await createChat({ ...input, hash: capabilityRequestHash({ ref: place.ref }) }, async (tx, agent) => {
       const [row] = await withAiShortIdForDb(
         tx,
         "idx_ai_conversations_short_id",
-        (db, shortId) => db<ConversationRow[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, created_by_service_account_id, title, place_type, place_id, place_title)
-        VALUES (${shortId}, ${userId}::uuid, ${accountId}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title})
-        ON CONFLICT (${userId ? sql`created_by_user_id` : sql`created_by_service_account_id`}, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
+        (db, shortId) => db<{ id: string }[]>`
+        INSERT INTO ai.conversations (short_id, agent_id, title, place_type, place_id, place_title)
+        VALUES (${shortId}, ${agent.id}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title})
+        ON CONFLICT (agent_id, private_to, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
           DO UPDATE SET place_title = EXCLUDED.place_title
-        RETURNING *
+        RETURNING id
       `,
       );
       if (!row) throw new Error("Could not create the place chat.");
+      await requireNewChat(tx, input, row.id);
       await tx`INSERT INTO ai.conversation_resource_refs (conversation_id, resource_type, resource_id, title)
         VALUES (${row.id}::uuid, ${place.ref.type}, ${place.ref.id}, ${place.title})
         ON CONFLICT (conversation_id, resource_type, resource_id) DO UPDATE SET title = EXCLUDED.title`;
-      if (requestId)
-        await tx`UPDATE ai.conversation_creations SET conversation_id = ${row.id}::uuid
-        WHERE ${creationsOfAskerSql(asker)} AND request_id = ${requestId}::uuid`;
-      return rowToConversation(row);
+      return row.id;
     });
+    return createdChat(input, id);
   },
 
   archivePlaceConversation: async (input) => {
@@ -1562,26 +1532,24 @@ export const aiConversations: AiConversationService = {
   },
 
   forkConversation: async (input) => {
-    const { userId, accountId } = identityOfAsker(input.asker);
-    return sql.begin(async (tx) => {
+    const id = await sql.begin(async (tx) => {
       const source = await askUnderLock(
-        (lock) => tx<{ title: string }[]>`
-          SELECT conversation.title FROM ai.conversations conversation
+        (lock) => tx<{ title: string; is_private: boolean }[]>`
+          SELECT conversation.title, conversation.private_to IS NOT NULL AS is_private FROM ai.conversations conversation
           WHERE conversation.id = ${input.sourceConversationId}::uuid AND ${asked(input, "use")} ${lock ? tx`FOR SHARE` : tx``}
         `,
       );
-      if (!source) throw new Error("Source conversation no longer exists.");
+      if (!source) throw new AiConversationCreationError("unavailable");
+      if (source.is_private) throw new AiConversationCreationError("no_threads");
       const rows = await withAiShortIdForDb(
         tx,
         "idx_ai_conversations_short_id",
-        (attempt, shortId) => attempt<ConversationRow[]>`
-          INSERT INTO ai.conversations (
-            short_id, title, description, created_by_user_id, created_by_service_account_id, allowed_tools
-          )
-          SELECT
-            ${shortId}, ${input.title?.trim() || source.title}, description, ${userId}::uuid, ${accountId}::uuid, allowed_tools
+        // The copy is a thread of the same agent, so what the agent has learned never reaches anybody else with it.
+        (attempt, shortId) => attempt<{ id: string; short_id: string }[]>`
+          INSERT INTO ai.conversations (short_id, title, description, agent_id, allowed_tools)
+          SELECT ${shortId}, ${input.title?.trim() || source.title}, description, agent_id, allowed_tools
           FROM ai.conversations WHERE id = ${input.sourceConversationId}::uuid
-          RETURNING *
+          RETURNING id, short_id
         `,
       );
       const target = rows[0];
@@ -1626,8 +1594,9 @@ export const aiConversations: AiConversationService = {
           sourceConversationId: input.sourceConversationId,
           conversationId: target.id,
         });
-      return rowToConversation(target);
+      return target.id;
     });
+    return createdChat(input, id);
   },
 
   listConversations: async (input) => {
@@ -1645,7 +1614,7 @@ export const aiConversations: AiConversationService = {
           : sql`conversation.pinned_at DESC NULLS LAST, conversation.updated_at DESC, conversation.created_at DESC, conversation.id DESC`;
       return sql<ConversationRow[]>`
       SELECT
-        conversation.*,
+        ${conversationColumns()},
         ${effectiveDone()} AS is_done,
         latest.status AS latest_turn_status,
         ${browserWorkPending()} AS latest_browser_pending,
@@ -1660,7 +1629,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND ${asked(input, "read")}
+        AND ${listed(input)}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${refs.length === 0}::boolean OR NOT EXISTS (
@@ -1706,15 +1675,15 @@ export const aiConversations: AiConversationService = {
       Math.max(1, Math.min(Math.trunc(limit ?? AI_SIDEBAR_CONVERSATIONS_MAX), AI_SIDEBAR_CONVERSATIONS_MAX + 1));
     // The rows come first: a person can read many more chats than the sidebar shows, and each part below is asked per chat.
     const rows = await sql<ConversationRow[]>`
-      SELECT conversation.*, ${effectiveDone()} AS is_done,
+      SELECT ${conversationColumns()}, ${effectiveDone()} AS is_done,
         latest.status AS latest_turn_status, ${browserWorkPending()} AS latest_browser_pending,
         latest.error AS latest_turn_error, latest.completed_at AS latest_turn_completed_at, latest.short_id AS latest_turn_short_id,
         jsonb_build_object('completed', COALESCE(progress.completed,0), 'total', COALESCE(progress.total,0),
           'step', progress.step, 'tool', ai.sidebar_tool_label(latest.live_blocks)->>'label') AS activity
       FROM (
-        SELECT conversation.* FROM ai.conversations conversation
+        SELECT ${conversationColumns()} FROM ai.conversations conversation
         WHERE (${conversationPlaceFilter(input.place)})
-          AND ${asked(input, "read")}
+          AND ${listed(input)}
           AND conversation.archived_at IS NULL AND NOT ${effectiveDone()}
         ORDER BY conversation.pinned_at DESC NULLS LAST, conversation.last_used_at DESC, conversation.id
         LIMIT ${sidebarLimit(input.limit)}
@@ -1754,7 +1723,7 @@ export const aiConversations: AiConversationService = {
           : sql`conversation.pinned_at DESC NULLS LAST, conversation.updated_at DESC, conversation.created_at DESC, conversation.id DESC`;
       return sql<ConversationRow[]>`
       SELECT
-        conversation.*,
+        ${conversationColumns()},
         ${effectiveDone()} AS is_done,
         latest.status AS latest_turn_status,
         ${browserWorkPending()} AS latest_browser_pending,
@@ -1769,7 +1738,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND ${asked(input, "read")}
+        AND ${listed(input)}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${pattern}::text IS NULL
@@ -1807,7 +1776,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND ${asked(input, "read")}
+        AND ${listed(input)}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${pattern}::text IS NULL
@@ -1853,14 +1822,14 @@ export const aiConversations: AiConversationService = {
         LEFT JOIN LATERAL (SELECT status, completed_at, live_blocks FROM ai.turns
           WHERE conversation_id = conversation.id AND NOT COALESCE(run_config ? 'background', false)
           ORDER BY created_at DESC, id DESC LIMIT 1) latest ON TRUE
-        WHERE ${asked(input, "read")} AND conversation.archived_at IS NULL
+        WHERE ${listed(input)} AND conversation.archived_at IS NULL
       ) SELECT count(*) FILTER (WHERE unread)::int AS unread,
         count(*) FILTER (WHERE attention)::int AS attention,
         count(*) FILTER (WHERE place)::int AS places,
         count(*) FILTER (WHERE place AND unread)::int AS place_unread,
         count(*) FILTER (WHERE place AND attention)::int AS place_attention,
         EXISTS (SELECT 1 FROM ai.conversations archived
-          WHERE ${asked(input, "read", "archived")} AND archived.archived_at IS NOT NULL) AS has_archived
+          WHERE ${listed(input, "archived")} AND archived.archived_at IS NOT NULL) AS has_archived
         FROM owned
     `;
     return {
@@ -2017,7 +1986,7 @@ export const aiConversations: AiConversationService = {
       FROM ai.conversation_resource_refs indexed
       JOIN ai.conversations conversation ON conversation.id = indexed.conversation_id
       LEFT JOIN ai.turns source_turn ON source_turn.id = indexed.source_turn_id
-      WHERE ${asked(input, "read")}
+      WHERE ${listed(input)}
         AND conversation.archived_at IS NULL
         AND (${conversationPlaceFilter(input.place)})
         AND (${pattern}::text IS NULL OR LOWER(COALESCE(indexed.title, '') || ' ' || indexed.resource_type || ' ' || indexed.resource_id || ' ' || conversation.title) LIKE ${pattern})
@@ -2288,7 +2257,7 @@ export const aiConversations: AiConversationService = {
       )
       SELECT id FROM restored
     `.catch((error: unknown) => {
-      if (isUniqueViolation(error, "idx_ai_conversations_active_place")) throw new AiConversationRestoreConflict();
+      if (isUniqueViolation(error, "uniq_ai_conversations_place")) throw new AiConversationRestoreConflict();
       throw error;
     });
     return rows[0] ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
@@ -2315,7 +2284,7 @@ export const aiConversations: AiConversationService = {
     // Failure backoff: 5min * 2^fail_count, capped at 2^7 (~10.7h).
     // A manual reindex (conversationId set) skips the dirty and backoff checks.
     const rows = await sql<(ConversationRow & { dirty_as_of: string })[]>`
-      SELECT c.*, c.updated_at::text AS dirty_as_of
+      SELECT ${conversationColumns("c")}, c.updated_at::text AS dirty_as_of
       FROM ai.conversations c
       WHERE c.archived_at IS NULL
         AND (${onlyId}::uuid IS NULL OR c.id = ${onlyId}::uuid)
@@ -3044,7 +3013,7 @@ export const aiConversations: AiConversationService = {
       >`
         SELECT archived_at, queue_held_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE
       `;
-      if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
+      if (!conversation) throw new AiChatGone();
       // Before every other question: a second attempt learns what became of the first one, whatever has changed since.
       if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
       // The dispatcher's snapshot can predate archiving; an archived chat starts no queued turn.

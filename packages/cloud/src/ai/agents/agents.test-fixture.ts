@@ -6,6 +6,7 @@ import { createAiShortId } from "../short-id";
 import { AGENT_RESOURCE_TYPE, type Agent, type AgentAccessLevel, type AgentPlaceLevel, type AgentRuleLevel } from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 import { addMainChats } from "./main-chats";
+import { ensureDefaultAgent } from "./personal-agents";
 
 type Prepared = {
   name?: string;
@@ -16,6 +17,32 @@ type Shared = Prepared & {
   grants?: { principal: Principal; level: AgentAccessLevel }[];
   places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
 };
+
+/** The default agent of a person, which Cloud creates when it is missing. A chat without another agent belongs to it. */
+export const defaultAgentId = async (userId: string, db: typeof sql = sql): Promise<string> => {
+  const agent = await ensureDefaultAgent({ userId }, { db });
+  if (!agent.ok) throw new Error(agent.error.message);
+  return agent.data.id;
+};
+
+/** Whose memories a chat of the default agent of this person uses. */
+export const memoryOwnerOf = async (userId: string, db?: typeof sql) => ({ agentId: await defaultAgentId(userId, db), userId });
+
+/**
+ * Moves a chat to another agent. Cloud never does that: a chat keeps its agent. Here it is the shortest way in which somebody
+ * loses or gets exactly one chat, such as while their message waits.
+ */
+export const moveChat = (chatId: string, to: { agentId: string; privateTo?: string }): Promise<void> =>
+  sql.begin(async (tx) => {
+    // Past the trigger that refuses it.
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    await tx`UPDATE ai.conversations SET agent_id = ${to.agentId}::uuid, private_to = ${to.privateTo ?? null}::uuid,
+      is_main = ${to.privateTo !== undefined} WHERE id = ${chatId}::uuid`;
+  });
+
+/** Takes this one chat from everybody and gives it to the default agent of `userId`. */
+export const giveChatTo = async (chatId: string, userId: string): Promise<void> =>
+  moveChat(chatId, { agentId: await defaultAgentId(userId) });
 
 /** An account with all rights of its person acts only under a mandate that is active now. This writes one and returns its id. */
 export const addMandate = async (accountId: string, personId: string): Promise<string> => {

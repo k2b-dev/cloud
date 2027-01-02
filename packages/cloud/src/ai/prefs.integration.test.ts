@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { defaultAgentId, memoryOwnerOf } from "./agents/agents.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { AI_ABOUT_LIMITS, aiUserPrefs } from "./prefs";
 import { createAiShortId } from "./short-id";
@@ -39,15 +39,15 @@ const learningChosenAt = async (userId: string) => {
 /** A completed private-chat turn with one workflow receipt, written the way an earlier release left it. */
 const insertLegacyTurn = async (userId: string) => {
   const [conversation] = await sql<{ id: string }[]>`
-    INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-    VALUES (${createAiShortId()}, ${userId}::uuid, 'Legacy learning') RETURNING id
+    INSERT INTO ai.conversations (short_id, agent_id, title)
+    VALUES (${createAiShortId()}, ${await defaultAgentId(userId)}::uuid, 'Legacy learning') RETURNING id
   `;
   const [turn] = await sql<{ id: string }[]>`
     INSERT INTO ai.turns (short_id, conversation_id, status, run_config, completed_at)
     VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 'completed', ${JSON.stringify({ kind: "chat", input: [] })}::jsonb, now())
     RETURNING id
   `;
-  const { agentId } = await memoryOwnerForStoring({ agentId: null, userId });
+  const { agentId } = await memoryOwnerOf(userId);
   await sql`
     INSERT INTO ai.memory_workflow_evidence (agent_id, user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)
     VALUES (${agentId}::uuid, ${userId}::uuid, ${turn!.id}::uuid, ${conversation!.id}::uuid, 'mail.conversation.search', 'mail.mailbox', 'BoxLegacy')

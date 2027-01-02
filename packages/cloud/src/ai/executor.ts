@@ -1123,9 +1123,12 @@ export class AiTurnExecutor {
     const appToolsEnabled = toolActor !== null && defaultToolSource?.appTools === true;
     let toolAuthority: Awaited<ReturnType<typeof resolveAiCapabilityActor>> | null = null;
     try {
-      toolAuthority = toolActor
-        ? await resolveAiCapabilityActor({ conversationId, persistedActor: material.actor, store: aiConversations })
-        : null;
+      // Also for a model without tools: a person who is gone or may not open the chat any more gets no answer.
+      const authority =
+        material.actor?.kind === "user"
+          ? await resolveAiCapabilityActor({ conversationId, persistedActor: material.actor, store: aiConversations })
+          : null;
+      if (toolActor) toolAuthority = authority;
     } catch (error) {
       signal.removeEventListener("abort", onSignal);
       await this.finalize(
@@ -1160,10 +1163,7 @@ export class AiTurnExecutor {
     const remembers = config.toolSource?.kind === "default" ? await chatMemoryOwner(conversationId) : null;
     const memoryPrefs = remembers && (remembers.userId === user?.id ? prefs : await aiUserPrefs.get(remembers.userId));
     const memoryActive = Boolean(memoryPrefs?.memoryEnabled);
-    const memory =
-      memoryActive && remembers?.agentId
-        ? await aiMemories.selectHot({ agentId: remembers.agentId, userId: remembers.userId }, query)
-        : null;
+    const memory = memoryActive && remembers ? await aiMemories.selectHot(remembers, query) : null;
     const timeZone = String((await coreSettings.get<string>("app.timezone")) || "").trim() || "UTC";
     const promptLocale = normalizeLocale(config.locale ?? (await coreSettings.get<string>("app.locale")));
     // Skills are an Assistant/default-tool capability. Custom and structured

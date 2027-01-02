@@ -112,6 +112,7 @@ import {
   messageSendHash,
   messageSendKeyOf,
 } from "./message-sends";
+import { AiConversationCreationError } from "./new-chat";
 import { dismissAiNextMessage } from "./next-message-store";
 import { type AiPageReader, aiMessagesForPage, aiTurnForPage } from "./page-view-level";
 import { loadPlaceAssistant } from "./place-assistant";
@@ -156,7 +157,6 @@ import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool } from "./ski
 import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
-  AiConversationCreationError,
   AiConversationRestoreConflict,
   aiConversations,
   claimAiToolCheck,
@@ -435,6 +435,26 @@ export const aiRoutes = (() => {
     const found = await aiConversations.getConversationToUse({ shortId, asker: ctx.authority, archived });
     if (found.ok) return found.conversation;
     return found.reason === "only_in_person" ? refuseProgram(c) : notFound(c);
+  };
+
+  /** The answer when no chat was created or copied. Any other failure goes on. */
+  const refuseNewChat = (c: Context<AuthContext>, error: unknown) => {
+    if (!(error instanceof AiConversationCreationError)) throw error;
+    const t = aiChatMessages(getLocale(c));
+    switch (error.reason) {
+      case "conflict":
+        return respond(c, fail(err.conflict(error.message)));
+      case "unavailable":
+        return respond(c, fail({ ...err.notFound("Conversation"), message: t.newChatDeleted }));
+      case "no_person":
+        return respond(c, fail(err.forbidden(t.newChatNoPerson)));
+      case "no_agent":
+        return respond(c, fail(err.notFound("Agent")));
+      case "only_in_person":
+        return refuseProgram(c);
+      case "no_threads":
+        return respond(c, fail({ ...err.conflict("Conversation"), message: t.privateChatCopy }));
+    }
   };
 
   const loadTurn = (conversation: AiConversation, shortId: string | undefined): Promise<AiTurn | null> =>
@@ -782,10 +802,7 @@ export const aiRoutes = (() => {
           } catch (error) {
             const refused = messageDraftRefusal(c, error);
             if (refused) return refused;
-            if (error instanceof AiConversationCreationError) {
-              return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-            }
-            throw error;
+            return refuseNewChat(c, error);
           }
         }
         const draft = await prepareLaunchDraft(body, resourceContext(c), appAccessAuthority(c));
@@ -833,6 +850,7 @@ export const aiRoutes = (() => {
           const conversation = await aiConversations.createConversation({
             requestId: body.requestId,
             asker: ctx.authority,
+            agentShortId: body.agentId,
             title: body.title,
             // An untitled chat, such as one from `cld assistant chats create`, is named in the caller's language.
             defaultTitle: aiChatMessages(getLocale(c)).newChat,
@@ -843,10 +861,7 @@ export const aiRoutes = (() => {
           });
           return respond(c, ok(await withFormerDraft(c, conversation)), 201);
         } catch (error) {
-          if (error instanceof AiConversationCreationError) {
-            return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
-          }
-          throw error;
+          return messageDraftRefusal(c, error) ?? refuseNewChat(c, error);
         }
       })
       .get("/conversations/:conversationId", async (c) => {
@@ -1516,13 +1531,20 @@ export const aiRoutes = (() => {
         }
 
         const body = c.req.valid("json");
-        const forked = await aiConversations.forkConversation({
-          sourceConversationId: conversation.id,
-          throughSeq: target.seq,
-          asker: ctx.authority,
-          title: body.title ?? conversation.title,
-          ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
-        });
+        let forked: AiConversation;
+        try {
+          forked = await aiConversations.forkConversation({
+            sourceConversationId: conversation.id,
+            throughSeq: target.seq,
+            asker: ctx.authority,
+            title: body.title ?? conversation.title,
+            ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
+          });
+        } catch (error) {
+          // Somebody deleted the chat meanwhile, or took the right to it away.
+          if (error instanceof AiConversationCreationError && error.reason === "unavailable") return notFound(c);
+          return refuseNewChat(c, error);
+        }
         return respond(
           c,
           ok(

@@ -20,6 +20,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
 import { loadCurrentUser } from "../services/session/user";
+import * as settings from "../services/settings";
 import { createCoreApiRouter } from "./index";
 
 /**
@@ -36,21 +37,25 @@ import { createCoreApiRouter } from "./index";
 const ASKERS = ["the owner", "a program of the owner", "a stranger", "a service account"] as const;
 type Asker = (typeof ASKERS)[number];
 const CHATS = {
-  "started by the owner": {
+  "of the owner's agent": {
     "the owner": "manage",
     "a program of the owner": "manage",
     "a stranger": "none",
     "a service account": "none",
   },
-  // These routes refuse every account without a person, and a chat of its own is no exception.
-  "started by the service account": {
+  // These routes refuse every account without a person, also where it has "Use".
+  "of a team with the service account": {
     "the owner": "none",
     "a program of the owner": "none",
     "a stranger": "none",
     "a service account": "none",
   },
-  // No page opens a private chat yet (#7686).
-  "private to the owner": { "a program of the owner": "read", "a stranger": "none", "a service account": "none" },
+  "private to the owner": {
+    "the owner": "manage",
+    "a program of the owner": "read",
+    "a stranger": "none",
+    "a service account": "none",
+  },
 } as const satisfies Record<string, Partial<Record<Asker, ChatLevel>>>;
 type ChatName = keyof typeof CHATS;
 
@@ -92,6 +97,8 @@ type Entry = {
   gate?: keyof typeof GATES;
   /** The status for a program that may use the chat, where only the person gets an answer. */
   program?: number;
+  /** The status for the person in their private chat, where it differs. */
+  inPrivate?: number;
   /** What a program hears in a private chat, where it does not hear that only the person may write there. */
   inPersonOnly?: "as nowhere";
   /** The status for a chat that does not exist, 404 when not named. */
@@ -195,6 +202,8 @@ const ROUTES: Record<string, Entry> = {
   "POST /ai/conversations/:conversationId/messages/:messageId/fork": {
     needs: "use",
     answers: 200,
+    // A person has one chat with such an agent, and no copy of it.
+    inPrivate: 409,
     call: (c) => ({ path: at(c, `/messages/${c.answer}/fork`), body: {} }),
   },
   "POST /ai/conversations/:conversationId/compact": { needs: "use", answers: 409, call: (c) => ({ path: at(c, "/compact"), body: {} }) },
@@ -541,6 +550,7 @@ const tokens = {} as Record<Asker, string>;
 let somebodyElse: string;
 let accountId: string;
 let privateAgentId: string;
+let teamAgentId: string;
 const chats: string[] = [];
 
 const TABLES = ["messages", "turns", "files", "queued_messages", "message_drafts", "message_draft_files", "dictations", "maps", "wakeups"];
@@ -561,10 +571,12 @@ const addContent = async (name: ChatName): Promise<Content> => {
   const owner = people["the owner"];
   const user = await loadCurrentUser({ userId: owner });
   if (!user) throw new Error("The prepared person is missing");
+  // A person has one private chat with an agent, so the one of the question before goes.
+  if (name === "private to the owner") await sql`DELETE FROM ai.conversations WHERE agent_id = ${privateAgentId}::uuid`;
   const chatId = await addChat(
     {
-      "started by the owner": { userId: owner },
-      "started by the service account": { accountId },
+      "of the owner's agent": { userId: owner },
+      "of a team with the service account": { agentId: teamAgentId },
       "private to the owner": { agentId: privateAgentId, privateTo: owner },
     }[name],
   );
@@ -572,7 +584,7 @@ const addContent = async (name: ChatName): Promise<Content> => {
   const content: Content = {
     chat: "",
     chatId,
-    personId: name === "started by the service account" ? somebodyElse : owner,
+    personId: name === "of a team with the service account" ? somebodyElse : owner,
     turn: createAiShortId(),
     turnId: crypto.randomUUID(),
     question: createAiShortId(),
@@ -628,7 +640,7 @@ const addContent = async (name: ChatName): Promise<Content> => {
         ${JSON.stringify({ kind: "person", userId: owner })}::text::jsonb, 'Example')`;
   });
   // Nobody can put a message into the queue of a chat that is not theirs.
-  if (name !== "started by the service account") {
+  if (name !== "of a team with the service account") {
     const later = { role: "user" as const, content: [{ type: "text" as const, text: "Later" }] };
     const runConfig = { kind: "chat" as const, input: "Later", actor };
     const message = { conversationId: chatId, asker: await inBrowser(owner), modelId: "example", runConfig, userMessage: later };
@@ -649,6 +661,8 @@ const ask = async (route: string, { path, body, form }: Call, asker: Asker) => {
     headers: { Authorization: `Bearer ${tokens[asker]}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
+  // It says nothing about a chat, so it must never pass as the answer for one that does not exist.
+  if (response.status === 429) throw new Error(`${route} was not asked: too many requests`);
   if (!response.headers.get("content-type")?.includes("text/event-stream")) return { status: response.status, text: await response.text() };
   await response.body?.cancel();
   return { status: response.status, text: "a stream" };
@@ -662,6 +676,8 @@ suiteFor(
   useRegisteredTestApp("core", { kind: "signedIn" });
   beforeAll(async () => {
     await initializeTestPlatform();
+    // Each route gets many requests within a moment.
+    await settings.set("security.rate_limit_per_second", 100_000);
     people["the owner"] = await agents.addPerson("Anna Example");
     people["a stranger"] = await agents.addPerson("Ben Example");
     somebodyElse = await agents.addPerson("Clara Example");
@@ -671,6 +687,8 @@ suiteFor(
     accountId = organizationAccount.data.id;
     const mayUse = { principal: { type: "user" as const, userId: user.id }, level: "read" as const };
     privateAgentId = (await agents.addPrivateChats({ grants: [mayUse] })).id;
+    const accountUses = { principal: { type: "service_account" as const, serviceAccountId: accountId }, level: "read" as const };
+    teamAgentId = (await agents.addTeam({ grants: [accountUses] })).id;
     const browserSignIn = await createTestBrowserSignIn(user.id);
     const program = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: "Example program" });
     const account = await serviceAccountCredentials.createStandaloneApiToken({
@@ -704,7 +722,8 @@ suiteFor(
     test.each(Object.entries(ROUTES))(
       "%s",
       async (route, entry) => {
-        const { needs, call, answers, gate = "every person", program = answers, inPersonOnly, missing = 404, before } = entry;
+        const { needs, call, answers, gate = "every person", program = answers, inPrivate = answers } = entry;
+        const { inPersonOnly, missing = 404, before } = entry;
         const [found, expected]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
         for (const [name, asker, level] of everyQuestion()) {
           const content = await addContent(name);
@@ -723,7 +742,8 @@ suiteFor(
           const key = `${asker}, chat ${name}`;
           const answer = `${given.status} ${given.text.slice(0, 300)}`;
           if (passesGate && chatLevelReaches(level, needs)) {
-            const status = asker === "a program of the owner" ? program : answers;
+            const inPerson = name === "private to the owner" ? inPrivate : answers;
+            const status = asker === "a program of the owner" ? program : inPerson;
             // What a program may not do changes nothing either.
             expected[key] = status === answers ? status : `${status}, nothing changed`;
             found[key] = given.status !== status ? answer : status === answers ? status : `${status}, ${unchanged}`;
@@ -756,7 +776,9 @@ suiteFor(
       for (const [route, path] of Object.entries(lists)) {
         const { text } = await ask(route, { path }, asker);
         const shown = text.includes(route === "GET /approvals" ? content.approval : content.chat);
-        expect({ route, asker, name, shown }).toEqual({ route, asker, name, shown: chatLevelReaches(level, "read") });
+        // The lists of chats show those of the default agent only.
+        const listed = route === "GET /approvals" || name === "of the owner's agent";
+        expect({ route, asker, name, shown }).toEqual({ route, asker, name, shown: listed && chatLevelReaches(level, "read") });
       }
     }
   });

@@ -536,20 +536,20 @@ databaseSuite()("jobs of agents", () => {
   test("a job and its chat belong to the same agent, whoever writes and also at the same moment", async () => {
     const FOREIGN = "23514 A job and its chat belong to the same agent";
     const [own, other] = [await agents.addTeam(), await agents.addTeam()];
-    const [chat, ofOther, ofToday] = [await jobs.addChat(own.id), await jobs.addChat(other.id), await jobs.addChat()];
+    const [chat, ofOther] = [await jobs.addChat(own.id), await jobs.addChat(other.id)];
     const person = await agents.addPerson();
     const write = (db: SQL, conversationId: string) =>
       db`INSERT INTO ai.agent_jobs (agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id)
         VALUES (${own.id}::uuid, ${conversationId}::uuid, 'message', ${crypto.randomUUID()}, ${"0".repeat(64)}, 'person', ${person}::uuid)`;
-    const move = (db: SQL, conversationId: string, agentId: string | null) =>
+    const move = (db: SQL, conversationId: string, agentId: string) =>
       db`UPDATE ai.conversations SET agent_id = ${agentId}::uuid WHERE id = ${conversationId}::uuid`;
 
-    for (const foreign of [ofOther, ofToday]) expect(await answer(write(sql, foreign))).toBe(FOREIGN);
+    expect(await answer(write(sql, ofOther))).toBe(FOREIGN);
     expect(await answer(write(sql, chat))).toBe("accepted");
-    for (const agentId of [other.id, null]) expect(await answer(move(sql, chat, agentId))).toBe(CHAT_KEPT);
+    expect(await answer(move(sql, chat, other.id))).toBe(CHAT_KEPT);
     expect(await answer(move(sql, chat, own.id))).toBe("accepted");
     for (const level of ["READ COMMITTED", "REPEATABLE READ"]) {
-      const [early, late, given] = [await jobs.addChat(own.id), await jobs.addChat(own.id), await jobs.addChat()];
+      const [early, late] = [await jobs.addChat(own.id), await jobs.addChat(own.id)];
       const one = await sql.reserve();
       try {
         const begin = async () => {
@@ -566,12 +566,6 @@ databaseSuite()("jobs of agents", () => {
         await write(sql, late);
         expect(await answer(move(one, late, other.id)), level).toBe(CHAT_KEPT);
         await one`ROLLBACK`.simple();
-        // The chat is just getting its agent.
-        await begin();
-        await move(one, given, own.id);
-        expect(await answer(write(sql, given)), level).toBe(FOREIGN);
-        await one`COMMIT`.simple();
-        expect(await answer(write(sql, given)), level).toBe("accepted");
       } finally {
         await one`ROLLBACK`.simple();
         one.release();
@@ -588,12 +582,7 @@ databaseSuite()("jobs of agents", () => {
     const job = await jobs.add({ state: "waiting" });
     const links = [await jobs.addMessage(job), await jobs.addTurn(job)];
     const chat = job.conversationId;
-    // A chat of today may change its id, as before. No job stands in it.
-    const today = await jobs.addChat();
     const free = crypto.randomUUID();
-    expect(await answer(sql`UPDATE ai.conversations SET id = ${free}::uuid WHERE id = ${today}::uuid`)).toBe("accepted");
-    expect(await answer(sql`UPDATE ai.conversations SET id = ${today}::uuid WHERE id = ${free}::uuid`)).toBe("accepted");
-
     const ways = {
       moved: [sql`UPDATE ai.conversations SET id = ${free}::uuid WHERE id = ${chat}::uuid RETURNING id`, CHAT_KEPT],
       deleted: [sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid RETURNING id`, STAYS],

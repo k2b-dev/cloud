@@ -10,6 +10,9 @@ export const AI_MESSAGE_QUEUE_LIMIT = 20;
 /** The message holds a file of a former Project. It keeps its text, and Cloud starts it only after the person edited it. */
 export const AI_QUEUE_PROJECT_FILE_GONE = "project_file_gone";
 
+/** In a chat of several people: who wrote the message may not use the chat any more. Somebody else can remove it. */
+export const AI_QUEUE_NOT_ALLOWED = "not_allowed";
+
 /** Server-authored display metadata. href is projected for the current viewer. */
 // Schema construction has no effects; browser consumers that only need types or the queue limit can omit it.
 export const AiMessageOriginSchema = /* @__PURE__ */ (() =>

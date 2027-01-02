@@ -42,7 +42,6 @@ const initialConversation = (): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user",
   createdAt: "2026-10-11T00:00:00Z",
   updatedAt: "2026-10-11T00:00:00Z",
 });

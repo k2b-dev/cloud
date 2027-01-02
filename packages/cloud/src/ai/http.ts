@@ -98,6 +98,8 @@ export const AiToolPreloadSchema = z.union([
 
 export const AiCreateConversationInputSchema = z
   .object({
+    /** The agent to which the chat belongs. Without it, this is the default agent of the person. */
+    agentId: z.string().regex(AI_SHORT_ID_PATTERN).optional(),
     place: CloudResourceRefSchema.optional(),
     requestId: z.uuid().optional(),
     title: z.string().trim().min(1).max(120).optional(),
@@ -112,6 +114,8 @@ export const AiCreateConversationInputSchema = z
   })
   .superRefine((input, ctx) => {
     if (!input.place) return;
+    if (input.agentId !== undefined)
+      ctx.addIssue({ code: "custom", path: ["agentId"], message: "A place chat belongs to the default agent of the person." });
     for (const key of ["title", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
       if (input[key] !== undefined)
         ctx.addIssue({

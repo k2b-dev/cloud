@@ -111,7 +111,6 @@ function setup() {
       runStatus: "idle",
       runError: null,
       unreadCompletion: false,
-      createdByUserId: identity.user.id,
       createdAt: at,
       updatedAt: at,
     }),

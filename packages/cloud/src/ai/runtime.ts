@@ -11,7 +11,6 @@ import { logger } from "../services/logging";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
 import { coreSettings } from "../services/settings/api";
 import type { AiModelRequest } from "../shared/ai-models";
-import { giveAgentForMemory } from "./agents/chat-memory-owner";
 import {
   AI_WEBSITE_APPROVAL_TOOL,
   type AiToolApprovalChangeContext,
@@ -84,9 +83,10 @@ import type {
 import { isAiImageMediaType } from "./types";
 import { validateAiTurnRequest } from "./validate";
 
+export { AiChatGone } from "./chat-asker";
 export { createAiTurnCodeAndClientTools } from "./default-tools";
+export { AiConversationCreationError, type AiConversationCreationRefusal } from "./new-chat";
 export type { AiStoredMessageOrigin } from "./queue-contracts";
-export { AiConversationCreationError } from "./store";
 export type { ValidateAiTurnInput } from "./validate";
 export { isAiSettingsError, validateAiTurnRequest } from "./validate";
 
@@ -283,9 +283,6 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     toolApprovalContext: input.toolApprovalContext,
     ...(input.quotes?.length ? { quotes: input.quotes } : {}),
   };
-
-  // Only such a turn can remember something. An alarm is prepared with its chat locked, and the message before it did this.
-  if (runConfig.toolSource?.kind === "default" && !input.wakeup) await giveAgentForMemory(input.conversationId);
 
   return {
     conversationId: input.conversationId,

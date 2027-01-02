@@ -6,6 +6,7 @@ import { dispatchCapability } from "@k2b/cloud/api";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { nestedInvocationLeases, signInvocationToken } from "@k2b/cloud/services/identity";
 import { decodeJwt, generateKeyPair } from "jose";
+import { defaultAgentId } from "../../../../../scripts/fixtures/agents";
 import {
   aiModelFixture,
   aiModelSettings,
@@ -120,8 +121,8 @@ suiteFor(
     expect(chat).toMatchObject({
       title: "Weekly briefing",
       titleSource: "user",
-      createdByUserId: owner,
     });
+    expect(await sql`SELECT agent_id FROM ai.conversations WHERE id = ${chat!.id}::uuid`.values()).toEqual([[await defaultAgentId(owner)]]);
     expect(await aiConversations.getLatestTurn({ conversationId: chat!.id })).toBeNull();
     const [receipt] = await sql<
       { input_hash: string }[]
@@ -380,7 +381,7 @@ suiteFor(
     const body = (await response.json()) as { data?: { chat?: { id?: string } }; code?: string };
     expect({ status: response.status, code: body.code }).toEqual({ status: 200, code: undefined });
     const chat = await aiConversations.getConversationByShortId({ shortId: body.data!.chat!.id!, asker: { storedPersonId: owner } });
-    expect(chat).toMatchObject({ title: "Gustav briefing", createdByUserId: owner });
+    expect(chat).toMatchObject({ title: "Gustav briefing" });
   });
   test("app sessions and service-account subjects cannot create personal chats", async () => {
     expect(await invoke({ ...person(), actor: { kind: "user", user, sessionKind: "app" } })).toMatchObject({

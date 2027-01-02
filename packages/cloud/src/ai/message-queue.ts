@@ -30,7 +30,7 @@ import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contracts";
-import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
+import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_NOT_ALLOWED, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
 import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
 import { AiQuotaError, aiQuotas } from "./quotas";
@@ -244,10 +244,11 @@ export const enqueueAutomationChatMessage = (id: string, input: Submission, cont
 /** Puts a message into the queue of a chat. Throws `AiChatGone` when its writer may not use the chat any more. */
 export const enqueueChatMessage = async (id: string, input: Submission, content: AiDraftContentPart[], db?: SQL) => {
   const enqueue = async (tx: SQL) => {
-    const [conversation] = await tx<{ person: string | null }[]>`
-    SELECT ${chatCountsForPersonSql("chat")} AS person FROM ai.conversations chat
-    WHERE chat.id = ${input.conversationId}::uuid AND chat.archived_at IS NULL FOR UPDATE`;
-    if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
+    const [conversation] = await tx<{ person: string | null; archived: boolean }[]>`
+    SELECT ${chatCountsForPersonSql("chat")} AS person, chat.archived_at IS NOT NULL AS archived FROM ai.conversations chat
+    WHERE chat.id = ${input.conversationId}::uuid FOR UPDATE`;
+    if (!conversation) throw new AiChatGone();
+    if (conversation.archived) throw new AiMessageQueueConflict("Conversation not found.");
     if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
     // A statement of its own after the lock: it sees a right that was taken away while this one waited.
     const [entry] = await tx<{ may_write: boolean; existing: boolean }[]>`SELECT ${writerMaySql(input)} AS may_write,
@@ -571,6 +572,8 @@ export const readQueuedTurnInterruption = async (conversationId: string, turnId:
  */
 const authorMaySql = (message: string, chat: string) =>
   storedPersonChatAccessSql(sql.unsafe(`${message}.author_user_id`), { atLeast: "read", alias: chat });
+/** Several people write in the chat, so one of them who may not any more would hold up the messages of the others. */
+const isSharedSql = (chat: string) => sql`${chatCountsForPersonSql(chat)} IS NULL`;
 
 /** Read the current payload and revision under the chat lock; Send now only changes its priority. */
 export const drainQueuedMessages = async (
@@ -611,7 +614,7 @@ export const drainQueuedMessages = async (
     )
     SELECT q.conversation_id,q.automation_source IS NULL AS person FROM ready q
     WHERE q.automation_source IS NOT NULL
-      OR (SELECT ${authorMaySql("q", "c")} FROM ai.conversations c WHERE c.id=q.conversation_id)
+      OR (SELECT ${authorMaySql("q", "c")} OR ${isSharedSql("c")} FROM ai.conversations c WHERE c.id=q.conversation_id)
     ORDER BY q.send_requested_at NULLS LAST,q.quota_checked_at NULLS FIRST,q.position LIMIT ${AI_QUEUE_SWEEP_CHAT_LIMIT}`;
   for (const chat of chats) {
     // Composer settings use their normal cache; load the catalog snapshot before holding the chat lock.
@@ -656,10 +659,17 @@ export const drainQueuedMessages = async (
           if (conversation?.queue_held_at && !row.send_requested_at) return null;
           if (!row.automation_source) {
             if (!conversation || conversation.archived_at) return null;
-            const may = await tx`SELECT 1 FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id
-              WHERE q.id=${row.id}::uuid AND ${authorMaySql("q", "c")}`;
-            // It stays in the queue: a person whose account is locked or expired now can come back.
-            if (!may.length) return null;
+            const [author] = await tx<
+              { may: boolean; shared: boolean }[]
+            >`SELECT ${authorMaySql("q", "c")} AS may, ${isSharedSql("c")} AS shared
+              FROM ai.queued_messages q JOIN ai.conversations c ON c.id=q.conversation_id WHERE q.id=${row.id}::uuid`;
+            if (!author?.may) {
+              // In the chat of one person it stays in the queue: somebody whose account is locked or expired now can come back.
+              if (author?.shared)
+                await tx`UPDATE ai.queued_messages SET status='failed',error=${AI_QUEUE_NOT_ALLOWED},send_requested_at=NULL,
+                  revision=revision+1 WHERE id=${row.id}::uuid`;
+              return null;
+            }
           }
           // Recheck the retry deadline after locking: another dispatcher may just have failed this head.
           let dispatchExpired = false;

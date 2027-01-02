@@ -65,10 +65,10 @@ const TURN: Record<JobState, string> = {
 export const prepareJobs = (agents = prepareAgents()) => {
   const chats: string[] = [];
 
-  /** Returns the id of the chat. Without `agentId` it is a chat of today, which belongs to no agent and holds no job. */
-  const addChat = async (agentId?: string): Promise<string> => {
+  /** Returns the id of the chat. */
+  const addChat = async (agentId: string): Promise<string> => {
     const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id)
-      VALUES (${createAiShortId()}, 'Example chat', ${agentId ?? null}::uuid) RETURNING id`;
+      VALUES (${createAiShortId()}, 'Example chat', ${agentId}::uuid) RETURNING id`;
     if (!chat) throw new Error("The prepared chat is missing");
     chats.push(chat.id);
     return chat.id;
