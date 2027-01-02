@@ -573,6 +573,11 @@ agent, or an agent in only one of the two requests. A deleted or archived conver
 is unavailable, also when it went with its agent; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
 
+With an agent that has private chats, the request begins the one private chat of the person, or
+returns it. Send it only with the first draft, file, or message. The server creates the chat without
+them too, and it does not check this. Such an empty chat is seen only by its person, and the next
+request uses it again, so there is never more than one.
+
 The structured composer draft contains text, [files](#the-files-of-a-draft),
 zero or more Cloud resource refs, and up to ten quotes. A launch writes the draft
 of the person who clicked. A program cannot create a chat with a `draft`: it gets `403`.
