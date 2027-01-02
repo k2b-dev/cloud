@@ -237,7 +237,7 @@ suite("people, tags, links and facts in the properties of a note", () => {
       sql`
       SELECT 'access' AS of, COUNT(*)::int AS count FROM auth.access
       UNION ALL SELECT 'notebook', COUNT(*)::int FROM notebooks.notebook_access
-      UNION ALL SELECT 'groups', COUNT(*)::int FROM auth.user_groups`.then((rows) => JSON.stringify(rows));
+      UNION ALL SELECT 'groups', COUNT(*)::int FROM auth.user_groups_v2`.then((rows) => JSON.stringify(rows));
     const sees = async () => [
       (await named.call(`/${notebook.shortId}/notes/${note.shortId}`)).status,
       (await named.call(`/${notebook.shortId}/tree`)).status,
@@ -290,10 +290,10 @@ suite("people, tags, links and facts in the properties of a note", () => {
           document: `${base}/document?expectedUserId=${by.id}`,
           tree: `/${open.shortId}/tree`,
           notes: `/${open.shortId}/notes`,
-          noteList: `/${open.shortId}/note-list`,
+          noteList: `/${open.shortId}/note-list?page=1&sort=updated&direction=desc`,
           outline: `/${open.shortId}/outline?note=${note.shortId}`,
           byId: `/notes/${note.shortId}`,
-          search: `/search?q=Plain&notebook_id=${open.shortId}`,
+          search: `/search?q=Plain&notebook=${open.shortId}`,
           excerpt: `${base}/excerpt`,
           links: `${base}/links?ids=${note.shortId}`,
           backlinks: `${base}/backlinks`,
@@ -353,8 +353,25 @@ suite("people, tags, links and facts in the properties of a note", () => {
       // The rest of the note is there.
       expect(byStranger["page?mode=book"]).toContain("Plain words.");
       expect(rowIn(byStranger["page?mode=book"]!, "topics")).toContain("seed");
+      // The words of a link's tip are those of the text.
+      expect(JSON.parse(byStranger.excerpt!.slice(4))).toMatchObject({ text: "Plain words." });
       const copied = (JSON.parse(byStranger.copy!.slice(4)) as { contentMd: string }).contentMd;
       expect(copied).toContain("topics: #seed");
+
+      // Nor does a hit tell that an account stands there, to anybody: no one looks for the id of an account.
+      const hits = async (by: Person, words: string) => {
+        const q = encodeURIComponent(words);
+        const found = await Promise.all(
+          [`/search?q=${q}&notebook=${open.shortId}`, `/${open.shortId}/search?q=${q}`, `/${open.shortId}/notes?q=${q}`].map(
+            async (path) => ((await (await by.call(path)).json()) as { data: unknown[] }).data.length,
+          ),
+        );
+        return found.join();
+      };
+      for (const words of [named.id, `user:${named.id}`, named.id.slice(0, 8), named.id.slice(0, 4), "user"])
+        for (const by of [stranger, reader]) expect(await hits(by, words), words).toBe("0,0,0");
+      expect(await hits(stranger, "seed")).toBe("1,1,1");
+      expect(await hits(stranger, "board")).toBe("1,1,1");
 
       // Somebody whom the notebook names as a reader sees the person; an account that is asked for never brings more.
       const byReader = await load(reader);
@@ -521,17 +538,22 @@ suite("people, tags, links and facts in the properties of a note", () => {
       for (const mode of ["write", "book"] as const)
         expect(all[mode].statements.length - without[mode].statements.length, all[mode].statements.join("\n")).toBe(1);
 
-      const few = await count(target, "write");
       await sql`
-        WITH made AS (
-          INSERT INTO notebooks.notes (short_id, notebook_id, title, content_md)
-          SELECT 'L' || lpad(n::text, 5, '0'), ${notebook.id}::uuid, 'Source ' || n,
-            ${block(`related: note://${target.shortId}`)} || '# Source ' || n
-          FROM generate_series(1, 1000) n RETURNING id)
-        INSERT INTO notebooks.note_links (source_note_id, target_note_id) SELECT id, ${target.id}::uuid FROM made`;
+        INSERT INTO notebooks.notes (short_id, notebook_id, title, content_md)
+        SELECT 'L' || lpad(n::text, 5, '0'), ${notebook.id}::uuid, 'Source ' || n,
+          ${block(`related: note://${target.shortId}`)} || '# Source ' || n
+        FROM generate_series(1, 1000) n`;
+      const link = (notes: number) => sql`
+        INSERT INTO notebooks.note_links (source_note_id, target_note_id)
+        SELECT id, ${target.id}::uuid FROM notebooks.notes
+        WHERE notebook_id = ${notebook.id}::uuid AND title LIKE 'Source %' ORDER BY title LIMIT ${notes}
+        ON CONFLICT DO NOTHING`;
+      await link(1);
+      const few = await count(target, "write");
+      await link(1000);
       const many = await count(target, "write");
       console.log(
-        `TIME page: plain ${without.write.ms.toFixed(0)} ms, all kinds ${all.write.ms.toFixed(0)} ms, 0 links ${few.ms.toFixed(0)} ms, 1,000 links ${many.ms.toFixed(0)} ms`,
+        `TIME page: plain ${without.write.ms.toFixed(0)} ms, all kinds ${all.write.ms.toFixed(0)} ms, 1 link ${few.ms.toFixed(0)} ms, 1,000 links ${many.ms.toFixed(0)} ms`,
       );
       expect(many.statements.length).toBe(few.statements.length);
       expect(rowIn(await writer.page(`${notebook.shortId}/${target.shortId}?mode=write`), "from")).toContain("994 more notes");

@@ -48,7 +48,7 @@ import {
 } from "@k2b/cloud/services/pdf";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { toBase64 } from "@k2b/cloud/shared-text";
-import { withoutPeople } from "@k2b/editor/markdown/lib/property-block";
+import { noteBody, withoutPeople } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import { isIconName } from "@k2b/ui/icon-names";
 import { type Context, Hono } from "hono";
@@ -2778,15 +2778,12 @@ const app = new Hono<AuthContext>()
     }),
     v("query", z.object({ anchor: z.string().optional() })),
     async (c) => {
-      const { notebook, namesPeople, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
       const note = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
       if (!note.ok) return respond(c, note);
-      const excerpt = linkExcerpt(
-        note.data.title,
-        namesPeople || !note.data.contentMd ? note.data.contentMd : withoutPeople(note.data.contentMd),
-        c.req.valid("query").anchor,
-      );
+      // The properties stand before the text, and no words of them belong in a tip.
+      const excerpt = linkExcerpt(note.data.title, noteBody(note.data.contentMd ?? ""), c.req.valid("query").anchor);
       if (!excerpt) return respond(c, fail(notFoundMessage(messages(c).noteNotFound)));
       c.header("Cache-Control", "private, no-store");
       return respond(c, ok(excerpt));
