@@ -1568,8 +1568,11 @@
   }
 }
 
-/* The cards and faces are placed from the note's top left corner; what holds them takes no room and no clicks. */
+/* The cards and faces are placed from the note's top left corner; what holds them takes no room and no clicks.
+   CommentMargin.tsx sets where the cards beside the text begin and how wide they are. */
 .notebook-comments {
+  --comment-left: 0px;
+  --comment-width: 0px;
   position: absolute;
   top: 0;
   left: 0;
@@ -1621,7 +1624,7 @@
   background: var(--k2b-surface-raised);
   box-shadow:
     0 0 0 1px var(--k2b-border),
-    0 1px 3px rgb(9 9 11 / 0.08);
+    var(--k2b-shadow-raised);
   transition: box-shadow var(--k2b-motion-fast) var(--k2b-ease-out);
 }
 /* A card that waits behind its face keeps its height for the next measure, above the page where it adds no length. */
@@ -1633,7 +1636,7 @@
 .notebook-comments > .notebook-comment[data-hover] {
   box-shadow:
     0 0 0 1px var(--k2b-border-strong),
-    0 1px 3px rgb(9 9 11 / 0.08);
+    var(--k2b-shadow-raised);
 }
 .notebook-comments > .notebook-comment[data-active] {
   z-index: 5;
@@ -1835,7 +1838,7 @@
   background: var(--k2b-surface);
   box-shadow:
     0 0 0 1px var(--k2b-border-strong),
-    0 1px 3px rgb(9 9 11 / 0.12);
+    var(--k2b-shadow-raised);
   cursor: pointer;
 }
 .notebook-comments-face > .k2b-avatar {
@@ -1846,7 +1849,7 @@
   filter: grayscale(1);
   opacity: 0.6;
 }
-.notebook-comments-face:is([data-hover], [data-active], :hover) {
+.notebook-comments-face:is([data-hover], [data-active]) {
   box-shadow: 0 0 0 2px var(--k2b-action);
 }
 .notebook-comments-face:focus-visible {

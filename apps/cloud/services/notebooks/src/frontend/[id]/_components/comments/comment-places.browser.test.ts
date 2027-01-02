@@ -387,7 +387,9 @@ describe("where comments stand", () => {
       const face = page.getByRole("button", { name: "Comment by Jonas Kern" });
       expect(await face.getAttribute("aria-expanded")).toBe("false");
       await face.focus();
-      // the face and its passage mark each other
+      // the face and its passage mark each other, also while the mouse is on another passage
+      await page.locator(".cm-content [data-annotation]", { hasText: "delta" }).hover();
+      await settled(page);
       expect(await page.locator(".cm-content [data-annotation][data-strong]").textContent()).toBe("Before the chart");
       await page.keyboard.press("Enter");
       expect(await face.getAttribute("aria-expanded")).toBe("true");

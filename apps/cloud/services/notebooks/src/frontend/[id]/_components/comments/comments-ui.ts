@@ -60,7 +60,14 @@ export const createCommentsUi = (options: {
       setPinned(id);
       activate(id);
     });
-  const [hover, setHover] = createSignal<string | null>(null);
+  const [pointed, setHover] = createSignal<string | null>(null);
+  const [reached, setReached] = createSignal<string | null>(null);
+  /**
+   * The comment pointed at: its passage, its card and its face mark each other. The one reached with the keyboard wins
+   * over the mouse, which the browser reports again where it rests whenever something is redrawn below it.
+   */
+  const hover = () => reached() ?? pointed();
+  const leave = (id: string) => setReached((current) => (current === id ? null : current));
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
   const [preview, setPreview] = createSignal<{ id: string; replyId?: string } | null>(null);
   const [pending, setDraft] = createSignal<CommentDraft | null>(null);
@@ -392,6 +399,11 @@ export const createCommentsUi = (options: {
     setAnswering,
     hover,
     setHover,
+    /** For a card or a face that gets the focus; `leave` when it loses it or goes. */
+    reach: (id: string, element: HTMLElement) => {
+      if (element.matches(":focus-visible")) setReached(id);
+    },
+    leave,
     preview,
     setPreview,
     draft,

@@ -361,6 +361,7 @@ export function CommentMargin(props: Props) {
   const faceAt = (id: string) => places().faces.find(({ ids }) => ids[0] === id);
   const face = (first: Accessor<Annotation>, id: string) => {
     const found = () => faceAt(id)!;
+    onCleanup(() => ui.leave(id));
     const people = () => found().ids.flatMap((id) => ui.byId(id) ?? []);
     const open = () => found().ids.includes(ui.active() ?? "");
     const label = () =>
@@ -381,8 +382,8 @@ export function CommentMargin(props: Props) {
         aria-expanded={open()}
         onMouseEnter={() => ui.setHover(id)}
         onMouseLeave={() => ui.setHover(null)}
-        onFocus={() => ui.setHover(id)}
-        onBlur={() => ui.setHover(null)}
+        onFocus={(event) => ui.reach(id, event.currentTarget)}
+        onBlur={() => ui.leave(id)}
         // Each press opens the next comment of the line; after the last one the card closes.
         onClick={() => (ui.active() === found().ids.at(-1) && !ui.draft() ? ui.setActive(null) : ui.activateFrom(found().ids))}
       >

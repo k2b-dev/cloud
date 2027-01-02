@@ -242,6 +242,8 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
   const [more, setMore] = createSignal<{ items: Annotation["replies"]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const failure = useFailureToast();
+  const { id } = props.item;
+  onCleanup(() => props.ui.leave(id));
   const replies = () => {
     const first = item().replies;
     const seen = new Set(first.map((reply) => reply.id));
@@ -289,6 +291,8 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       aria-description={item().orphan ? undefined : t().commentOn({ quote: item().quote })}
       onMouseEnter={() => props.ui.setHover(item().id)}
       onMouseLeave={() => props.ui.setHover(null)}
+      onFocus={(event) => props.ui.reach(item().id, event.currentTarget)}
+      onBlur={() => props.ui.leave(item().id)}
       onClick={(event) => {
         if (!active() && !(event.target as Element).closest("button, a, textarea, input")) props.ui.setActive(item().id);
       }}
