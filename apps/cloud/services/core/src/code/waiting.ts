@@ -39,6 +39,7 @@ export async function listCodeWaiting(
   // The list only shows what waits in the chat. The answer asks again where it arrives.
   const readsChat = chatsOfAskerSql(input.asker, { atLeast: "read", alias: "chat" });
   const items: AiOpenQuestion[] = [];
+  const agents: Record<string, number> = {};
   let count = 0,
     after = "00000000-0000-0000-0000-000000000000";
   // Keyset pages bound each read and provider batch; the invoking capability's deadline bounds the whole snapshot.
@@ -53,6 +54,7 @@ export async function listCodeWaiting(
         outcome: string | null;
         chat_id: string;
         chat_title: string | null;
+        agent: string | null;
         created_at: Date;
         approval_id: string | null;
         expired: boolean;
@@ -62,12 +64,13 @@ export async function listCodeWaiting(
     >`SELECT
       s.version_id,s.code_id,(s.origin->>'conversationId')::uuid AS conversation_id,v.created_by AS user_id,v.number,c.title,
       c.owner_kind,c.owner_user_id,c.owner_app_id,c.owner_type,c.owner_id,s.origin,s.locale,s.approval_id,
-      chat.short_id AS chat_id,chat.title AS chat_title,s.created_at,d.outcome,w.state,
+      chat.short_id AS chat_id,chat.title AS chat_title,agent.short_id AS agent,s.created_at,d.outcome,w.state,
       (r.expires_at<=now() OR r.status='expired') AS expired,
       (SELECT a.failure->>'code' FROM code.activations a WHERE a.code_id=c.id AND a.version_id=v.id
         ORDER BY a.created_at DESC LIMIT 1) AS failure_code
       FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id JOIN code.codes c ON c.id=s.code_id
         JOIN ai.conversations chat ON chat.id=(s.origin->>'conversationId')::uuid AND ${readsChat}
+        LEFT JOIN ai.agents agent ON agent.id=chat.agent_id
         LEFT JOIN code.version_decisions d ON d.version_id=v.id LEFT JOIN approvals.requests r ON r.id=s.approval_id
         LEFT JOIN code.review_chat_work w ON w.version_id=v.id
       WHERE s.origin->>'kind'='ai_chat' AND v.created_by=${input.ownerUserId}::uuid AND c.state<>'deleting'
@@ -98,6 +101,7 @@ export async function listCodeWaiting(
               : `Switch on version ${row.number}`;
       const origin = CodeSubmissionOriginSchema.parse(row.origin);
       count++;
+      if (row.agent) agents[row.agent] = (agents[row.agent] ?? 0) + 1;
       const item: AiOpenQuestion = {
         id: `code:${row.version_id}`,
         kind,
@@ -117,10 +121,10 @@ export async function listCodeWaiting(
   }
   const attention: AiOpenQuestions =
     input.versionId || input.kind ? { count: 0, items: [] } : await listCodeAttentionWaiting(input, signal);
-  return aiOpenQuestionsPage([...items, ...attention.items], count + attention.count, attention.nextCursor !== undefined);
+  return aiOpenQuestionsPage([...items, ...attention.items], count + attention.count, attention.nextCursor !== undefined, [agents]);
 }
 
-/** Operational problems are actionable on the Code page, including Code created outside a chat. */
+/** Operational problems are actionable on the Code page, including Code created outside a chat. They count for no agent. */
 async function listCodeAttentionWaiting(
   input: { asker: AiChatAsker; ownerUserId: string; locale: string; cursor?: AiOpenQuestionsCursor },
   signal: AbortSignal,
