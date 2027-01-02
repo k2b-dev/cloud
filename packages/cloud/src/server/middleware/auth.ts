@@ -23,7 +23,7 @@ import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
 import { oauthActingUser, oauthOpensAdministration } from "../../services/session/user";
 import { createLoginRedirectUrl } from "../../shared/redirect";
-import { isAppSessionActor } from "../actor";
+import { isAppSessionActor, PERSON_REQUIRED } from "../actor";
 import { type RequestCaller, requestCaller } from "../caller";
 import { hasCredentialScope } from "../credential-scope";
 import type { AccessSubject } from "../services/access";
@@ -522,7 +522,7 @@ const requireUser = (options: RoleOptions = {}) =>
       // generic "Insufficient permissions" would send them looking for a missing
       // role. `onReject` still wins, which is what keeps SSR redirects working.
       if (options.onReject) return handleReject(c, options, "forbidden");
-      return c.json({ message: "Self-service endpoints require a user-backed actor", code: "FORBIDDEN" }, 403);
+      return c.json(PERSON_REQUIRED, 403);
     }),
   );
 
