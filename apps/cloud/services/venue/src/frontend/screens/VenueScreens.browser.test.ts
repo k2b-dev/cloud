@@ -1290,7 +1290,7 @@ describe("Venue on v2", () => {
         { face: "avatar", words: ["Sam Beispiel", "Person", "Mitarbeit"] },
         { face: "avatar", words: ["Alex Probe", "Person", "Mitarbeit"] },
         { face: "mark", words: ["Café-Team", "Gruppe", "Lesen"] },
-        { face: "avatar", words: ["Schichtplan-Agent", "Agent", "Mitarbeit"] },
+        { face: "avatar", words: ["Schichtplan-Agent", "Dienstkonto", "Mitarbeit"] },
         { face: "mark", words: ["Alle angemeldeten Personen", "Lesen"] },
         { face: "avatar", words: ["Wandanzeige", expect.stringMatching(/^Ruht: /)] },
       ]);

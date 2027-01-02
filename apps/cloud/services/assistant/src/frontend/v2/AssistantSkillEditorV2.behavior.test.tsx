@@ -173,7 +173,7 @@ test("who has access to a Skill is one row each with what it is and its level, a
   expect(rows).toEqual([
     ["Ella Bender", "Person", "Can manage"],
     ["Workshop", "Group", "Can edit"],
-    ["Offer agent", "Agent", "Can edit"],
+    ["Offer agent", "Service account", "Can edit"],
     ["All signed-in people", "Can view"],
   ]);
   expect(h.text()).toContain("Old project");
