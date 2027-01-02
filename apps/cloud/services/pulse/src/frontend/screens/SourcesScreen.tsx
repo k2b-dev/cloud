@@ -143,6 +143,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const selectedSourceId = () => props.initialRouteState.sourceId;
   // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
   const canWrite = () => props.initialPermissions?.write ?? false;
+  const canAdmin = () => props.initialPermissions?.admin ?? false;
   // the phone's second line: the kind, and today's values (the state stands as a chip at its end)
   // the phone's second line (study B): a problem first, in its colour ("● Fehler seit 10:40"), then the kind and
   // today's values; a source that delivers starts with its kind
@@ -641,7 +642,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
               now={props.initialNow}
               timeZone={dateContext().timeZone}
               canWrite={canWrite()}
-              canAdmin={props.initialPermissions.admin}
+              canAdmin={canAdmin()}
               closeHref={listHref()}
               edit={() => {
                 if (controller.requireWritable()) setEditing(source);

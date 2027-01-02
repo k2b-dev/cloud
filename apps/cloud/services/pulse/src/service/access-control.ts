@@ -37,7 +37,7 @@ export const sourceRef = (shortId: string): CloudResourceRef => ({ type: `${PULS
 /** The short ID of the source that the calling account belongs to. Such an account sends to its source and reads nothing. */
 export const sourceOfAccount = (authority: RequestAuthority): string | null => {
   const object = objectOfAccount(authority);
-  return object?.type === sourceRef(object.id).type ? object.id : null;
+  return object && object.type === sourceRef(object.id).type ? object.id : null;
 };
 
 /** The scopes that let a sign-in send measurements. */
