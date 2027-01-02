@@ -1,7 +1,7 @@
-import type { SQLQuery } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
 import { askerOf, type ChatLevel, chatAccessSql, storedPersonChatAccessSql } from "./agents/chat-access";
-import type { AiChatAsker, AiStoredPerson } from "./types";
+import type { AiChatAsker, AiChatAskerInput, AiStoredPerson } from "./types";
 
 const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedPersonId" in asker;
 
@@ -50,7 +50,10 @@ export const listedChatsSql = (asker: AiChatAsker, alias: string): SQLQuery => {
  * asks for them, or the service account with rights of its own.
  */
 export const identityOfAsker = (asker: AiChatAsker): { userId: string; accountId: null } | { userId: null; accountId: string } => {
-  if (isStoredPerson(asker)) return { userId: asker.storedPersonId, accountId: null };
+  if (isStoredPerson(asker)) {
+    if (!asker.storedPersonId) throw new Error("The stored person is missing.");
+    return { userId: asker.storedPersonId, accountId: null };
+  }
   const subject = askerOf(asker)?.subject;
   if (!subject) throw new Error("The account and the rights of this request contradict each other.");
   return subject.type === "user" ? { userId: subject.userId, accountId: null } : { userId: null, accountId: subject.serviceAccountId };
@@ -68,3 +71,36 @@ export class AiChatGone extends Error {
     super("Conversation not found.");
   }
 }
+
+type Hold = {
+  /** The chat must be archived. Without this it must not be. */
+  archived?: boolean;
+  /** Take the weaker lock for a change that holds an answer too: work for an answer locks the answer first and then points to the chat. */
+  strength?: "FOR UPDATE" | "FOR NO KEY UPDATE";
+};
+
+/** Holds a chat until the end of the transaction, if the asker may use it. It asks before the wait and after it. */
+export const lockChatToUse = async (
+  tx: SQL,
+  { conversationId, asker }: AiChatAskerInput & { conversationId: string },
+  { archived = false, strength = "FOR UPDATE" }: Hold = {},
+): Promise<boolean> =>
+  (await askUnderLock(
+    (lock) => tx<{ id: string }[]>`SELECT chat.id FROM ai.conversations chat WHERE chat.id = ${conversationId}::uuid
+      AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND (chat.archived_at IS NOT NULL) = ${archived}
+      ${lock ? tx.unsafe(strength) : tx``}`,
+  )) !== undefined;
+
+/**
+ * Changes a chat while it is locked. Somebody who lost the chat before the lock came changes nothing, and `AiChatGone` says
+ * so. Use it for a function that only takes the id of the chat, such as those of the queue.
+ */
+export const changeChatToUse = async <T>(
+  input: AiChatAskerInput & { conversationId: string },
+  change: (tx: SQL) => Promise<T>,
+  hold?: Hold,
+): Promise<T> =>
+  sql.begin(async (tx) => {
+    if (!(await lockChatToUse(tx, input, hold))) throw new AiChatGone();
+    return change(tx);
+  });

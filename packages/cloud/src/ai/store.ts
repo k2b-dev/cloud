@@ -29,7 +29,7 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql } from "./chat-asker";
+import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql, lockChatToUse } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
@@ -953,12 +953,18 @@ const createdChat = async (input: AiChatAskerInput, conversationId: string): Pro
   return conversation;
 };
 
-/** Holds an active chat until the end of the transaction, if the asker may use it. */
-const lockChatToUse = async (tx: SQL, input: AiChatAskerInput & { conversationId: string }): Promise<boolean> =>
-  (await askUnderLock(
-    (lock) => tx<{ id: string }[]>`SELECT id FROM ai.conversations conversation WHERE id = ${input.conversationId}::uuid
-      AND ${asked(input, "use")} AND archived_at IS NULL ${lock ? tx`FOR UPDATE` : tx``}`,
-  )) !== undefined;
+/** Changes the row of a chat for somebody who may use it. Returns whether they may, asked again after the wait for the chat. */
+const changeRow = (
+  input: AiChatAskerInput & { conversationId: string },
+  change: (tx: SQL) => Promise<unknown>,
+  { archived = false } = {},
+): Promise<boolean> =>
+  sql.begin(async (tx) => {
+    // The lock of the change itself, so it waits for nobody for whom the change alone would not wait.
+    if (!(await lockChatToUse(tx, input, { archived, strength: "FOR NO KEY UPDATE" }))) return false;
+    await change(tx);
+    return true;
+  });
 
 /** Whether the asker may answer a form or a choice, and whether the chat is free for it. The caller has locked the chat. */
 const chatForAnswer = async (tx: SQL, conversationId: string, asker?: AiChatAsker): Promise<{ mayUse: boolean; busy: boolean }> => {
@@ -2121,8 +2127,10 @@ export const aiConversations: AiConversationService = {
     const title = input.title.trim() || "New chat";
     const description = input.description?.trim() ?? "";
     const pinned = input.pinned ?? null;
-    const rows = await sql<{ id: string }[]>`
-      UPDATE ai.conversations conversation
+    const changed = await changeRow(
+      input,
+      (tx) => tx`
+      UPDATE ai.conversations
       SET title = ${title},
           title_source = CASE WHEN title IS DISTINCT FROM ${title} THEN 'user' ELSE title_source END,
           description = ${description},
@@ -2137,23 +2145,21 @@ export const aiConversations: AiConversationService = {
             ELSE updated_at
           END
       WHERE id = ${input.conversationId}::uuid
-        AND ${asked(input, "use")}
-        AND archived_at IS NULL
-      RETURNING id
-    `;
-    return rows[0] ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
+    `,
+    );
+    return changed ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
   },
 
   setConversationPinned: async (input) => {
-    const rows = await sql<{ id: string }[]>`
-      UPDATE ai.conversations conversation
+    const changed = await changeRow(
+      input,
+      (tx) => tx`
+      UPDATE ai.conversations
       SET pinned_at = CASE WHEN ${input.pinned} THEN COALESCE(pinned_at, now()) ELSE NULL END
       WHERE id = ${input.conversationId}::uuid
-        AND ${asked(input, "use")}
-        AND archived_at IS NULL
-      RETURNING id
-    `;
-    return rows[0] ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
+    `,
+    );
+    return changed ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
   },
 
   setConversationDone: async (input) => {
@@ -2233,13 +2239,13 @@ export const aiConversations: AiConversationService = {
   restoreConversation: async (input) => {
     // Restore never backfills: everything completed beforehand counts as considered,
     // including chats archived before archiving retired pending learning work.
-    const rows = await sql<{ id: string }[]>`
+    const restored = await changeRow(
+      input,
+      (tx) => tx`
       WITH restored AS (
-        UPDATE ai.conversations conversation
+        UPDATE ai.conversations
         SET archived_at = NULL
         WHERE id = ${input.conversationId}::uuid
-          AND ${asked(input, "use")}
-          AND archived_at IS NOT NULL
         RETURNING id
       ), considered_turns AS (
         UPDATE ai.turns
@@ -2256,23 +2262,26 @@ export const aiConversations: AiConversationService = {
           AND reviewed_at IS NULL
       )
       SELECT id FROM restored
-    `.catch((error: unknown) => {
+    `,
+      { archived: true },
+    ).catch((error: unknown) => {
       if (isUniqueViolation(error, "uniq_ai_conversations_place")) throw new AiConversationRestoreConflict();
       throw error;
     });
-    return rows[0] ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
+    return restored ? loadConversationSummary({ conversationId: input.conversationId }, asked(input, "read")) : null;
   },
 
   markConversationViewed: async (input) => {
-    const rows = await sql<{ id: string }[]>`
-      UPDATE ai.conversations conversation
-      SET last_viewed_at = now()
-      WHERE id = ${input.conversationId}::uuid
-        AND ${asked(input, "use")}
-        AND archived_at IS NULL
-      RETURNING id
-    `;
-    return Boolean(rows[0]);
+    // Most openings find nothing new. They write nothing, and so they wait for nobody who holds the chat.
+    const [chat] = await sql<{ unread: boolean }[]>`
+      SELECT (conversation.background_received_at > conversation.last_viewed_at) IS TRUE OR COALESCE((
+          SELECT status = 'completed' AND completed_at > conversation.last_viewed_at FROM ai.turns
+          WHERE conversation_id = conversation.id AND NOT COALESCE(run_config ? 'background', false)
+          ORDER BY created_at DESC, id DESC LIMIT 1), false) AS unread
+      FROM ai.conversations conversation
+      WHERE conversation.id = ${input.conversationId}::uuid AND ${asked(input, "use")} AND conversation.archived_at IS NULL`;
+    if (!chat?.unread) return Boolean(chat);
+    return changeRow(input, (tx) => tx`UPDATE ai.conversations SET last_viewed_at = now() WHERE id = ${input.conversationId}::uuid`);
   },
 
   listEnrichmentCandidates: async (input) => {
@@ -2984,10 +2993,7 @@ export const aiConversations: AiConversationService = {
 
   createCompactionTurn: async (input) =>
     sql.begin(async (tx) => {
-      const [conversation] = await tx<{ id: string }[]>`
-      SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE
-    `;
-      if (!conversation) throw new Error("Conversation not found.");
+      if (!(await lockChatToUse(tx, input))) throw new AiChatGone();
       const rows = await withAiShortIdForDb(
         tx,
         "idx_ai_turns_conversation_short_id",

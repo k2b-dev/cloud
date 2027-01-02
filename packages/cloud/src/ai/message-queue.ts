@@ -169,9 +169,12 @@ export const queuedMessageReceipt = async (conversationId: string, id: string): 
   };
 };
 
+/** In the transaction of a caller who has asked who may use the chat and holds it, or in one of its own. */
+const inTransaction = <T>(db: SQL | undefined, run: (tx: SQL) => Promise<T>): Promise<T> => (db ? run(db) : sql.begin(run));
+
 /** One serialized request. An entry keeps its FIFO position even when explicitly sent ahead. */
-export const requestQueuedMessageSendNow = async (conversationId: string, id: string) =>
-  sql.begin(async (tx) => {
+export const requestQueuedMessageSendNow = async (conversationId: string, id: string, db?: SQL) =>
+  inTransaction(db, async (tx) => {
     const [conversation] =
       await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND archived_at IS NULL FOR NO KEY UPDATE`;
     if (!conversation) return null;
@@ -306,7 +309,7 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
     if (sendKey) await recordMessageSend(tx, input.conversationId, sendKey, { queuedMessageId: id });
     await tx`UPDATE ai.conversations SET last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
   };
-  return db ? enqueue(db) : sql.begin(enqueue);
+  return inTransaction(db, enqueue);
 };
 
 /**
@@ -336,9 +339,9 @@ const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string, 
 };
 
 /** Cancellation and retry share the conversation lock with promotion. */
-export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry") => {
+export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry", db?: SQL) => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
-  return sql.begin(async (tx) => {
+  return inTransaction(db, async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
     if (action === "cancel") return cancelQueuedMessage(tx, conversationId, id);
     const changed = await tx`UPDATE ai.queued_messages SET status = 'pending', error = NULL, revision=revision+1
@@ -391,8 +394,9 @@ export const editQueuedMessage = async (
   id: string,
   text: string,
   source: { signedInSession: boolean; author: UserRequestActor },
+  db?: SQL,
 ): Promise<"edited" | "not_found" | "forbidden"> =>
-  sql.begin(async (tx) => {
+  inTransaction(db, async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
     const [row] = await tx<
       { submission: Submission; content: StoredAiDraftContentPart[]; error: string | null }[]

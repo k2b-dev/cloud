@@ -3841,6 +3841,7 @@ suite("AI executor integration", () => {
       const turn = manual
         ? await aiConversations.createCompactionTurn({
             conversationId: conversation.id,
+            asker: { storedPersonId: userId },
             modelId: MODEL_ID,
             runConfig: { kind: "compact" },
           })

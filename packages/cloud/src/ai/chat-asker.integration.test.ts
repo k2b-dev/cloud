@@ -19,14 +19,19 @@ import { AiConversationCreationError } from "./new-chat";
 import { countAiOpenQuestions, listAiOpenQuestions } from "./open-questions";
 import { aiResourceMarker } from "./resource-markers";
 import { createAiShortId } from "./short-id";
-import { aiConversations } from "./store";
+import { AiMainChatKept, aiConversations } from "./store";
 import type { AiChatAsker, AiChatAskerInput, AiConversationService } from "./types";
 
 type Chat = { id: string; shortId: string };
 /** Whether the function did its work in this chat for the one who asks. */
 type Ask = (asker: AiChatAsker, chat: Chat) => Promise<boolean>;
 /** `listed`: it shows the chats of the default agent of the person, and only the threads. */
-type Entry = { needs: "listed" | "read" | "use"; ask: Ask };
+type Entry = {
+  needs: "listed" | "read" | "use";
+  /** Only a thread can be archived or copied, and a private chat is a main chat. */
+  threads?: true;
+  ask: Ask;
+};
 
 /** Every function of the service that takes an asker. A new one without an entry below does not pass the type check. */
 type AskedFunction = {
@@ -45,16 +50,19 @@ const userOf = (asker: AiChatAsker) => {
   if (asker.accessSubject.type !== "user") throw new Error("Only a person asks here");
   return asker.accessSubject.userId;
 };
-/** The approval asks the person who asks here, so only the chat decides. */
-const addApproval = async (asker: AiChatAsker, chat: Chat): Promise<string> => {
+/** The approval asks the person who asks here, so only the chat decides. Without anybody it asks the person of the chat. */
+const addApproval = async (asker: AiChatAsker | null | undefined, chat: Chat): Promise<string> => {
+  const [owner] = await sql<{ id: string }[]>`SELECT agent.owner_user_id AS id FROM ai.conversations chat
+    JOIN ai.agents agent ON agent.id = chat.agent_id WHERE chat.id = ${chat.id}::uuid`;
+  const person = asker ? userOf(asker) : owner!.id;
   const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status, run_config)
     VALUES (${createAiShortId()}, ${chat.id}::uuid, 'waiting_for_action', '{"kind":"chat"}'::jsonb) RETURNING id`;
   const request = await approvals.request({
     appId: "mail",
     action: "draft.send",
     requester: { kind: "assistant_turn", appId: "assistant", ref: `${turn!.id}/send` },
-    subjectId: userOf(asker),
-    approverUserId: userOf(asker),
+    subjectId: person,
+    approverUserId: person,
     assurance: "standard",
     sentence: "Send this draft",
     input: {},
@@ -131,6 +139,7 @@ const SERVICE: Record<Exclude<AskedFunction, Creates>, Entry> = {
   },
   archivePlaceConversation: {
     needs: "use",
+    threads: true,
     ask: async (asker, chat) => {
       await placeAt(chat);
       return aiConversations.archivePlaceConversation({ asker, conversationId: chat.id, ref: refOf(chat) });
@@ -138,6 +147,7 @@ const SERVICE: Record<Exclude<AskedFunction, Creates>, Entry> = {
   },
   forkConversation: {
     needs: "use",
+    threads: true,
     ask: (asker, chat) =>
       succeeds(
         aiConversations.forkConversation({ asker, sourceConversationId: chat.id, throughSeq: 0 }),
@@ -159,10 +169,12 @@ const SERVICE: Record<Exclude<AskedFunction, Creates>, Entry> = {
   },
   archiveConversation: {
     needs: "use",
+    threads: true,
     ask: async (asker, chat) => Boolean(await aiConversations.archiveConversation({ asker, conversationId: chat.id })),
   },
   restoreConversation: {
     needs: "use",
+    threads: true,
     ask: async (asker, chat) => {
       await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chat.id}::uuid`;
       return Boolean(await aiConversations.restoreConversation({ asker, conversationId: chat.id }));
@@ -171,6 +183,14 @@ const SERVICE: Record<Exclude<AskedFunction, Creates>, Entry> = {
   markConversationViewed: {
     needs: "use",
     ask: (asker, chat) => aiConversations.markConversationViewed({ asker, conversationId: chat.id }),
+  },
+  createCompactionTurn: {
+    needs: "use",
+    ask: (asker, chat) =>
+      succeeds(
+        aiConversations.createCompactionTurn({ asker, conversationId: chat.id, modelId: "example", runConfig: { kind: "compact" } }),
+        "Conversation not found.",
+      ),
   },
   findPendingTurnActionByApproval: {
     needs: "use",
@@ -310,23 +330,36 @@ databaseSuite()("who asks for a chat", () => {
     return chat;
   };
 
-  for (const [name, { needs, ask }] of Object.entries({ ...SERVICE, ...FUNCTIONS }))
+  for (const [name, { needs, threads, ask }] of Object.entries({ ...SERVICE, ...FUNCTIONS }))
     test(`${name} needs "${needs}"`, async () => {
       for (const { name: who, level, listed = false, asker, chat } of askers) {
+        if (threads && chat === addPrivateChat) continue;
         const may = needs === "listed" ? listed : chatLevelReaches(level, needs);
         expect(`${who}: ${await ask(asker, await chatOf(await chat()))}`).toBe(`${who}: ${may}`);
       }
     });
 
   test("without somebody who asks, no function opens a chat", async () => {
-    const chat = await chatOf(await addChat({ userId: member }));
-    for (const [name, { ask }] of Object.entries(SERVICE)) {
-      if (name === "findPendingTurnActionByApproval") continue; // Its preparation needs a person already.
-      await expect(ask(undefined as unknown as AiChatAsker, chat)).rejects.toBeInstanceOf(TypeError);
-    }
+    // `null` too: somebody who passes on what they have not checked must not open the way of Cloud itself.
+    for (const nobody of [undefined, null] as unknown as AiChatAsker[])
+      for (const [name, { ask }] of Object.entries({ ...SERVICE, ...FUNCTIONS })) {
+        const answer = ask(nobody, await chatOf(await addChat({ userId: member })));
+        expect(await answer.catch((error: unknown) => error), `${name}, ${nobody}`).toBeInstanceOf(TypeError);
+      }
     // The work of Cloud itself that holds a chat already asks nobody.
     const held = await addChat({ userId: member });
     expect((await aiConversations.getConversationUnchecked({ conversationId: held }))?.id).toBe(held);
+  });
+
+  test("a stored person without an id is nobody, and starts no chat", async () => {
+    const chatsNow = async () => (await sql`SELECT count(*)::int AS chats FROM ai.conversations`)[0].chats as number;
+    const before = await chatsNow();
+    const nobody = { storedPersonId: "" };
+    await expect(aiConversations.createConversation({ asker: nobody })).rejects.toThrow("The stored person is missing.");
+    await expect(aiConversations.createConversation({ asker: nobody, requestId: crypto.randomUUID() })).rejects.toThrow(
+      "The stored person is missing.",
+    );
+    expect(await chatsNow()).toBe(before);
   });
 
   test("a refusal names the way only for one's own private chat", async () => {
@@ -366,6 +399,20 @@ databaseSuite()("who asks for a chat", () => {
     expect(await copyFor(browser)).toBe("no_threads");
     for (const asker of [await passedOn(browser), { storedPersonId: member }, await inBrowser(stranger)])
       expect(await copyFor(asker)).toBe("unavailable");
+  });
+
+  test("a main chat is never archived, and says so only to whoever could write there", async () => {
+    const archive = (asker: AiChatAsker, conversationId: string) =>
+      aiConversations.archiveConversation({ asker, conversationId }).catch((error: unknown) => error);
+    const [main] = await sql<{ id: string }[]>`SELECT id FROM ai.conversations
+      WHERE agent_id = ${await defaultAgentId(member)}::uuid AND is_main`;
+    const browser = await inBrowser(member);
+    for (const chat of [main!.id, await addPrivateChat()]) {
+      expect(await archive(browser, chat)).toBeInstanceOf(AiMainChatKept);
+      expect(await archive(await inBrowser(stranger), chat)).toBe(false);
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid AND archived_at IS NULL`).toHaveLength(1);
+    }
+    expect(await archive(await passedOn(browser), await addPrivateChat())).toBe(false);
   });
 
   test("a service account has no chat of its own, and its own request opens one of a team with its grant", async () => {

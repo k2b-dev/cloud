@@ -1119,8 +1119,13 @@ export type AiConversationService = {
     feedback: Omit<AiMessageFeedback, "updatedAt">;
   }): Promise<AiMessageFeedback | null>;
   clearMessageFeedback(input: { conversationId: string; messageShortId: string }): Promise<boolean>;
-  /** Create a queued compaction turn. Chat turns must use submitChatTurn. */
-  createCompactionTurn(input: { conversationId: string; modelId: string; runConfig: AiCompactionTurnRunConfig }): Promise<AiTurn>;
+  /**
+   * Create a queued compaction turn. Chat turns must use submitChatTurn. Needs `use`, asked while the chat is locked, and throws
+   * `AiChatGone` when the asker may not use it any more.
+   */
+  createCompactionTurn(
+    input: AiChatAskerInput & { conversationId: string; modelId: string; runConfig: AiCompactionTurnRunConfig },
+  ): Promise<AiTurn>;
   /** Persist the user message and create its turn in one transaction. */
   submitChatTurn(
     input: {

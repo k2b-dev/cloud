@@ -1259,9 +1259,13 @@ suite("global AI conversation boundaries", () => {
         WHERE id = ${first.turn.id}::uuid
       `;
 
-      expect(await __aiRoutesTest.prepareConversationForMessageRetry(chat.id, userResourceContext({ type: "user", userId }).actor)).toBe(
-        "ready",
-      );
+      expect(
+        await __aiRoutesTest.prepareConversationForMessageRetry(
+          chat.id,
+          { storedPersonId: userId },
+          userResourceContext({ type: "user", userId }).actor,
+        ),
+      ).toBe("ready");
       expect((await aiConversations.getTurn({ conversationId: chat.id, turnId: first.turn.id }))?.status).toBe("aborted");
 
       const retry = await aiConversations.submitChatTurn({
@@ -1273,9 +1277,13 @@ suite("global AI conversation boundaries", () => {
       });
       expect(retry.turn.status).toBe("queued");
       expect((await aiConversations.getActiveTurn({ conversationId: chat.id }))?.turn.id).toBe(retry.turn.id);
-      expect(await __aiRoutesTest.prepareConversationForMessageRetry(chat.id, userResourceContext({ type: "user", userId }).actor)).toBe(
-        "busy",
-      );
+      expect(
+        await __aiRoutesTest.prepareConversationForMessageRetry(
+          chat.id,
+          { storedPersonId: userId },
+          userResourceContext({ type: "user", userId }).actor,
+        ),
+      ).toBe("busy");
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
