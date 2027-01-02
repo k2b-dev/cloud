@@ -409,8 +409,8 @@ gh run list --workflow ci.yml --event pull_request --commit "$(git rev-parse ori
 Only the project lead sets the status `approval` on a pull request from a line to
 `main`, and only when this run is green on exactly this commit, also in WebKit. The
 newest commit of a line has no `approval` and no `review` yet, and those of older
-commits do not count, so the [review lock](#only-reviewed-commits-land) holds the
-pull request until then.
+commits do not count. So the [review lock](#only-reviewed-commits-land) lets nothing
+land with the `gate` of the line alone. It reads only these statuses, not the run.
 
 The rule also applies when the pull request touches no critical path. The lock then
 asks only for `review`, so do not put the pull request into the queue before the
