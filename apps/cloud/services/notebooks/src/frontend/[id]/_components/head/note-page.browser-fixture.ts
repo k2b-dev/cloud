@@ -32,8 +32,12 @@ export type NotePage = {
   head?: Partial<NoteHeadData>;
   /** A person who may only read, or a writer who only looks at the note. */
   as?: "reader" | "viewer";
+  /** Since when the note is locked; it is then only shown. */
+  lockedAt?: string;
   locale?: "en" | "de";
   mode?: "rich" | "source";
+  /** The person can dictate, so the bar has a microphone. */
+  dictation?: boolean;
   annotations?: Annotation[];
   /** The notes this person can open, for links written into the text. */
   notes?: Backlink[];
@@ -94,6 +98,10 @@ export const startNotePage = async () => {
   let docs = new Map<string, Y.Doc>();
   /** The answer with the next note waits for this. */
   let held: Promise<void> | null = null;
+  /** The notes' connection: while it is down, every try to connect is refused. */
+  let connected = true;
+  /** The server answers what a page writes with this error, as after the end of a session. */
+  let refusal: string | null = null;
   const calls: string[] = [];
   /** What the page asked to change, as it sent it. */
   const sent: { call: string; body: unknown }[] = [];
@@ -146,11 +154,9 @@ export const startNotePage = async () => {
       noteTitle: titleOf(noteId),
       createdAt,
       updatedAt,
-      lockedAt: null,
+      lockedAt: notes[noteId]!.lockedAt ?? null,
       historyIncomplete: false,
-      isLocked: false,
-      tags: [],
-      namedBlocks: [],
+      isLocked: notes[noteId]!.lockedAt !== undefined,
     };
   };
   const annotationsOf = (noteId: string) => ({
@@ -163,11 +169,12 @@ export const startNotePage = async () => {
   const headOf = (noteId: string) => noteHeadOf(text(noteId), { ...notes[noteId]!.head, noteId });
 
   const markup = (noteId: string) => {
-    const { as, locale = "en", mode = "rich" } = notes[noteId]!;
+    const { as, lockedAt, locale = "en", mode = "rich", dictation } = notes[noteId]!;
     const content = text(noteId);
-    const readOnly = as !== undefined;
+    const readOnly = as !== undefined || lockedAt !== undefined;
     const canWrite = as !== "reader";
-    const ctx = { ...notesContext(sampleNotes(), canWrite ? "write" : "read"), selectedNoteId: noteId };
+    const list = sampleNotes().map((entry, index) => (index === 0 ? { ...entry, shortId: noteId, title: titleOf(noteId) } : entry));
+    const ctx = { ...notesContext(list, canWrite ? "write" : "read"), selectedNoteId: noteId };
     const template = templateOf(noteId);
     ctx.notebook = { ...ctx.notebook, id: "book01" };
     if (template) ctx.pageTemplates = [template];
@@ -179,20 +186,25 @@ export const startNotePage = async () => {
         mode,
         editable: !readOnly,
         template: !!template,
-        head: noteHeadHtml(headState(head), { now: NOW, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
+        head: noteHeadHtml(headState(head), {
+          now: NOW,
+          timeZone: ctx.dateConfig.timeZone ?? "UTC",
+          locale,
+          notebookId: "book01",
+          addsTags: !readOnly,
+        }),
       }),
       head,
       now: NOW,
       look: { icon: null, cover: null },
       images: [],
-      details: null,
       template,
       editor: {
         noteId,
         noteTitle: titleOf(noteId),
         notebookId: "book01",
         notebookName: ctx.notebook.name,
-        noteLockedAt: null,
+        noteLockedAt: lockedAt ?? null,
         historyIncomplete: false,
         // the page's own address
         appUrl: "",
@@ -201,6 +213,7 @@ export const startNotePage = async () => {
         initialRichMode: mode,
         readOnly,
         canWrite,
+        liveDictation: dictation && !readOnly,
         initialAnnotations: annotationsOf(noteId),
         initialHref: `/app/notebooks/book01/notes/${noteId}`,
         initialDetail: detailOf(noteId),
@@ -215,7 +228,7 @@ export const startNotePage = async () => {
               return createComponent(NotePageView, {
                 ctx,
                 mode: readOnly ? "read" : "edit",
-                canEdit: canWrite,
+                canEdit: canWrite && !lockedAt,
                 emptyText: "",
                 note,
               });
@@ -229,7 +242,7 @@ export const startNotePage = async () => {
       // as the real page: WebKit paints nothing while the fonts are missing and the page's code is held back
       `${fontPreloadLinks(page).replaceAll("/public/fonts/", "/fonts/")}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
       `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex;container:k2b-app-area / inline-size">${page}</div>` +
-      `<script type="module" src="/harness.js"></script></body></html>`
+      `<script type="application/json" id="cloud-shell-data">{"cloudOrigin":"https://cloud.example.test"}</script><script type="module" src="/harness.js"></script></body></html>`
     );
   };
 
@@ -242,6 +255,7 @@ export const startNotePage = async () => {
       if (url.pathname === "/harness.js") return new Response(bundle, { headers: { "content-type": "text/javascript; charset=utf-8" } });
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
+      if (url.pathname === "/api/notebooks/ws" && !connected) return new Response(null, { status: 503 });
       if (url.pathname === "/api/notebooks/ws" && server.upgrade(request, { data: { peer: crypto.randomUUID() } })) return;
       if (url.pathname.startsWith("/api/")) calls.push(`${request.method} ${url.pathname}${url.search}`);
       const noteId = /\/notes\/(\w+)/.exec(url.searchParams.get("href") ?? url.pathname)?.[1] ?? "note01";
@@ -339,6 +353,8 @@ export const startNotePage = async () => {
               payload: { noteId, cursor: null, restoreRevision: "0", peerId: socket.data.peer },
             }),
           );
+        } else if (message.type === notebooksYjs.wsType.syncPublish && refusal) {
+          socket.send(JSON.stringify({ type: notebooksYjs.wsType.error, payload: { noteId, code: refusal } }));
         } else if (message.type === notebooksYjs.wsType.syncPublish) {
           Y.applyUpdate(docs.get(noteId)!, Buffer.from(message.payload.payload, "base64"));
           for (const other of open) other.send(push(noteId, message.payload.payload, socket.data.peer));
@@ -355,6 +371,8 @@ export const startNotePage = async () => {
       for (const [noteId, note] of Object.entries({ ...others, note01: page })) add(noteId, note);
       sent.length = 0;
       held = null;
+      connected = true;
+      refusal = null;
       calls.length = 0;
       return `http://127.0.0.1:${server.port}/app/notebooks/book01/notes/note01`;
     },
@@ -368,6 +386,15 @@ export const startNotePage = async () => {
         held = null;
         release();
       };
+    },
+    /** Interrupts the notes' connection, or lets it come back. */
+    connect: (up: boolean) => {
+      connected = up;
+      if (!up) for (const socket of open) socket.close();
+    },
+    /** The server takes no more of what a page writes, and says why. */
+    refuse: (code: (typeof notebooksYjs.errorCode)[keyof typeof notebooksYjs.errorCode]) => {
+      refusal = code;
     },
     /** The note's text as the server has it. */
     text,

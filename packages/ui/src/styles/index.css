@@ -4349,6 +4349,15 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   text-underline-offset: 3px;
 }
 
+/* An address that is the whole value stands alone, as `Text href` in v2 (the k2b-ui skill, look.md "Content links"):
+   its line comes with the pointer and the focus. Touch screens and forced colours keep it. */
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .k2b-ui .k2b-field-row[data-kind="email"] .k2b-field-row__text > a:not(:hover):not(:focus-visible),
+  .k2b-ui .k2b-detail-properties__link:not(:hover):not(:focus-visible) {
+    text-decoration-line: none;
+  }
+}
+
 .k2b-ui .k2b-field-row[data-layout="stack"] {
   flex-direction: column;
   align-items: stretch;

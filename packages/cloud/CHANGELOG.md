@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.93.0
+
+### Minor Changes
+
+- 970eee9: A search result with `priority: 0` now stands below the results of every other app. In the search dialog it appears once all other apps have answered, failed or run out of time, so nothing on screen moves. Results without a priority stay ordinary results.
+- 06147c2: The table host of the text editor accepts `isUndoing`, and the provider of a shared text has it. It is true only while an undo
+  or a redo of this person changes the text. With it, Tab, Enter and the arrow keys go on in the table after an undo that takes
+  the chosen cell away. Without it, the editor can choose no cell then: the next word comes back to copy, and no text is lost.
+- 251d9a4: Cloud shows the icons of Tabler 3.61.0. A page loads only the parts of the icon font whose icons it shows, 41 to 121 KB on a phone and 121 to 162 KB on a desktop instead of 507 KB, so the icons appear earlier on a slow connection. The place of an icon that is still loading stays empty. A note can have one of 466 more icons, and 39 icons have a new drawing. The Cloud app for phones keeps the whole icon font, so an icon you first meet without a network still appears. The stylesheet `@k2b/ui/icons/tabler.css` now names about fifty font files: serve all of them, and keep your bundler from writing them into the stylesheet. Serve `tabler-icons-complete.woff2` with `Cache-Control: no-cache` and an `ETag` or `Last-Modified`, because its name stays the same in every version. The README of `@k2b/ui` has an example for Bun.
+- 76748bd: A file or a calendar with any name can be downloaded and keeps this name. Before, a file in an Assistant chat and the calendar of a Space failed when the name held a dash, "€", an emoji or letters outside Latin-1. Attachments in Spaces and Notebooks and the export of a notebook now carry the exact name too. Applications write the header with `contentDisposition` from `@k2b/cloud/server`.
+- 7cf2ce0: The Assistant loads less code before a chat works: about 450 KB less on its page, 60 KB less in the panel and 30 KB less on the phone. A Code project, the settings, the list of Code and a Project load their code by themselves once the chat works. When you open one by its address, you see the same picture as before, and what you type and set in it before its code arrives stays. Applications can load a whole view the same way with `onDemandView` and `takeOverDrawing`. The server now draws the rows of `VirtualTableBody` with their keys, and a v2 switch shows its new position before the code of the page is there.
+- e6d0fa9: Gustav asks before "Answer again" deletes later messages, and says how many. This holds for Answer again, More detailed, More concise and Edit and try again. At the newest answer nothing changes. A host that draws its own "Edit and try again" dialog through `messageDialogs` can pass the words in its field and a `leave` function to `send`, so the question takes the dialog's place.
+- 38e6697: In Administration, the questions for a new AI provider, for who may use a model, for an announcement or a banner and for the senders of an app now say what each choice does before you make it. The provider and the announcement show it with a picture. Nothing moves while you choose, type or get an error, and an error stands at its field and keeps your input. A `Disclosure` in a `Field.Swap` starts where the fields do. In a `Field` with a hint, what an `ImageInput` says about a file it cannot read takes the place of the hint, so nothing below it moves. A refused step always shows its reason in view, also on a phone. An extra header with a name or value the server would refuse, or one more than the 32 a provider may have, is marked at its row before a provider is created. A wrong value of a model, a variant or a provider stands at its field in the language of the page, and a change someone else saved first comes into view. The end of an announcement that lies before its start is marked at its field, and the API answers 400 and names the field where it answered 500. An ID of a provider or model that is taken answers 400 with the code `id_taken`. An address of a provider that is not complete answers 400 where it answered 500, and access of a model for someone who no longer exists answers 400 with the code `access_invalid`. `aiRequestHeaderIssues` and `aiExtraBodyIssues` in `@k2b/cloud/shared` name what is wrong with a header or an extra parameter. `connectionMessages` in `@k2b/cloud/browser` holds the words of a lost connection.
+- ae4ae20: The profile lists all your groups by name, also those you belong to through another group, in the order of your language. The list has no links or buttons.
+  
+  `accountsAppService.user.group.named({ userId })` reads them in one query, each with its label.
+
+### Patch Changes
+
+- e1eb748: When you answer a question of the Assistant and it is interrupted again and again, or runs into its time limit, your answer now stays in the chat. Your next message continues from there, and you do not have to give the answer again. This also holds when you declined a request for approval: the chat shows that you declined, and the Assistant knows it.
+- 970eee9: "Find a setting" in your account opens the Cloud search with the filter "My account". It lists every setting your account has, with the page it is on, and opens the page at that setting. From any page, type `#profile` or `#profil` in the Cloud search to get the same list, or just a word such as "passkey" or "quiet". You find only what you have, for example a password only with a FreeIPA account.
+- 06147c2: Text in a table cell and text that you type in the note right after it are two steps of Undo.
+- 20c54e7: When somebody moves a row or a column of a table while you type in it, your text now stays whole in its cell, also after several moves in a row, with a slow connection, and when you take the text back at that moment. A row that you add right after you moved a column has each word below the right title. Before, the editor could stop and ask you to reopen the note or the draft.
+- 3ded604: A change to an AI provider, its models or its variants is only saved for the provider you see. If someone deleted that provider and created it again under the same ID, Cloud shows the one that is stored now, keeps your changes, and saves or deletes only after you confirm.
+- 6e8d714: **My account → Activity** has three tabs: **History**, **Notifications** and **Approvals**, which shows how many requests wait. The history and the notifications are tables with a heading for each day. The numbers of denied and failed entries beside the filters count the whole range; one press shows only those entries, and a second press shows everything again. A list that cannot be loaded says so and offers to try again. Every address of before still opens the right tab.
+- 83bd4ad: A text that cannot be read as Markdown is shown as it was written.
+- 191b833: The notice "Part of this page could not load" about a view now goes as soon as the view is there, also when the page loads it again by itself.
+- dae66ea: After a restart, a mailbox no longer waits up to three minutes for its next change, such as moving a message. An application that stops now finishes the work it has received, and within one process the next worker starts only after the old one has finished. An answer of the Assistant or a preview that has not begun goes to the next worker. **If you restrict the subjects of an application's NATS account**, grant it `$JS.API.STREAM.MSG.GET.KV_<bucket>` before you update, for every ephemeral bucket in which it renews or deletes entries and for every pump bucket it uses. Without it, applications can disappear from the gateway. "Upgrade to Sync 7.4.1" in the NATS operations guide lists the buckets.
+- 7b2ac56: When you lose access to a skill that you selected for a message, the Assistant says so right away. Before, the chat worked for minutes and then ended without the reason. The message in the chat names the skill if your message does, and you can send your message again without it. Your message and the results so far stay, also an answer that you had just given to a question of the Assistant. When the app that a skill belongs to is only away for a while, the Assistant keeps trying as before. If you get the skill back, trying the same message again works.
+- 476f13f: On the page of a Code, the link to the newest failure no longer has a line under it at rest. The line comes under the pointer
+  and with keyboard focus.
+- Updated dependencies [e9ed094]
+- Updated dependencies [06147c2]
+- Updated dependencies [d6e8c5b]
+- Updated dependencies [251d9a4]
+- Updated dependencies [970eee9]
+- Updated dependencies [d38697a]
+- Updated dependencies [f640eac]
+- Updated dependencies [476f13f]
+- Updated dependencies [a1601fa]
+- Updated dependencies [529f0c9]
+- Updated dependencies [20c54e7]
+- Updated dependencies [c555ac1]
+- Updated dependencies [3175a0a]
+- Updated dependencies [18fb791]
+- Updated dependencies [476f13f]
+- Updated dependencies [a847e10]
+- Updated dependencies [efa672b]
+- Updated dependencies [a1601fa]
+- Updated dependencies [06147c2]
+- Updated dependencies [7cf2ce0]
+- Updated dependencies [83bd4ad]
+- Updated dependencies [6250e75]
+- Updated dependencies [29d515b]
+- Updated dependencies [fc2a1ec]
+- Updated dependencies [45f2703]
+- Updated dependencies [aa45680]
+- Updated dependencies [896a498]
+- Updated dependencies [b4cc9fd]
+- Updated dependencies [06147c2]
+- Updated dependencies [aaa11b2]
+- Updated dependencies [f52bcc7]
+- Updated dependencies [f35f043]
+- Updated dependencies [d25606d]
+- Updated dependencies [38e6697]
+- Updated dependencies [f6faeab]
+- Updated dependencies [f35f043]
+- Updated dependencies [f4e4fc5]
+- Updated dependencies [43d2b45]
+- Updated dependencies [6a444fb]
+- Updated dependencies [3ded604]
+- Updated dependencies [e248c7a]
+- Updated dependencies [c2a87bd]
+- Updated dependencies [21b26c6]
+  - @k2b/ui@0.85.0
+  - @k2b/ssr@0.26.5
+  - @k2b/editor@0.25.0
+  - @k2b/stdlib@0.45.1
+
 ## 0.92.0
 
 ### Minor Changes

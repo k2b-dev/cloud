@@ -161,12 +161,12 @@ export default function AttachmentsScreen(
         { init: { signal } },
       );
       if (!usage.ok) throw new Error(t().attachmentUsageFailed);
-      const { count } = await usage.json();
+      const { count, trashed } = await usage.json();
       const agreed = await confirm({
         title: t().deleteAttachment,
         description:
           count > 0
-            ? t().deleteReferencedAttachmentConfirm({ filename: attachment.filename, count })
+            ? t().deleteReferencedAttachmentConfirm({ filename: attachment.filename, count, trashed })
             : t().deleteAttachmentConfirm({ filename: attachment.filename }),
         confirm: t().delete,
         danger: true,

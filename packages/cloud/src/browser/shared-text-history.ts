@@ -532,6 +532,59 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       moving = false;
     }
   };
+  type Arrival = { update: Uint8Array; actionId?: string; cursor?: string; retained?: boolean };
+  /** A table action of the server, and everything after it, that waits for the own letters that crossed it. */
+  let waiting: Arrival[] = [];
+  const apply = ({ update, actionId, cursor, retained = false }: Arrival) => {
+    Y.decodeUpdate(update);
+    const action = pending?.id === actionId ? pending : null;
+    if (action && !cursor) throw new Error("A structural receipt requires its retained cursor");
+    // Probe causal coverage before mutating, so a receipt never resolves
+    // while its target predecessors are still missing from this browser.
+    if (action) {
+      const probe = new Y.Doc();
+      try {
+        Y.applyUpdate(probe, Y.encodeStateAsUpdate(doc));
+        Y.applyUpdate(probe, update);
+        if (probe.store.pendingStructs || probe.store.pendingDs) throw new Error("The table action is missing preceding updates");
+      } finally {
+        probe.destroy();
+      }
+    }
+    history.stopCapturing();
+    receiving = actionId !== undefined;
+    answering = !!action?.direction;
+    try {
+      Y.applyUpdate(doc, update, remote);
+    } finally {
+      receiving = false;
+      answering = false;
+    }
+    history.stopCapturing();
+    if (!action) return;
+    pending = null;
+    if (action.direction) {
+      const from = action.direction === "undo" ? undo : redo,
+        to = action.direction === "undo" ? redo : undo;
+      const index = from.indexOf(action.frame!);
+      if (index >= 0) from.splice(index, 1);
+      push(to, { kind: "structure", cursor: cursor! });
+      if (retained && action.direction === "undo") onRetainedColumn?.();
+    } else {
+      push(undo, { kind: "structure", cursor: cursor! });
+      redo.length = 0;
+      // New structural input invalidates native Redo too. Public clear keeps
+      // current typing Undo and releases its unreachable native metadata.
+      moving = true;
+      try {
+        history.clear(false, true);
+      } finally {
+        moving = false;
+      }
+    }
+    action.resolve();
+    notify();
+  };
   return {
     isRemoteOrigin: (value: unknown) => value === remote,
     hasPending: () => pending !== null,
@@ -576,55 +629,33 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     begin(id: string) {
       return begin(id);
     },
-    apply(update: Uint8Array, actionId?: string, cursor?: string, retained = false) {
-      Y.decodeUpdate(update);
-      const action = pending?.id === actionId ? pending : null;
-      if (action && !cursor) throw new Error("A structural receipt requires its retained cursor");
-      // Probe causal coverage before mutating, so a receipt never resolves
-      // while its target predecessors are still missing from this browser.
-      if (action) {
-        const probe = new Y.Doc();
-        try {
-          Y.applyUpdate(probe, Y.encodeStateAsUpdate(doc));
-          Y.applyUpdate(probe, update);
-          if (probe.store.pendingStructs || probe.store.pendingDs) throw new Error("The table action is missing preceding updates");
-        } finally {
-          probe.destroy();
-        }
+    apply: (update: Uint8Array, actionId?: string, cursor?: string, retained = false) => apply({ update, actionId, cursor, retained }),
+    /**
+     * Applies what the server sent. A table action can write a cell anew while own letters for it are still on their way
+     * (`unconfirmed`). It waits for them, with everything after it, until `settle`: then the cell moves with all of its
+     * letters in one step, and none of them stands beside the cell in between. False while it waits.
+     */
+    receive(arrival: Arrival, unconfirmed: boolean): boolean {
+      if (!waiting.length && !(unconfirmed && arrival.actionId !== undefined)) {
+        apply(arrival);
+        return true;
       }
-      history.stopCapturing();
-      receiving = actionId !== undefined;
-      answering = !!action?.direction;
-      try {
-        Y.applyUpdate(doc, update, remote);
-      } finally {
-        receiving = false;
-        answering = false;
-      }
-      history.stopCapturing();
-      if (!action) return;
-      pending = null;
-      if (action.direction) {
-        const from = action.direction === "undo" ? undo : redo,
-          to = action.direction === "undo" ? redo : undo;
-        const index = from.indexOf(action.frame!);
-        if (index >= 0) from.splice(index, 1);
-        push(to, { kind: "structure", cursor: cursor! });
-        if (retained && action.direction === "undo") onRetainedColumn?.();
-      } else {
-        push(undo, { kind: "structure", cursor: cursor! });
-        redo.length = 0;
-        // New structural input invalidates native Redo too. Public clear keeps
-        // current typing Undo and releases its unreachable native metadata.
-        moving = true;
-        try {
-          history.clear(false, true);
-        } finally {
-          moving = false;
-        }
-      }
-      action.resolve();
-      notify();
+      Y.decodeUpdate(arrival.update);
+      waiting.push(arrival);
+      return false;
+    },
+    isWaiting: () => waiting.length > 0,
+    /** The server has all own letters. */
+    settle() {
+      if (!waiting.length) return;
+      const arrived = waiting;
+      waiting = [];
+      const action = arrived.find(({ actionId }) => actionId !== undefined && actionId === pending?.id) ?? arrived[0]!;
+      apply({ ...action, update: Y.mergeUpdates(arrived.map(({ update }) => update)) });
+    },
+    /** A new connection sends again what was not applied. */
+    forgetWaiting() {
+      waiting = [];
     },
     cancelPending(reason: unknown) {
       if (pending) cancel(pending.id, reason);

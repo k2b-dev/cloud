@@ -1,0 +1,62 @@
+diff --git a/dom.js b/dom.js
+index bac14b6..13be7d3 100644
+--- a/dom.js
++++ b/dom.js
+@@ -30,7 +30,7 @@ export const createDocumentFragment = () => doc.createDocumentFragment()
+ /**
+  * @type {$.Schema<DocumentFragment>}
+  */
+-export const $fragment = $.$custom(el => el.nodeType === DOCUMENT_FRAGMENT_NODE)
++export const $fragment = /* @__PURE__ */ $.$custom(el => el.nodeType === DOCUMENT_FRAGMENT_NODE)
+ 
+ /**
+  * @param {string} text
+@@ -38,7 +38,7 @@ export const $fragment = $.$custom(el => el.nodeType === DOCUMENT_FRAGMENT_NODE)
+  */
+ export const createTextNode = text => doc.createTextNode(text)
+ 
+-export const domParser = /** @type {DOMParser} */ (typeof DOMParser !== 'undefined' ? new DOMParser() : null)
++export const domParser = /** @type {DOMParser} */ (typeof DOMParser !== 'undefined' ? /* @__PURE__ */ new DOMParser() : null)
+ 
+ /**
+  * @param {HTMLElement} el
+@@ -149,7 +149,7 @@ export const element = (name, attrs = [], children = []) =>
+ /**
+  * @type {$.Schema<Element>}
+  */
+-export const $element = $.$custom(el => el.nodeType === ELEMENT_NODE)
++export const $element = /* @__PURE__ */ $.$custom(el => el.nodeType === ELEMENT_NODE)
+ 
+ /**
+  * @param {number} width
+@@ -171,7 +171,7 @@ export const text = createTextNode
+ /**
+  * @type {$.Schema<Text>}
+  */
+-export const $text = $.$custom(el => el.nodeType === TEXT_NODE)
++export const $text = /* @__PURE__ */ $.$custom(el => el.nodeType === TEXT_NODE)
+ 
+ /**
+  * @param {pair.Pair<string,string>} pair
+@@ -262,7 +262,7 @@ export const DOCUMENT_FRAGMENT_NODE = doc.DOCUMENT_FRAGMENT_NODE
+ /**
+  * @type {$.Schema<Node>}
+  */
+-export const $node = $.$custom(el => el.nodeType === DOCUMENT_NODE)
++export const $node = /* @__PURE__ */ $.$custom(el => el.nodeType === DOCUMENT_NODE)
+ 
+ /**
+  * @param {any} node
+diff --git a/environment.js b/environment.js
+index 5bec300..f8d1078 100644
+--- a/environment.js
++++ b/environment.js
+@@ -125,7 +125,7 @@ export const hasConf = (name) =>
+   hasParam('--' + name) || getVariable(name) !== null
+ 
+ /* c8 ignore next */
+-export const production = hasConf('production')
++export const production = /* @__PURE__ */ hasConf('production')
+ 
+ /* c8 ignore next 2 */
+ const forceColor = isNode &&

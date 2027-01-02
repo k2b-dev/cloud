@@ -1,0 +1,21 @@
+diff --git a/dist/index.js b/dist/index.js
+index c571c61..4c389ac 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -891,7 +891,7 @@ In addition, these mappings are provided:
+ * [`definition`](#highlight.tags.definition)[`(propertyName)`](#highlight.tags.propertyName)
+   to `"tok-propertyName tok-definition"`
+ */
+-const classHighlighter = tagHighlighter([
++const classHighlighter = /*@__PURE__*/(() => tagHighlighter([
+     { tag: tags.link, class: "tok-link" },
+     { tag: tags.heading, class: "tok-heading" },
+     { tag: tags.emphasis, class: "tok-emphasis" },
+@@ -922,6 +922,6 @@ const classHighlighter = tagHighlighter([
+     { tag: tags.meta, class: "tok-meta" },
+     { tag: tags.invalid, class: "tok-invalid" },
+     { tag: tags.punctuation, class: "tok-punctuation" }
+-]);
++]))();
+ 
+ export { Tag, classHighlighter, getStyleTags, highlightCode, highlightTree, styleTags, tagHighlighter, tags };

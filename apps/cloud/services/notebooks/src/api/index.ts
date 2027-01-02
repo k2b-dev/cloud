@@ -632,7 +632,13 @@ const AttachmentSchema = z.object({
   createdAt: z.string(),
 });
 
-const AttachmentUsageSchema = z.object({ count: z.number().int() });
+const AttachmentUsageSchema = z.object({
+  count: z.number().int().describe("Notes that use the attachment, in their text or as their cover, including those in the trash"),
+  trashed: z
+    .number()
+    .int()
+    .describe("How many of them are in the trash. Always 0 without write permission, and then count leaves them out"),
+});
 
 const NotebookSnapshotConfigSchema = z.object({
   enabled: z.boolean(),
@@ -702,12 +708,6 @@ const TocItemSchema = z.object({
   anchor: z.string().optional(),
 });
 
-const NamedBlockSummarySchema = z.object({
-  name: z.string(),
-  type: z.enum(["table", "list", "data", "section", "unknown"]),
-  line: z.number().int(),
-});
-
 const NoteHeadActorSchema = NotebookActivitySchema.shape.actor.nullable();
 const NoteHeadSchema = z.object({
   noteId: ResourceShortIdSchema,
@@ -726,7 +726,9 @@ const NoteHeadSchema = z.object({
   titled: z.boolean().describe("The note begins with its title"),
   ownContents: z.boolean().describe("The text draws its own contents"),
   tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
+  tags: z.array(z.string()).describe("The tags of the text, lowercased"),
   words: z.number().int().nonnegative(),
+  textBytes: z.number().int().nonnegative().describe("The size of the text in bytes"),
   fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
   attachments: z.array(AttachmentSchema),
   backlinks: z.array(BacklinkSchema),
@@ -769,9 +771,7 @@ const EditableNoteRouteStateSchema = z.object({
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
     template: PageTemplateSchema.nullable().describe("The template this note is, or null for a note"),
-    tags: z.array(z.string()),
-    namedBlocks: z.array(NamedBlockSummarySchema),
-    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks and contents"),
+    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks, tags and contents"),
   }),
 });
 
@@ -3823,14 +3823,14 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // The text of a note before a time, for "changed since yesterday" in its details
+  // The text of a note before a time, for "changed since yesterday" in its contents
   .get(
     "/:id/notes/:noteId/version-before",
     describeRoute({
       tags: ["Notebooks"],
       summary: "Get the text before a time",
       description:
-        "The newest saved version of the note from before `before`, with its Markdown, or `version: null` when the note has none that old. The details compare it with the current text, heading by heading.",
+        "The newest saved version of the note from before `before`, with its Markdown, or `version: null` when the note has none that old. The contents of the note compare it with the current text, heading by heading.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(
@@ -4310,7 +4310,7 @@ const appWithAttachments = app
     "/:id/attachments/:attId/usage",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Count notes referencing an attachment",
+      summary: "Count notes that use an attachment",
       ...requiresAuth,
       responses: {
         200: jsonResponse(AttachmentUsageSchema, "Usage count"),
@@ -4320,13 +4320,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
-      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0 }));
-      const count = await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id });
-      return respond(c, ok({ count }));
+      const trash = hasPermission(permission, "write");
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash });
+      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0, trashed: 0 }));
+      return respond(c, ok(await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id, trash })));
     },
   )
 

@@ -18,10 +18,11 @@ import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/serv
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { crypto, fileIcons } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
+import type { AttachmentUsage } from "../lib/attachment-usage";
 import { type ImageSize, readImageSize } from "../lib/image-size";
 import type { NoteLook } from "../lib/note-appearance";
 import { generateUniqueShortId, MAX_ATTEMPTS, SHORT_ID_LEN } from "../lib/short-id";
-import { liveAttachment, liveNotes } from "./live-notes";
+import { inTrash, liveAttachment, liveNotes } from "./live-notes";
 
 export type AttachmentKind = "image" | "file";
 
@@ -148,8 +149,7 @@ export const list = async (params: { notebookId: string }): Promise<Attachment[]
   return rows.map(mapRow);
 };
 
-/** Hydrate metadata for a specific set of ids — used by detail panel
- *  when only `attach://` ids referenced in the current note matter. */
+/** Hydrate metadata for a specific set of ids, when only `attach://` ids referenced in the current note matter. */
 export const listByIds = async (params: { ids: string[] }): Promise<Attachment[]> => {
   if (params.ids.length === 0) return [];
   const idArray = toPgUuidArray(params.ids);
@@ -264,7 +264,7 @@ export const searchPaginated = async (params: {
 };
 
 // =============================================================================
-// Markdown helpers (used by editor / detail panel / read-mode renderer)
+// Markdown helpers (used by editor / read-mode renderer)
 // =============================================================================
 
 const ATTACHMENT_REF_REGEX = /attach:\/\/([0-9a-zA-Z]{6})/g;
@@ -328,21 +328,24 @@ export const makeCopies = async (
 };
 
 /**
- * Count notes within a notebook that reference a given attachment id —
- * served from the `notebooks.note_attachments` index table (O(log N)
- * lookup instead of a `LIKE '%...'%` content_md scan). The index is kept
- * in sync via the per-save `reindexAttachmentRefs` and the periodic
- * scheduler reindex.
+ * The notes of a notebook that use a file, in their text (from the `notebooks.note_attachments` index, which every save
+ * and the periodic reindex keep in sync) or as their cover. `trash` also counts those in the trash, which lose the file
+ * too when it is deleted: for people who may read those notes.
  */
-export const usageCount = async (params: { notebookId: string; attachmentId: string }): Promise<number> => {
-  const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count
-    FROM notebooks.note_attachments ref
-    JOIN ${liveNotes()} n ON n.id = ref.note_id
-    WHERE ref.notebook_id = ${params.notebookId}
-      AND ref.attachment_id = ${params.attachmentId}
+export const usageCount = async (params: { notebookId: string; attachmentId: string; trash?: boolean }): Promise<AttachmentUsage> => {
+  const [row] = await sql<AttachmentUsage[]>`
+    SELECT COUNT(*)::int AS count, COUNT(n.trashed_at)::int AS trashed
+    FROM notebooks.notes n
+    WHERE n.notebook_id = ${params.notebookId}::uuid
+      AND NOT n.is_template
+      AND (n.trashed_at IS NULL OR (${params.trash === true} AND ${inTrash()}))
+      AND (
+        n.id IN (SELECT ref.note_id FROM notebooks.note_attachments ref WHERE ref.attachment_id = ${params.attachmentId}::uuid)
+        OR (n.cover_kind = 'image'
+          AND n.cover_value = (SELECT a.short_id FROM notebooks.attachments a WHERE a.id = ${params.attachmentId}::uuid))
+      )
   `;
-  return row?.count ?? 0;
+  return row ?? { count: 0, trashed: 0 };
 };
 
 /** Reindex which attachment ids the given note references. Mirrors

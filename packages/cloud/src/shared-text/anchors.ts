@@ -7,6 +7,9 @@ export const captureTextAnchor = (text: Y.Text, index: number): Uint8Array => {
   return Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, index, 0));
 };
 
+/** The character that an anchor names, also when it is gone. */
+export const textAnchorId = (bytes: Uint8Array): Y.ID | null => Y.decodeRelativePosition(bytes).item;
+
 /**
  * Resolve only the original live character. Ordinary relative positions also
  * resolve beside deleted characters and follow undo replacements; neither is
