@@ -8,6 +8,7 @@ import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
+import { logger } from "../logging";
 import {
   currentOwnerPerson,
   type ServiceAccount,
@@ -28,6 +29,7 @@ import {
   userProjectionSql,
   withoutAdminRole,
 } from "../session/user";
+import { hasDatabaseErrorCode } from "../storage-buckets/rows";
 import { SESSION_ACCOUNT_SCOPES } from "./invocation-authority";
 import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
@@ -157,6 +159,29 @@ const upToWrite = ({ scopes }: SignInLimit): string[] => [
   ),
 ];
 
+/** What the database role of an application needs to read mandates. The update notes name the same. */
+const MANDATE_GRANT =
+  "GRANT SELECT (id, subject_service_account_id, owner_app_id, workload_type, workload_id, state, revision, confirmed_at, expires_at) ON auth.mandates TO application_role;";
+/** One line in the log of a process, however many calls it refuses. */
+let reported = false;
+/**
+ * The mandates that `read` finds. An application with a database role of its own may not read any until somebody grants it,
+ * and then none of them counts. Every other error stays one. Nothing is remembered, so a grant counts at once.
+ */
+const readMandates = async <T>(read: () => Promise<T[]>): Promise<T[]> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (!hasDatabaseErrorCode(error, ["42501"])) throw error;
+    if (!reported)
+      logger("identity").warn(
+        `This application may not read mandates, so it refuses every call that depends on one. Its database role needs this right: ${MANDATE_GRANT} See https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles`,
+      );
+    reported = true;
+    return [];
+  }
+};
+
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
   query: typeof sql = sql,
@@ -268,11 +293,10 @@ export const resolveInvocationAuthority = async (
   const oauthClientCurrent = claims.oauth_client_id
     ? sql`EXISTS (SELECT 1 FROM oauth.clients WHERE client_id = ${claims.oauth_client_id})`
     : sql`true`;
-  // A pause ends every call under a mandate of an account that acts with all rights of its person, also one that Core
-  // signed before. Otherwise a call from before a lock would count again after the unlock. The mandate of a shared agent is
-  // checked as well, but nothing pauses it. Calls end while its account is disabled, and count again after that.
-  const mandateCurrent = claims.mandate_id
-    ? sql`((sa.account_access <> 'owner' AND sa.managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE}) OR EXISTS (
+  // The mandate of a shared agent is checked as well, but nothing pauses it. Calls end while its account is disabled, and count
+  // again after that.
+  const agentMandateCurrent = claims.mandate_id
+    ? sql`(sa.managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE} OR EXISTS (
         SELECT 1 FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND revision = ${claims.mandate_revision}
           AND state = 'active' AND confirmed_at IS NOT NULL AND (expires_at IS NULL OR expires_at > now())
           AND subject_service_account_id = sa.id))`
@@ -305,10 +329,23 @@ export const resolveInvocationAuthority = async (
     ${serviceAccountOwnerJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
-      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${mandateCurrent} AND ${oauthClientCurrent}
+      AND sa.status = 'active' AND ${codeMandateCurrent} AND ${agentMandateCurrent} AND ${oauthClientCurrent}
   `;
   const row = rows[0];
   if (!row) return null;
+
+  // A pause ends every call under a mandate of an account that acts with all rights of its person, also one that Core
+  // signed before. Otherwise a call from before a lock would count again after the unlock. Nobody else needs the right to read
+  // mandates. This read comes after the account and decides alone: a lock in between has paused the mandate.
+  if (claims.mandate_id && row.account_access === "owner") {
+    const [current] = await readMandates(
+      () => query<{ id: string }[]>`
+        SELECT id FROM auth.mandates WHERE id = ${claims.mandate_id}::uuid AND revision = ${claims.mandate_revision}
+          AND state = 'active' AND confirmed_at IS NOT NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())
+          AND subject_service_account_id = ${row.service_account_id}::uuid`,
+    );
+    if (!current) return null;
+  }
 
   const stored = mapServiceAccount(row);
   const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
