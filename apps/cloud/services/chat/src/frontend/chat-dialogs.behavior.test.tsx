@@ -797,7 +797,7 @@ describe("chat dialogs and info", () => {
       expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
       expect(button(t.add).disabled).toBe(false);
     });
-    test(`starting without history excludes deactivated people and the viewer in ${locale}`, async () => {
+    test(`starting without history excludes deactivated people, the viewer and other people's service accounts in ${locale}`, async () => {
       const former = MemberSchema.parse({
         ...nora,
         accessId: "44444444-4444-4444-8444-444444444444",
@@ -810,6 +810,17 @@ describe("chat dialogs and info", () => {
         principal: { type: "user", userId: "55555555-5555-4555-8555-555555555555" },
         displayName: "Kai",
       });
+      const account = (id: string, facts: object) =>
+        MemberSchema.parse({
+          ...nora,
+          accessId: id,
+          principal: { type: "service_account", serviceAccountId: id },
+          displayName: "Report",
+          serviceAccountOwner: "person",
+          ...facts,
+        });
+      const mine = account("66666666-6666-4666-8666-666666666666", { yours: true });
+      const foreign = account("77777777-7777-4777-8777-777777777777", { serviceAccountOwnerName: "Kai" });
       const viewer = MemberSchema.parse({
         ...nora,
         accessId: viewerId,
@@ -822,7 +833,7 @@ describe("chat dialogs and info", () => {
           setDismissHandler: () => {},
           store: store({
             create,
-            members: async () => ({ items: [viewer, existing, former], self, managers: 1, nextCursor: null }),
+            members: async () => ({ items: [viewer, existing, former, mine, foreign], self, managers: 1, nextCursor: null }),
             previewMembers: async () => ({ joining: 1, memberCount: 3, throughGroups: 0 }),
           }),
           conversation: { ...conversation, name: null },
@@ -838,7 +849,7 @@ describe("chat dialogs and info", () => {
       button(t.startWithoutHistory).click();
       await settle();
       expect(create.mock.calls).toEqual([
-        [{ members: [existing.principal, nora.principal], allowDuplicate: true, createKey: expect.any(String) }],
+        [{ members: [existing.principal, mine.principal, nora.principal], allowDuplicate: true, createKey: expect.any(String) }],
       ]);
     });
     test(`a guest cannot start without history when the current entries include a group in ${locale}`, async () => {
@@ -1141,21 +1152,29 @@ describe("chat dialogs and info", () => {
       expect(onChange.mock.calls).toEqual([[[{ principal: nora.principal, displayName: "Nora" }]]]);
       expect(fetched).toEqual([]);
     });
-    test(`full-account picker accepts Code and ordinary service accounts in ${locale}`, async () => {
+    test(`the picker offers the viewer's own service accounts before typing, and with the organization's by name in ${locale}`, async () => {
       const people = mock<ChatDialogStore["people"]>(unexpected);
-      const agentId = "55555555-5555-4555-8555-555555555555";
-      const fetched = Promise.withResolvers<void>();
+      const mine = { id: "66666666-6666-4666-8666-666666666666", name: "Report account", kind: null, serviceAccountOwner: "person" };
+      const shared = {
+        id: "55555555-5555-4555-8555-555555555555",
+        name: "Shared account",
+        kind: "agent",
+        serviceAccountOwner: "organization",
+      };
+      const asked: string[] = [];
       globalThis.fetch = Object.assign(
-        async () => {
-          fetched.resolve();
+        async (request: RequestInfo | URL) => {
+          const query = new URL(request instanceof Request ? request.url : String(request), "https://chat.test").searchParams;
+          asked.push(`${query.get("service_account_owner")} ${query.get("service_account_status")}`);
+          const account = query.get("service_account_owner") === "me" ? mine : shared;
           return Response.json({
             items: [
-              { id: "66666666-6666-4666-8666-666666666666", name: "Code account", kind: "code" },
-              { id: agentId, name: "Agent account", kind: "agent" },
-            ].map((account) => ({
-              kind: "service_account",
-              serviceAccount: { ...account, status: "active", appId: null, resourceType: null, resourceId: null },
-            })),
+              {
+                kind: "service_account",
+                serviceAccount: { ...account, status: "active", appId: null, resourceType: null, resourceId: null },
+              },
+            ],
+            pagination: { total: 1 },
           });
         },
         { preconnect: originalFetch.preconnect },
@@ -1165,24 +1184,34 @@ describe("chat dialogs and info", () => {
       expect(input("input").placeholder).toBe(
         locale === "en" ? "Add user, group, or service account…" : "Benutzer, Gruppe oder Dienstkonto hinzufügen…",
       );
-      type(input("input"), "account");
-      await fetched.promise;
+      const offered = () => [...dom.document.querySelectorAll('[role="option"]')].map((option) => option.textContent?.trim());
+      input("input").click();
+      await Bun.sleep(180);
       await settle();
-      expect([...dom.document.querySelectorAll('[role="option"]')].map((option) => option.textContent?.trim())).toEqual([
-        expect.stringContaining("Code account"),
-        expect.stringContaining("Agent account"),
+      expect(asked).toEqual(["me active"]);
+      // What it can get at most stands there before the choice.
+      expect(offered()).toEqual([
+        expect.stringMatching(
+          locale === "en"
+            ? /Report account.*Your service account · cannot manage/
+            : /Report account.*Dein Dienstkonto · kann nicht verwalten/,
+        ),
       ]);
-      expect(dom.document.body.textContent).toContain("Code account");
+      type(input("input"), "account");
+      await Bun.sleep(180);
+      await settle();
+      expect(asked.slice(1).sort()).toEqual(["me active", "organization active"]);
+      expect(offered()).toEqual([expect.stringContaining("Report account"), expect.stringContaining("Shared account")]);
       const option = dom.document.querySelector<HTMLButtonElement>('[role="option"]');
-      if (!option) throw new Error("Missing ordinary service-account option");
+      if (!option) throw new Error("Missing own account");
       option.click();
       expect(onChange.mock.calls).toEqual([
         [
           [
             {
-              principal: { type: "service_account", serviceAccountId: "66666666-6666-4666-8666-666666666666" },
-              displayName: "Code account",
-              serviceAccountKind: "code",
+              principal: { type: "service_account", serviceAccountId: mine.id },
+              displayName: mine.name,
+              serviceAccountOwner: "person",
             },
           ],
         ],
@@ -1193,7 +1222,7 @@ describe("chat dialogs and info", () => {
       const onPermission = mock<(permission: "read" | "write" | "admin") => void>();
       await mount(locale, () =>
         createComponent(modules!.ChatMemberRow, {
-          member: { ...nora, principal: { type: "service_account", serviceAccountId: personId }, serviceAccountKind: "code" },
+          member: { ...nora, principal: { type: "service_account", serviceAccountId: personId }, serviceAccountOwner: "code" },
           own: false,
           manager: true,
           locked: false,

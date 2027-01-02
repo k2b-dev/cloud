@@ -730,11 +730,16 @@ visible. Use the filters to match the resource's accepted recipients. `serviceAc
 client, for example to accounts bound to this resource. They never widen
 directory visibility; the service still checks every assignment. This picker grants no access itself.
 
+Set `ownAccounts` on either picker to offer the signed-in person's own service accounts too. Up to 10 of them stand
+there before the person types, and each says that it cannot manage. Nobody finds the account of another person. Use it
+only if your server passes `resourceAccess` and `requestedBy` to `createAccess()`, because it refuses these accounts
+otherwise.
+
 On a page built with `@k2b/ui/v2`, use `PrincipalPicker` from `@k2b/cloud/access/v2`, such as for the people of a new
 chat. It holds the chosen principals as chips, each removable by its name, with `value` and `onChange`
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
-`allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
+`allowServiceAccounts`, `ownAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
 `takenReason`, `findServiceAccount`). On both pickers, the prop `serviceAccountOwner="organization"` is a filter,
 for a resource that accepts no account of a person or an object. It leaves these accounts out of the search. Code is still
 found by its exact handle. The field `display.serviceAccountOwner` of a chosen principal has the same name, but it says
