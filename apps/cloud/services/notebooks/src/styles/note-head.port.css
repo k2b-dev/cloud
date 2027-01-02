@@ -252,6 +252,22 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+/* A link lies on the button of its row, so it is high enough to be pressed by itself. What shows stays as high as before. */
+.nb-prop-behind + .nb-prop-value a {
+  box-sizing: border-box;
+  display: inline-block;
+  min-height: 24px;
+  margin-block: -2px;
+  padding-block: 2px;
+  line-height: 20px;
+}
+.nb-prop-behind + .nb-prop-value a.nb-tag {
+  height: 24px;
+  border-block: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+  padding-block: 0;
+}
 /* The button that changes a value with links lies behind them, as large as the value. */
 .nb-prop button.nb-prop-behind {
   position: absolute;

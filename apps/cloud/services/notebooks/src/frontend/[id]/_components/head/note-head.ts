@@ -457,7 +457,7 @@ const propertyHtml = (property: HeadProperty, state: NoteHeadState, options: Hea
   const shown = fact
     ? factHtml(kind, state, options)
     : members
-      ? members.map((member) => memberHtml(member, kind, state, options)).join("")
+      ? members.map((member) => memberHtml(member, kind, state, options)).join('<span class="nb-sr">, </span>')
       : property.value === null
         ? box
           ? boxHtml(false)
@@ -479,6 +479,9 @@ const propertyHtml = (property: HeadProperty, state: NoteHeadState, options: Hea
   // Links stand beside the button that changes them, which fills the place behind them: none lies in another.
   if (isMemberKind(kind) && kind !== "person")
     return `${settings}<button type="button" class="nb-prop-value nb-prop-behind" data-nb-value="${key}" ${value}></button>${plain}</div>`;
+  // The letter in a face belongs to no name, so the button is named by what it shows and not by a second text.
+  if (members)
+    return `${settings}<button type="button" class="nb-prop-value" data-nb-value="${key}"><span class="nb-sr">${highlight.escape(t.changeValue({ name }))}: </span>${shown}${sign}</button></div>`;
   return `${settings}<button type="button" class="nb-prop-value" data-nb-value="${key}" ${value}>${shown}${sign}</button></div>`;
 };
 

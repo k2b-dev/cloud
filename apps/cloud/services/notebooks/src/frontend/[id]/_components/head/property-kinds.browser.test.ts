@@ -129,7 +129,10 @@ test("people are found by typing, chosen with Enter or a press, and the list sta
     await tab.keyboard.type("ben");
     await tab.keyboard.press("Enter");
     await until(() => stored("owner") === `user:${ada.id}, user:${ben.id}`);
-    expect((await row(tab, "owner").innerText()).replace(/\s+/g, " ")).toContain("Ada Renz Ben Falk");
+    expect(await value(tab, "owner").locator(".nb-person").allInnerTexts()).toEqual([
+      expect.stringContaining("Ada Renz"),
+      expect.stringContaining("Ben Falk"),
+    ]);
     expect(await option(tab, "Ben Falk").getAttribute("aria-selected")).toBe("true");
     for (let index = 0; index < 3; index++) await tab.keyboard.press("Backspace");
     await option(tab, "Cleo Marsh").click();
@@ -377,7 +380,12 @@ test("in a note of 1,000 lines a key shows within a frame, and a list opens with
 
 for (const scheme of ["light", "dark"] as const)
   test(`${scheme}: the rows and the lists pass the accessibility rules`, async () => {
-    const { tab, close } = await openTab(1440, site.serve(festival), scheme);
+    const related = "related: note://note07\nrelated: https://example.com/plan";
+    const { tab, close } = await openTab(
+      1440,
+      site.serve({ ...festival, text: FULL.replace("related: note://note07", related) + BODY }),
+      scheme,
+    );
     const axe = await Bun.file(
       Bun.resolveSync("axe-core/axe.min.js", new URL("../../../../../../../../../packages/ui/", import.meta.url).pathname),
     ).text();
