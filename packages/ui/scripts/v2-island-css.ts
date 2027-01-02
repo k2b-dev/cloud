@@ -29,6 +29,9 @@ import { v2Parts } from "./v2-parts";
 //   `:where()` whose every selector names one counts as naming one;
 // - an inner part of a primitive (`parts`, from scripts/v2-parts.ts) is never in a wrapper: a relation to it, from it
 //   in a sibling relation, and its first or last place need no wrapper's way;
+// - the same holds for a part of a table (`TABLE_PARTS`), and empty wrappers never stand beside one either: a browser
+//   moves every other element out of a table, and a wrapper with it. So its place is asked as written. Skipping empty
+//   wrappers there (`tr:nth-last-child(1 of …)`) made Chromium style every row in view again at each step of a scroll;
 // - a run of compounds holds at most one sibling relation.
 // Not supported: an anchor in an island of its own whose sibling relation reaches outside it, such as a `Pane` that is
 // an island by itself before the seam of its `Pane.Split` (`.k2-pane:has(+ .k2-seam …)` then misses it). Looking
@@ -84,6 +87,8 @@ const TAGGED: Places = {
   of: (place, key) => `:where(solid-island>${key}${place},solid-client>${key}${place})`,
   around: (place) => `:where(:not(solid-island>*):not(solid-client>*),solid-island${place}>*,solid-client${place}>*)`,
 };
+/** The parts of a table, from its sections to its cells: no wrapper ever holds one or stands beside one. */
+const TABLE_PARTS = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "th", "td"]);
 const STRUCTURAL = new Set(Object.keys(PLACE));
 const LOGICAL = new Set([":is", ":where", ":not", ":matches", ":-webkit-any", ":-moz-any"]);
 const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-letter"]);
@@ -102,7 +107,16 @@ type Context = {
 };
 const placesInHas = (context: Context): Places => (context.shipped ? TAGGED : PLACES);
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
-type Compound = { body: string; key: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
+type Compound = {
+  body: string;
+  key: string;
+  hasSubjects: string[];
+  pseudoElement: string;
+  hasHas: boolean;
+  part: boolean;
+  /** the compound names a part of a table, which has no wrapper beside it, empty or not */
+  inTable: boolean;
+};
 type Relation = " " | ">" | "+" | "~";
 type Variant = "direct" | "wrapped" | "left" | "both";
 /** How one relation crosses wrappers; `gap`: the empty wrappers a `+` steps over. */
@@ -126,6 +140,15 @@ const namesSomething = (selector: Selector): boolean => {
   });
 };
 
+/** Whether a node names a part of a table: `td`, or a list of such names (`:is(td, th)`). */
+const namesTablePart = (node: Node): boolean =>
+  (node.type === "tag" && TABLE_PARTS.has(node.value.toLowerCase())) ||
+  (node.type === "pseudo" &&
+    /^:(is|where)$/i.test(node.value) &&
+    node.nodes.every((option) =>
+      option.nodes.slice(option.nodes.findLastIndex((each) => each.type === "combinator") + 1).some(namesTablePart),
+    ));
+
 // A plain list of classes has the same specificity as each member. Do not split mixed lists or :where().
 const classChoices = (node: Node | undefined) =>
   node?.type === "pseudo" &&
@@ -135,7 +158,8 @@ const classChoices = (node: Node | undefined) =>
     ? node.nodes.map((option) => option.first)
     : undefined;
 
-const compound = (nodes: Node[], context: Context, argument = false): Compound => {
+/** `argument`: the compound stands in `:is()`, `:where()` or `:not()` on an element, which `onTable` says is a part of a table. */
+const compound = (nodes: Node[], context: Context, argument = false, onTable = false): Compound => {
   let body = "";
   let pseudoElement = "";
   let positive = false;
@@ -148,7 +172,8 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       node.nodes.length === 1 &&
       (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
       (node.nodes[0] as Selector).nodes.some(names));
-  const part = nodes.some(names);
+  const inTable = onTable || nodes.some(namesTablePart);
+  const part = inTable || nodes.some(names);
   const inWrapper = (place: string) => (part ? "" : (context.inHas ? placesInHas(context) : PLACES).around(place));
   for (const node of nodes) {
     if (node.type === "comment") continue;
@@ -166,7 +191,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       }
       if (STRUCTURAL.has(name)) {
         // inside `:has()` the plain pseudo-class: there skipping empty wrappers would cost every change of the page
-        const place = context.inHas ? name : PLACE[name]!;
+        const place = context.inHas || inTable ? name : PLACE[name]!;
         body += `${place}${inWrapper(place)}`;
         continue;
       }
@@ -181,7 +206,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
           if (part.type === "pseudo" && /^:(?:nth-|first-|last-|only-|empty$|has$)|-of-type$/.test(part.value.toLowerCase()))
             fail(context, `${part.value} in the S of ${name}`);
         });
-        const place = `:nth-${among[1] ?? ""}child(1 of :is(${among[2]}):not(${EMPTY}))`;
+        const place = `:nth-${among[1] ?? ""}child(1 of :is(${among[2]})${inTable ? "" : `:not(${EMPTY})`})`;
         body += `${place}${inWrapper(place)}`;
         continue;
       }
@@ -193,7 +218,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       if (LOGICAL.has(name)) {
         // `:is(.a, .b)` and `:where(…)` match only what each of their selectors names: a wrapper only if one of them can
         if (name !== ":not" && node.nodes.every(namesSomething)) positive = true;
-        body += `${node.value}(${node.nodes.map((inner) => complex(inner, context, true)).join(",")})`;
+        body += `${node.value}(${node.nodes.map((inner) => complex(inner, context, true, inTable)).join(",")})`;
         continue;
       }
       if (name === ":has") {
@@ -221,7 +246,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   const choices = nodes.length === 1 ? classChoices(nodes[0]) : undefined;
   const hasSubjects = choices?.map((choice) => String(choice).trim()) ?? [body];
   const key = nodes.find((node) => node.type === "class") ?? nodes.find((node) => node.type === "attribute");
-  return { body, key: String(key ?? "").trim(), hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
+  return { body, key: String(key ?? "").trim(), hasSubjects, pseudoElement, hasHas: body.includes(":has("), part, inTable };
 };
 
 type Parsed = { lead?: Relation; compounds: Node[][]; combinators: Relation[] };
@@ -276,7 +301,8 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
       (variant) =>
         !(right?.part && (variant === "wrapped" || variant === "both")) && !(left?.part && (variant === "left" || variant === "both")),
     );
-    const gaps = relation === "+" && !context.internal ? Array.from({ length: MAX_EMPTY + 1 }, (_, gap) => gap) : [0];
+    const noGap = context.internal || left?.inTable || right?.inTable;
+    const gaps = relation === "+" && !noGap ? Array.from({ length: MAX_EMPTY + 1 }, (_, gap) => gap) : [0];
     return variants.flatMap((variant) => gaps.map((gap) => ({ variant, gap })));
   });
   const combos: Step[][] = [[]];
@@ -331,9 +357,9 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
   });
 };
 
-const segments = (parsed: Parsed, context: Context, argument = false) => {
+const segments = (parsed: Parsed, context: Context, argument = false, onTable = false) => {
   const last = parsed.compounds.length - 1;
-  const compounds = parsed.compounds.map((nodes, index) => compound(nodes, context, argument && index === last));
+  const compounds = parsed.compounds.map((nodes, index) => compound(nodes, context, argument && index === last, onTable && index === last));
   const groups: { compounds: Compound[]; relations: Relation[] }[] = [{ compounds: [compounds[0]!], relations: [] }];
   parsed.combinators.forEach((combinator, index) => {
     const part = compounds[index + 1]!;
@@ -350,10 +376,10 @@ const segments = (parsed: Parsed, context: Context, argument = false) => {
 const join = (chains: string[], pseudoElement: string) =>
   chains.length === 1 ? `${chains[0]}${pseudoElement}` : `:is(${chains.join(",")})${pseudoElement}`;
 
-const complex = (selector: Selector, context: Context, argument = false): string => {
+const complex = (selector: Selector, context: Context, argument = false, onTable = false): string => {
   const parsed = parse(selector, context);
   if (parsed.lead) fail(context, "a relative selector outside :has()");
-  return segments(parsed, context, argument)
+  return segments(parsed, context, argument, onTable)
     .map((group) => join(run(group.compounds, group.relations, context), group.compounds.at(-1)!.pseudoElement))
     .join(" ");
 };

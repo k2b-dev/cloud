@@ -55,7 +55,14 @@ const save = async (page: Page) => {
 };
 /** What the page sent to create or change a comment, in order. */
 const writes = () => server.calls.filter((call) => call.method === "POST" || call.method === "PATCH");
-const head = (page: Page) => page.locator(".notebook-comments__head").textContent();
+/** How many comments the page shows, each on its card or behind its face. */
+const shown = (page: Page) =>
+  page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>(".notebook-comments > [data-annotation-card][data-place]")];
+    const faces = [...document.querySelectorAll<HTMLElement>(".notebook-comments-face")];
+    return new Set([...cards.map((card) => card.dataset.annotationCard), ...faces.flatMap((face) => face.dataset.comments!.split(" "))])
+      .size;
+  });
 // On a phone the comments are one entry of the pill's "⋮" while the note has focus (cloud-dev/notebooks-editor-pill v1).
 const openCommentsOnPhone = async (page: Page) => {
   await page.locator(".cm-content").focus();
@@ -100,10 +107,6 @@ const select = async (page: Page, needle: string) => {
   await page.mouse.up();
   await settle(page);
 };
-const layout = (page: Page) =>
-  page.evaluate(() =>
-    getComputedStyle(document.querySelector(".notebook-comments-host")!).getPropertyValue("--notebook-comments-layout").trim(),
-  );
 const columnLeft = (page: Page) => page.evaluate(() => Math.round(document.querySelector(".cm-content")!.getBoundingClientRect().left));
 
 describe("inline comments", () => {
@@ -137,29 +140,22 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("the width alone decides the layout, never the comments: the text stands where it stands without them", async () => {
+  test("comments never move the text: it stands where it stands without them, at every width", async () => {
     for (const [width, expected] of [
-      [2000, "wide"],
-      [1440, "wide"],
-      [1100, "compact"],
-      [390, "phone"],
+      [2000, "cards"],
+      [1440, "cards"],
+      [1100, "faces"],
+      [390, "faces"],
     ] as const) {
       const empty = await open("s=empty", width);
       const full = await open("s=base", width);
       try {
-        expect(await layout(full), `${width}`).toBe(expected);
-        expect(await layout(empty), `${width}`).toBe(expected);
         expect(await columnLeft(full), `${width}`).toBe(await columnLeft(empty));
-        if (expected === "wide") {
-          await settle(full);
-          const margin = await full.evaluate(() => {
-            const content = document.querySelector(".cm-content")!.getBoundingClientRect();
-            const aside = document.querySelector(".notebook-comments")!.getBoundingClientRect();
-            return { gap: aside.left - content.right, fits: aside.right <= document.documentElement.clientWidth };
-          });
-          expect(margin).toEqual({ gap: 24, fits: true });
-        }
-        if (expected === "compact") expect(await full.locator(".notebook-comments-dot").count()).toBeGreaterThan(0);
+        expect((await full.locator(".notebook-comments > [data-annotation-card][data-place]").count()) > 0, `${width}`).toBe(
+          expected === "cards",
+        );
+        expect((await full.locator(".notebook-comments-face").count()) > 0, `${width}`).toBe(expected === "faces");
+        expect(await shown(full), `${width}`).toBe(5);
       } finally {
         await close(empty);
         await close(full);
@@ -248,7 +244,7 @@ describe("inline comments", () => {
         body: "fail once",
       });
       expect(await page.locator("[data-annotation-card][data-active]").textContent()).toContain("fail once");
-      expect(await page.locator(".notebook-comments__head").textContent()).toContain("6 offen");
+      expect(await shown(page)).toBe(6);
     } finally {
       await close(page);
     }
@@ -273,7 +269,7 @@ describe("inline comments", () => {
       expect(second).toEqual(first!);
       expect(await page.locator("[data-composer]").count()).toBe(0);
       expect(await page.locator("[data-annotation-card]", { hasText: "answer lost" }).count()).toBe(1);
-      expect(await head(page)).toContain("6 offen");
+      expect(await shown(page)).toBe(6);
     } finally {
       await close(page);
     }
@@ -291,7 +287,7 @@ describe("inline comments", () => {
       expect(second).toEqual(first!);
       expect(third).toMatchObject({ method: "PATCH", body: { body: "Auch Wanderfahrten nennen?" } });
       expect(await page.locator("[data-annotation-card][data-active]").textContent()).toContain("Auch Wanderfahrten nennen?");
-      expect(await head(page)).toContain("6 offen");
+      expect(await shown(page)).toBe(6);
     } finally {
       await close(page);
     }
@@ -309,11 +305,11 @@ describe("inline comments", () => {
       expect(keys[1]).not.toBe(keys[0]);
       // The comment is saved, so the composer closes; the list says that it could not load and brings it with its retry.
       expect(await page.locator("[data-composer]").count()).toBe(0);
-      expect(await head(page)).toContain("Kommentare konnten nicht geladen werden");
+      expect(await page.locator(".notebook-comments__head").textContent()).toContain("Kommentare konnten nicht geladen werden");
       await page.locator(".notebook-comments__head").getByRole("button", { name: "Erneut versuchen" }).click();
       await settle(page);
       await settle(page);
-      expect(await head(page)).toContain("6 offen");
+      expect(await shown(page)).toBe(6);
       expect(writes()).toHaveLength(2);
     } finally {
       await close(page);
@@ -362,7 +358,6 @@ describe("inline comments", () => {
       expect(await card.textContent()).toContain("Im Kinderkurs");
       expect(await card.getByRole("button").count()).toBe(0);
       expect(await card.getByRole("textbox").count()).toBe(0);
-      expect(await page.locator(".notebook-comments__hint").count()).toBe(0);
       await select(page, "regelmäßiges Training");
       expect(await page.locator(".k2b-selection-toolbar").evaluate((element) => element.matches(":popover-open"))).toBe(false);
     } finally {
@@ -406,21 +401,27 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("on a phone, a tapped passage opens its comment in a sheet and the toolbar lists every open one", async () => {
+  test("on a phone, a tapped passage or face opens the comment's card there, and the toolbar lists every open one", async () => {
     const page = await open("s=base", 390, 844);
     try {
+      const card = page.locator('.notebook-comments > [data-place="open"]');
+      const sheet = page.locator('[data-k2-part="Dialog"]');
       await page.locator(".cm-editor .cm-annotation").first().click();
       await settle(page);
+      expect(await card.textContent()).toContain("Im Kinderkurs");
+      const box = (await card.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      await page.locator(".notebook-comments-face").first().click();
       await settle(page);
-      const sheet = page.locator('[data-k2-part="Dialog"]');
-      expect(await sheet.textContent()).toContain("Im Kinderkurs");
-      await page.getByRole("button", { name: "Schließen" }).first().click();
+      expect(await card.count()).toBe(0);
+      await page.locator(".notebook-comments-face").first().click();
       await settle(page);
-      await settle(page);
+      expect(await card.textContent()).toContain("Im Kinderkurs");
       await openCommentsOnPhone(page);
       await settle(page);
       await settle(page);
-      expect(await page.locator('[data-k2-part="Dialog"] [data-annotation-card]').count()).toBe(5);
+      expect(await sheet.locator("[data-annotation-card]").count()).toBe(5);
     } finally {
       await close(page);
     }
@@ -557,7 +558,7 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("with dots beside the lines, the list opens as a dialog and a comment chosen there opens at its passage", async () => {
+  test("with faces at the edge, the list opens as a dialog and a comment chosen there opens at its passage", async () => {
     const page = await open("s=base&panel&readonly", 1440);
     try {
       await page.getByRole("button", { name: "Kommentare, 5 offen" }).click();
@@ -569,12 +570,12 @@ describe("inline comments", () => {
       await settle(page);
       await settle(page);
       expect(await dialog.count()).toBe(0);
-      expect(await page.locator(".notebook-comments-popover [data-annotation-card][data-active]").textContent()).toContain("Sommerferien");
+      expect(await page.locator('.notebook-comments > [data-place="open"][data-active]').textContent()).toContain("Sommerferien");
       // The chosen comment closes by itself; the list does not come back.
-      await page.locator(".notebook-comments-popover [data-annotation-card]").focus();
+      await page.locator('.notebook-comments > [data-place="open"]').focus();
       await page.keyboard.press("Escape");
       await settle(page);
-      expect(await page.locator(".notebook-comments-popover").count()).toBe(0);
+      expect(await page.locator('.notebook-comments > [data-place="open"]').count()).toBe(0);
       expect(await dialog.count()).toBe(0);
     } finally {
       await close(page);
@@ -625,29 +626,277 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("a reply being typed survives a live reload of the comments", async () => {
+  /** Another person changed the comments: the workspace tells the page, which reads them again. */
+  const toldByOthers = async (page: Page) => {
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "note.comments.changed", notebookId: "book01", noteId: "note01" },
+            cover: () => {},
+          },
+        }),
+      ),
+    );
+    await settle(page);
+    await settle(page);
+  };
+  for (const [where, query, width, form] of [
+    ["beside the text", "s=base", 1440, "beside"],
+    ["over the text", "s=base&panel", 1440, "open"],
+  ] as const)
+    test(`while somebody answers on a card ${where}, others comment and resolve, and the cursor and the words stay`, async () => {
+      const page = await open(query, width);
+      try {
+        await page.locator(".cm-editor .cm-annotation", { hasText: "vier Wochen" }).click();
+        await settle(page);
+        const card = page.locator("[data-annotation-card][data-active]");
+        expect(await card.getAttribute("data-place")).toBe(form);
+        const reply = card.getByRole("textbox", { name: "Antworten" });
+        await reply.click();
+        const field = await reply.elementHandle();
+        let words = "";
+        const type = async (next: string, step: string) => {
+          expect(await field!.evaluate((element) => element === document.activeElement), step).toBe(true);
+          await page.keyboard.type(next);
+          words += next;
+          expect(await reply.inputValue(), step).toBe(words);
+        };
+        await type("Nur", "first words");
+        const before = await shown(page);
+        server.others.comment("jb", "Ruderverein Seewind", "Mit Bindestrich? ".repeat(12));
+        await toldByOthers(page);
+        expect(await shown(page)).toBe(before + 1);
+        await type(" wenn", "another comment arrived above");
+        server.others.resolve("cl", "das zehnte Lebensjahr vollendet hat");
+        await toldByOthers(page);
+        expect(await shown(page)).toBe(before);
+        await type(" es", "another comment was resolved");
+        server.others.resolve("jb", "innerhalb von vier Wochen");
+        await toldByOthers(page);
+        // the comment being answered stays although it is resolved, and says who did it
+        expect(await card.textContent()).toContain("Jana Berger");
+        await type(" passt", "the same comment was resolved");
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
+
+  const LEAVING = "Der Austritt ist zum Ende eines Quartals";
+  /** A note whose first comment is long and open, and the reply field of a short one below it. */
+  const belowLong = async () => {
+    const page = await open("s=base", 1440, 1800);
+    server.others.comment("jb", "Ruderverein Seewind", "Der Name steht so nicht im Register. ".repeat(28));
+    await toldByOthers(page);
+    const long = page.locator(".notebook-comments > [data-annotation-card]", { hasText: "nicht im Register" });
+    await long.locator("p").first().click();
+    await settle(page);
+    expect(await long.getAttribute("data-folded")).toBeNull();
+    const card = page.locator(".notebook-comments > [data-annotation-card]", { hasText: "Quartal ist für die Kasse" });
+    const reply = card.getByRole("textbox", { name: "Antworten" });
+    const top = async () => (await reply.boundingBox())!.y;
+    /** Presses the mouse in the field and holds it there. Nothing may move until it is released. */
+    const press = async () => {
+      const box = (await reply.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await settle(page);
+      expect(await reply.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await top()).toBe(box.y);
+      return box;
+    };
+    /** The field has the cursor and the words, and its comment is the open one, here and in the text. */
+    const holds = async (words: string, step: string) => {
+      expect(await reply.evaluate((element) => element === document.activeElement), step).toBe(true);
+      expect(await reply.inputValue(), step).toBe(words);
+      expect(await card.getAttribute("data-active"), step).toBe("");
+      expect(await page.locator("[data-annotation-card][data-active]").count(), step).toBe(1);
+      const passages = await page
+        .locator(".cm-content [data-annotation][data-active]")
+        .evaluateAll((all) => all.map((one) => one.textContent));
+      expect(passages.join(""), step).toBe(LEAVING);
+    };
+    return { page, long, card, reply, press, holds };
+  };
+
+  test("a press into the field of a comment below an open long one moves nothing before the release, and answers that comment", async () => {
+    const { page, long, press, holds } = await belowLong();
+    try {
+      await press();
+      // another person's comment waits for the release, too
+      server.others.comment("ir", "Sitz in Uferstadt", "Uferstadt-Nord. ".repeat(12));
+      await toldByOthers(page);
+      await page.mouse.up();
+      await settle(page);
+      expect(await long.getAttribute("data-folded")).toBe("");
+      await holds("", "released");
+      await page.keyboard.type("Passt");
+      await holds("Passt", "typed");
+      server.others.reply("jb", LEAVING, "Eins");
+      server.others.reply("pw", LEAVING, "Zwei");
+      server.others.reply("ir", LEAVING, "Drei");
+      await toldByOthers(page);
+      await page.keyboard.type(" mir");
+      await holds("Passt mir", "a third reply arrived");
+      await page.keyboard.type(", wie es dort steht".repeat(14));
+      await page.keyboard.press("Enter");
+      await settle(page);
+      await settle(page);
+      await page.keyboard.type("Noch");
+      await holds("Noch", "a long reply was sent");
+      server.others.resolve("jb", LEAVING);
+      await toldByOthers(page);
+      await page.keyboard.type(" etwas");
+      await holds("Noch etwas", "the comment was resolved");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("a press that leaves the field before its release keeps the comment open, and its words stay when it closes", async () => {
+    const { page, card, reply, press, holds } = await belowLong();
+    try {
+      const box = await press();
+      await page.keyboard.type("Ja");
+      // as somebody does who marks the words with the mouse and lets go beside the card
+      await page.mouse.move(box.x - 60, box.y - 200, { steps: 4 });
+      await page.mouse.up();
+      await settle(page);
+      await holds("Ja", "released elsewhere");
+      await page.locator(".cm-content").click({ position: { x: 5, y: 5 } });
+      await settle(page);
+      expect(await card.getAttribute("data-active")).toBeNull();
+      // closed, with words in its field: others can neither fold it nor take it away
+      for (const words of ["Eins", "Zwei", "Drei"]) server.others.reply("jb", LEAVING, words);
+      server.others.resolve("jb", LEAVING);
+      await toldByOthers(page);
+      expect(await reply.inputValue()).toBe("Ja");
+      await reply.fill("");
+      await holds("", "emptied");
+      await settle(page);
+      // the cursor alone holds it, until the press on its own button has ended
+      const again = card.getByRole("button", { name: "Wieder öffnen" });
+      const at = (await again.boundingBox())!;
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await settle(page);
+      expect(await again.boundingBox()).toEqual(at);
+      await page.mouse.up();
+      await settle(page);
+      await settle(page);
+      expect(server.calls.filter((call) => call.path.endsWith("/resolve")).map((call) => call.body)).toEqual([{ resolved: false }]);
+      expect(await card.getAttribute("data-resolved")).toBeNull();
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  for (const [view, query] of [
+    ["Read", "s=base&readonly"],
+    ["the writing view", "s=base"],
+  ] as const)
+    for (const [width, form] of [
+      [1700, "beside"],
+      [1000, "open"],
+      [390, "open"],
+    ] as const)
+      test(`Escape in a reply field closes the card and goes back to its passage, in ${view} at ${width} px`, async () => {
+        const page = await open(query, width);
+        try {
+          const passage = page.locator(".cm-content .cm-annotation", { hasText: "vier Wochen" });
+          const id = (await passage.getAttribute("data-annotation"))!;
+          const card = page.locator(`.notebook-comments > [data-annotation-card="${id}"]`);
+          const reply = card.getByRole("textbox", { name: "Antworten" });
+          /** What has the focus: a comment's passage, the text, or something else. */
+          const focused = () =>
+            page.evaluate(() => {
+              const element = document.activeElement as HTMLElement;
+              return element.dataset.annotation ?? (element.matches(".cm-content") ? "text" : element.outerHTML.slice(0, 120));
+            });
+          const back = view === "Read" ? id : "text";
+          for (const [before, words] of [
+            ["", ""],
+            ["", "Nur wenn"],
+            ["Nur wenn", " es passt"],
+          ] as const) {
+            await passage.click();
+            await settle(page);
+            expect(await card.getAttribute("data-place")).toBe(form);
+            await reply.click();
+            expect(await reply.inputValue()).toBe(before);
+            await page.keyboard.press("End");
+            await page.keyboard.type(words);
+            await page.keyboard.press("Escape");
+            await settle(page);
+            expect(await page.locator("[data-annotation-card][data-active]").count(), `after "${words}"`).toBe(0);
+            expect(await page.locator('.notebook-comments > [data-place="open"]').count(), `after "${words}"`).toBe(0);
+            expect(await focused(), `after "${words}"`).toBe(back);
+          }
+          // the mouse on the passage draws it anew, and the focus stays there
+          await page.mouse.move(5, 5);
+          await passage.hover();
+          await settle(page);
+          expect(await focused()).toBe(back);
+          // ⌥⏎ goes to the comment again, where the words still are
+          await page.keyboard.press("Alt+Enter");
+          await settle(page);
+          expect(await card.getAttribute("data-active")).toBe("");
+          expect(await reply.inputValue()).toBe("Nur wenn es passt");
+          await reply.click();
+          await page.keyboard.press("Escape");
+          await settle(page);
+          expect(await focused()).toBe(back);
+          if (view !== "Read") return;
+          // Tab goes on behind the passage instead of at the top of the page
+          await page.keyboard.press("Tab");
+          expect(
+            await passage.evaluate((element) => {
+              const next = document.activeElement!;
+              return next !== document.body && !!(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING);
+            }),
+          ).toBe(true);
+          // Somebody else resolves the comment being answered: it stays until it is closed, and its passage goes with it.
+          await passage.click();
+          await settle(page);
+          await reply.fill("");
+          server.others.resolve("jb", "innerhalb von vier Wochen");
+          await toldByOthers(page);
+          expect(await reply.evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.keyboard.press("Escape");
+          await settle(page);
+          expect(await card.count()).toBe(0);
+          expect(await page.evaluate(() => document.activeElement!.matches("[role=textbox]:has(.cm-content)"))).toBe(true);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
+
+  test("after a reply is sent the cursor stays in the field, and words typed meanwhile are the next reply", async () => {
     const page = await open("s=base");
     try {
+      const answer = Promise.withResolvers<void>();
+      await page.route("**/replies", async (route) => {
+        await answer.promise;
+        await route.continue();
+      });
       await page.locator(".cm-editor .cm-annotation").first().click();
       await settle(page);
       const reply = page.locator("[data-annotation-card][data-active]").getByRole("textbox", { name: "Antworten" });
       await reply.click();
-      await page.keyboard.type("Halbfertige Antwort");
-      await page.evaluate(() =>
-        window.dispatchEvent(
-          new CustomEvent("notebooks.workspace.event", {
-            detail: {
-              cursor: null,
-              event: { v: 1, type: "note.comments.changed", notebookId: "book01", noteId: "note01" },
-              cover: () => {},
-            },
-          }),
-        ),
-      );
+      await page.keyboard.type("Eins");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(" Zwei");
+      const saved = page.waitForResponse("**/replies");
+      answer.resolve();
+      await saved;
       await settle(page);
       await settle(page);
-      expect(await reply.inputValue()).toBe("Halbfertige Antwort");
-      expect(await reply.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await reply.inputValue()).toBe("Zwei");
+      await page.keyboard.type(" Drei");
+      expect(await reply.inputValue()).toBe("Zwei Drei");
+      const sent = server.calls.filter((call) => call.path.endsWith("/replies")).map((call) => (call.body as { body: string }).body);
+      expect(sent).toEqual(["Eins"]);
     } finally {
       await close(page);
     }
@@ -680,23 +929,24 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("with dots beside the lines, each comment's popover stands below its own passage", async () => {
+  test("with faces at the edge, each comment's card opens right below its own passage, or right above it at the window's end", async () => {
     const page = await open("s=base&panel", 1440);
     try {
-      const dots = page.locator(".notebook-comments-dot");
-      for (const index of [0, (await dots.count()) - 1]) {
-        await dots.nth(index).click();
+      const faces = page.locator(".notebook-comments-face");
+      for (const index of [0, (await faces.count()) - 1]) {
+        await faces.nth(index).click();
         await settle(page);
         const gap = await page.evaluate(() => {
-          const id = document.querySelector<HTMLElement>(".notebook-comments-popover [data-annotation-card]")!.dataset.annotationCard!;
+          const id = document.querySelector<HTMLElement>('.notebook-comments > [data-place="open"]')!.dataset.annotationCard!;
           const marks = [...document.querySelectorAll(`.cm-editor [data-annotation="${id}"]`)].flatMap((mark) => [
             ...mark.getClientRects(),
           ]);
-          const bottom = Math.max(...marks.map((rect) => rect.bottom));
-          return document.querySelector(".notebook-comments-popover")!.getBoundingClientRect().top - bottom;
+          const card = document.querySelector('.notebook-comments > [data-place="open"]')!.getBoundingClientRect();
+          const [top, bottom] = [Math.min(...marks.map((rect) => rect.top)), Math.max(...marks.map((rect) => rect.bottom))];
+          return card.top > bottom ? card.top - bottom : top - card.bottom;
         });
-        expect(gap, `dot ${index}`).toBeGreaterThan(0);
-        expect(gap, `dot ${index}`).toBeLessThan(16);
+        expect(gap, `face ${index}`).toBeGreaterThan(0);
+        expect(gap, `face ${index}`).toBeLessThan(16);
       }
     } finally {
       await close(page);
@@ -738,9 +988,9 @@ describe("inline comments", () => {
 
   test("a long name never pushes a comment header past its card: the name truncates, time and origin wrap", async () => {
     /** Every header of the open card; the agent's reply carries the long name and "über Assistant". */
-    const headers = (page: Page, scope: string) =>
-      page.evaluate((scope) => {
-        const card = document.querySelector<HTMLElement>(`${scope} [data-annotation-card][data-active]`)!;
+    const headers = (page: Page) =>
+      page.evaluate(() => {
+        const card = document.querySelector<HTMLElement>("[data-annotation-card][data-active]")!;
         const right = card.getBoundingClientRect().right;
         return [...card.querySelectorAll<HTMLElement>(".notebook-comment__who")].map((who) => {
           const name = who.querySelector("b")!;
@@ -756,20 +1006,20 @@ describe("inline comments", () => {
             meta: meta.textContent!.trim(),
           };
         });
-      }, scope);
-    // The narrowest margin (288px beside the column), the popover beside the dots, and the smallest phone.
-    for (const [query, width, scope] of [
-      ["s=longnames", 1440, ".notebook-comments"],
-      ["s=longnames&panel", 1440, ".notebook-comments-popover"],
-      ["s=longnames", 320, '[data-k2-part="Dialog"]'],
+      });
+    // The card beside the text, the card over the text, and the smallest phone.
+    for (const [query, width] of [
+      ["s=longnames", 1440],
+      ["s=longnames&panel", 1440],
+      ["s=longnames", 320],
     ] as const) {
       const page = await open(query, width, 844);
       try {
-        if (scope === ".notebook-comments") await page.locator("[data-annotation-card]", { hasText: "Mustersatzung" }).click();
+        if (query === "s=longnames" && width === 1440) await page.locator("[data-annotation-card]", { hasText: "Mustersatzung" }).click();
         else await page.locator(".cm-editor [data-annotation]", { hasText: "zum Ende eines" }).first().click();
         await settle(page);
         await settle(page);
-        const rows = await headers(page, scope);
+        const rows = await headers(page);
         const agent = rows.find((row) => row.name === LONG_AGENT_NAME);
         expect(agent, `${query} ${width}`).toBeDefined();
         expect(
@@ -788,6 +1038,79 @@ describe("inline comments", () => {
       } finally {
         await close(page);
       }
+    }
+  }, 120_000);
+
+  test("in the narrowest card every line and every button stays inside, and a hint stands on a line of its own", async () => {
+    /** What reaches past the padding of the open card, and how many lines its hint takes. */
+    const inside = (page: Page) =>
+      page.evaluate(() => {
+        const card = document.querySelector<HTMLElement>(".notebook-comments > .notebook-comment[data-active]")!;
+        const box = card.getBoundingClientRect();
+        const [left, right] = [box.left + 11.5, box.right - 11.5];
+        const past: string[] = [];
+        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          // words for a screen reader alone, as the names of the keys
+          if (walker.currentNode.parentElement!.getBoundingClientRect().width <= 1) continue;
+          // word by word: the space at the end of a line may hang over the edge, where nobody sees it
+          for (const word of walker.currentNode.textContent!.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(walker.currentNode, word.index);
+            range.setEnd(walker.currentNode, word.index + word[0].length);
+            for (const part of range.getClientRects()) if (part.width && (part.right > right || part.left < left)) past.push(word[0]);
+          }
+        }
+        for (const button of card.querySelectorAll("button")) {
+          const { left: from, right: to } = button.getBoundingClientRect();
+          if (to > right + 0.5 || from < left - 0.5) past.push(`button ${button.textContent}`);
+        }
+        const hints = [...card.querySelectorAll<HTMLElement>(".notebook-comment__row > .notebook-comment__hint")];
+        return { width: Math.round(box.width), past, hints: hints.map((hint) => hint.offsetHeight) };
+      });
+    const page = await open("s=lastyear", 1440, 1400);
+    try {
+      const card = (words: string) => page.locator(".notebook-comments > [data-annotation-card]", { hasText: words });
+      const see = async (step: string, hints: number) => {
+        await settle(page);
+        const found = await inside(page);
+        expect(found.past, `${step} at ${found.width} px`).toEqual([]);
+        expect(found.hints, `${step} at ${found.width} px`).toHaveLength(hints);
+        for (const height of found.hints) expect(height, `${step} at ${found.width} px`).toBeLessThan(24);
+        return found.width;
+      };
+      const every = async () => {
+        let width = 0;
+        for (const [words, hints] of [
+          // a suggestion of the thread, one with the longest line of date and origin, and one in a reply
+          ["Schaffen wir das", 1],
+          ["Bis zu welchem Alter", 1],
+          ["Mustersatzung", 1],
+        ] as const) {
+          await card(words).locator("p").first().click();
+          width = await see(words, hints);
+        }
+        await card("Mustersatzung").getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Bearbeiten" }).click();
+        await see("changing it", 2);
+        await page.keyboard.press("Escape");
+        await settle(page);
+        await comment(page, "regelmäßiges Training", "Auch Wandern?");
+        await see("writing one", 1);
+        await page.keyboard.press("Escape");
+        await settle(page);
+        return width;
+      };
+      let narrow = await every();
+      for (let width = 1440; narrow > 201; ) {
+        width -= Math.ceil(narrow - 200);
+        await page.setViewportSize({ width, height: 1400 });
+        await settle(page);
+        narrow = Math.round((await card("Schaffen wir das").boundingBox())!.width);
+      }
+      expect(await every()).toBe(narrow);
+    } finally {
+      await close(page);
     }
   }, 120_000);
 

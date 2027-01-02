@@ -47,8 +47,44 @@ export const createCommentsUi = (options: {
   toast: ShowToast;
 }) => {
   const { store, toast } = options;
-  const [active, setActive] = createSignal<string | null>(null);
-  const [hover, setHover] = createSignal<string | null>(null);
+  const [chosen, activate] = createSignal<string | null>(null);
+  /** The comment whose reply field has the cursor. */
+  const [answering, setAnswering] = createSignal<string | null>(null);
+  /** The mouse is held down on a comment. Until its release nothing opens, closes, moves or goes, so it hits what it pressed. */
+  const [pressed, setPressed] = createSignal(false);
+  /** The open comment. The cursor in a comment's field keeps that one open until the person closes it (`close`). */
+  const active = createMemo<string | null>((before) => (pressed() ? before : (answering() ?? chosen())), null);
+  const answer = (id: string) =>
+    batch(() => {
+      setAnswering(id);
+      activate(id);
+    });
+  /** The comment opened from its passage or its face: its card stands exactly at its passage until every card is closed. */
+  const [pinned, setPinned] = createSignal<string | null>(null);
+  const setActive = (id: string | null) =>
+    batch(() => {
+      if (!id) setPinned(null);
+      activate(id);
+    });
+  /** A person's own wish to close wins over the cursor, so whoever calls this takes the cursor out of the field, too. */
+  const close = () =>
+    batch(() => {
+      setAnswering(null);
+      setActive(null);
+    });
+  const open = (id: string) =>
+    batch(() => {
+      setPinned(id);
+      activate(id);
+    });
+  const [pointed, setHover] = createSignal<string | null>(null);
+  const [reached, setReached] = createSignal<string | null>(null);
+  /**
+   * The comment pointed at: its passage, its card and its face mark each other. The one reached with the keyboard wins
+   * over the mouse, which the browser reports again where it rests whenever something is redrawn below it.
+   */
+  const hover = () => reached() ?? pointed();
+  const leave = (id: string) => setReached((current) => (current === id ? null : current));
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
   const [preview, setPreview] = createSignal<{ id: string; replyId?: string } | null>(null);
   const [pending, setDraft] = createSignal<CommentDraft | null>(null);
@@ -78,18 +114,19 @@ export const createCommentsUi = (options: {
       else next.delete(name);
       return next;
     });
-  /** Words in any of the comments' fields. Those for a comment that is gone, or can no longer change, have no field. */
+  /** Words in a field of this comment that are not saved yet. One that can no longer change has no field for that. */
+  const unsent = (item: Annotation) => {
+    const change = writtenIn("edit", item);
+    return !!writtenIn("reply", item)?.body.trim() || (!!change && item.canEdit && change.body !== item.body);
+  };
   reportUnsent(() => {
-    const fields = [...written()].filter(([name, { item, body }]) => {
-      const there = untrack(() => byId(item));
-      return there && (name.startsWith("reply:") ? !!body.trim() : there.canEdit && body !== there.body);
-    });
-    return unsavedDraft() || fields.length > 0;
+    const words = written().size > 0 && untrack(store.items).some(unsent);
+    return unsavedDraft() || words;
   });
   const [showResolved, setShowResolved] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
-  /** Counts each request to show every comment, from the toolbar: a list on a phone, the first one elsewhere. */
+  /** Counts each request to show every comment, from the toolbar. */
   const [listRequest, setListRequest] = createSignal(0);
   const myColor = personColor(options.me.name);
 
@@ -98,14 +135,27 @@ export const createCommentsUi = (options: {
     const open = items.filter(isOpen).length;
     return { open, resolved: items.length - open };
   });
+  const cursorIn = createMemo<string | null>((before) => answering() ?? (pressed() ? before : null), null);
+  /** The comments somebody is answering or changing: each keeps its field, also when another person resolves or answers it. */
+  const inHand = createMemo(
+    () =>
+      store
+        .items()
+        .filter((item) => cursorIn() === item.id || unsent(item) || (editing() === item.id && active() === item.id))
+        .map((item) => item.id),
+    [],
+    { equals: (a, b) => a.join() === b.join() },
+  );
+  const answered = (id: string) => inHand().includes(id);
   /** The comments the margin and the text show now, in text order. */
   const visible = createMemo(() =>
     store
       .items()
-      .filter((item) => isOpen(item) || showResolved())
+      .filter((item) => isOpen(item) || showResolved() || answered(item.id))
       .sort((a, b) => a.from - b.from || a.to - b.to),
   );
   const byId = (id: string | null) => (id ? store.items().find((item) => item.id === id) : undefined);
+  const nameOf = ({ author }: Annotation) => (author.kind === "user" && author.id === options.me.id ? options.t().you : author.name);
 
   const working = async (id: string, run: () => Promise<void>) => {
     setBusy((previous) => new Set(previous).add(id));
@@ -198,14 +248,14 @@ export const createCommentsUi = (options: {
     if (pending()?.id !== current.id) return;
     batch(() => {
       setDraft(null);
-      if (!hidden()) setActive(created);
+      if (!hidden()) open(created);
     });
   };
 
   const resolve = (item: Annotation, resolved: boolean) =>
     working(item.id, async () => {
       if (resolved) {
-        store.hide(item.id, !showResolved());
+        store.hide(item.id, !showResolved() && !unsent(item));
         if (active() === item.id) setActive(null);
       }
       try {
@@ -326,8 +376,11 @@ export const createCommentsUi = (options: {
       if (field === "reply") await store.reply(item.id, words.body.trim(), words.key);
       else await store.edit(item.id, words.body.trim());
       await store.reload();
-      // Words typed while these were on their way are new ones.
-      write(field, item, writtenIn(field, item)?.body === words.body ? null : { key: crypto.randomUUID(), sending: false });
+      // Words typed while these were on their way are new ones; a reply keeps only them.
+      const now = writtenIn(field, item)?.body ?? "";
+      const rest =
+        now === words.body ? "" : field === "reply" && now.startsWith(words.body) ? now.slice(words.body.length).trimStart() : now;
+      write(field, item, rest ? { body: rest, key: crypto.randomUUID(), sending: false } : null);
     } catch (error) {
       write(field, item, { sending: false, failed: true });
       if (!shown()) failed(error);
@@ -350,7 +403,8 @@ export const createCommentsUi = (options: {
     const index = current ? ids.indexOf(current) : -1;
     batch(() => {
       setHidden(true);
-      setActive(ids[(index + 1) % ids.length] ?? null);
+      const next = ids[(index + 1) % ids.length];
+      if (next) open(next);
     });
   };
 
@@ -362,8 +416,22 @@ export const createCommentsUi = (options: {
     t: options.t,
     active,
     setActive,
+    close,
+    pinned,
+    open,
+    answered,
+    answer,
+    /** The cursor has left the field of this comment. */
+    leaveField: (id: string) => setAnswering((current) => (current === id ? null : current)),
+    pressed,
+    setPressed,
     hover,
     setHover,
+    /** For a card or a face that gets the focus; `leave` when it loses it or goes. */
+    reach: (id: string, element: HTMLElement) => {
+      if (element.matches(":focus-visible")) setReached(id);
+    },
+    leave,
     preview,
     setPreview,
     draft,
@@ -383,6 +451,7 @@ export const createCommentsUi = (options: {
     counts,
     visible,
     byId,
+    nameOf,
     startDraft,
     saveDraft,
     /** Drops the comment being written and returns to its passage. */
