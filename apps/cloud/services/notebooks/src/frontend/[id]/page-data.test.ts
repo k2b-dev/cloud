@@ -10,6 +10,7 @@ import { defaultCalloutLook } from "../../lib/callout-looks";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 
+import * as noteHistory from "../../service/note-history";
 import * as noteStore from "../../service/notes";
 import { loadNotebookPageData } from "./page-data";
 import { mockNoteTree } from "./page-tree.test-fixture";
@@ -181,7 +182,6 @@ describe("notebook page presentation authorization", () => {
   for (const [mode, drawn] of [
     ["write", true],
     ["readonly", true],
-    ["versions", true],
     ["book", true],
     ["graph&from=write", false],
   ] as const) {
@@ -272,7 +272,7 @@ describe("notebook page presentation authorization", () => {
     expect(data.canWrite).toBe(false);
   });
 
-  for (const mode of [undefined, "write", "versions", "book"]) {
+  for (const mode of [undefined, "write", "book"]) {
     test(`read grants load Book instead of ${mode ?? "the Write default"}`, async () => {
       const calls = fixtures("read");
       const data = await load(mode);
@@ -280,7 +280,6 @@ describe("notebook page presentation authorization", () => {
       expect(data.isBookMode).toBe(true);
       expect(data.readonlyMode).toBe(true);
       expect(data.isGraphMode).toBe(false);
-      expect(data.isVersionsMode).toBe(false);
       expect(data.showDetailPanel).toBe(false);
       expect(data.selectedRouteState).toBeNull();
       expect(data.selectedNote?.contentMd).toBeNull();
@@ -496,4 +495,67 @@ test("graph view state uses the shared URL parser", async () => {
     q: "Kühl",
   });
   expect(calls.graph).toHaveBeenCalledTimes(1);
+});
+
+describe("the address of a version", () => {
+  const at = "2026-08-12T09:40:12.123Z";
+  const path = "/app/notebooks/book01/notes/note01";
+  const times = (known: string | null) => track(spyOn(notebooksService.note.versions, "time")).mockResolvedValue(known);
+
+  // Every form of address that led to a version before the history opened over its note.
+  for (const permission of ["write", "read"] as const)
+    test.each([
+      ["mode=versions", "history=now"],
+      ["mode=versions&version=V1", `history=${at}`],
+      ["mode=versions&version=V1&compare=V2", `history=${at}`],
+      ["mode=versions&version=V1&compare=__current__", `history=${at}`],
+      ["mode=versions&version=V1&view=favorites", `view=favorites&history=${at}`],
+    ])(`an old link with %s leads to the same version with ${permission} access`, async (query, expected) => {
+      fixtures(permission);
+      const time = times(at);
+      const data = await requestPageData(undefined, `${path}?${query}`);
+      expect(data).toEqual({ kind: "redirect", href: `${path}?${expected}` });
+      if (query.includes("version=")) expect(time).toHaveBeenCalledWith({ noteId: note.id, versionId: "V1" });
+    });
+
+  test("an old link without a note leads to the history of the note that opens", async () => {
+    fixtures("write");
+    expect(await requestPageData(undefined, "/app/notebooks/book01?mode=versions")).toEqual({
+      kind: "redirect",
+      href: `${path}?history=now`,
+    });
+  });
+
+  test("an old link to a version that is gone still opens the history, which says so", async () => {
+    fixtures("write");
+    times(null);
+    expect(await requestPageData(undefined, `${path}?mode=versions&version=V9`)).toEqual({ kind: "redirect", href: `${path}?history=V9` });
+  });
+
+  for (const [mode, permission] of [
+    ["write", "write"],
+    ["readonly", "write"],
+    ["book", "write"],
+    ["book", "read"],
+  ] as const)
+    test(`a time in the address opens the history over the note in ${mode} with ${permission} access`, async () => {
+      fixtures(permission);
+      const view = { rows: [], write: permission === "write", locked: false, next: null, shown: null, drawn: null };
+      const loaded = track(spyOn(noteHistory, "loadHistoryView")).mockResolvedValue(view);
+      const data = await requestPageData(undefined, `${path}?mode=${mode}&history=${at}&view=favorites`);
+      if (data.kind !== "ok") throw new Error("Expected the note");
+      expect(data.presentationMode).toBe(mode);
+      expect(data.history).toEqual({ at, view });
+      expect(data.currentHref).toBe(`${path}?mode=${mode}&view=favorites`);
+      expect(loaded.mock.calls[0]?.[2]).toMatchObject({ target: { kind: "at", at }, mode, write: permission === "write" });
+    });
+
+  test("a history that cannot be read leaves the note open and is asked for again in the page", async () => {
+    fixtures("write");
+    track(spyOn(noteHistory, "loadHistoryView")).mockRejectedValue(new Error("down"));
+    const data = await requestPageData(undefined, `${path}?history=now`);
+    if (data.kind !== "ok") throw new Error("Expected the note");
+    expect(data.history).toEqual({ at: "now", view: null });
+    expect(data.selectedNote?.id).toBe("note01");
+  });
 });

@@ -6,12 +6,13 @@
  * `lib/short-id.ts`). Page handlers resolve these public IDs to internal
  * UUIDs; UUIDs are not accepted in user-visible routes.
  *
- * Mode toggles (`mode=versions`, `mode=graph`) stay as
- * query params: they're modes on the same
+ * Mode toggles (`mode=graph`) and the note's history (`history=<time>`)
+ * stay as query params: they're views of the same
  * resource, not different resources, and forcing them into the path
  * would multiply the route registrations without UX gain.
  */
 
+import { HISTORY_NOW, withHistory } from "../lib/history-address";
 import type { PresentationMode } from "../lib/presentation-mode";
 import { withPresentationMode } from "../lib/presentation-url";
 
@@ -29,9 +30,9 @@ export const buildNoteUrl = (notebookShortId: string, noteShortId: string, mode?
   return mode ? withPresentationMode(href, mode) : href;
 };
 
-/** Build URL for version history. */
-export const buildVersionsUrl = (notebookShortId: string, noteShortId: string, versionId?: string): string =>
-  `/app/notebooks/${notebookShortId}/notes/${noteShortId}?${QueryParams.MODE}=versions${versionId ? `&version=${encodeURIComponent(versionId)}` : ""}`;
+/** Build URL for the note's history, at the version saved at `at` or else at the newest one (`lib/history-address.ts`). */
+export const buildVersionsUrl = (notebookShortId: string, noteShortId: string, at: string = HISTORY_NOW): string =>
+  withHistory(buildNoteUrl(notebookShortId, noteShortId), at);
 
 /**
  * Build URL for the link graph. `note` is the note it starts from; `from` preserves the

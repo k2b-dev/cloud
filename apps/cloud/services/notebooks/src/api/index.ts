@@ -55,6 +55,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { AnnotationProjectionSchema } from "@/lib/annotation-contracts";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
+import { historyTarget } from "@/lib/history-address";
 import { linkExcerpt } from "@/lib/link-excerpt";
 import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "@/lib/note-delete-permission";
@@ -85,10 +86,11 @@ import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
 import { readEarlyBlocks } from "../service/first-view";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
+import { drawHistory, HISTORY_DRAWN_MAX, loadHistoryView, readHistoryPage } from "../service/note-history";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
 import type { Notebook } from "../service/notebooks";
-import type { Note, NotePlacement } from "../service/notes";
+import { isVersionCursor, type Note, type NotePlacement } from "../service/notes";
 import { loadEditableNoteRouteData } from "../service/route-state";
 import { resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
@@ -503,19 +505,48 @@ const CopyNoteSchema = z.object({
   targetParentId: ResourceShortIdSchema.nullable().optional(),
 });
 
+const VersionPersonSchema = z.object({
+  kind: z.enum(["user", "service_account"]),
+  id: z.uuid(),
+  displayName: z.string(),
+  avatarHash: z.string().nullable(),
+});
+
+const DrawnVersionSchema = z.object({ key: z.string(), html: z.string() });
+
+const HistoryViewSchema = z.object({
+  rows: z.array(
+    z.object({
+      key: z.string(),
+      versionId: z.uuid().nullable().describe("Null for the note as it is now while no version holds it yet"),
+      state: z.string().describe("The key the same words have while no version holds them"),
+      at: z.string(),
+      current: z.boolean(),
+      people: z.array(VersionPersonSchema),
+      changes: z
+        .object({
+          title: z.boolean(),
+          start: z.boolean().describe("The text before the first heading changed"),
+          headings: z.array(z.string()).describe("The first headings under which something changed"),
+          total: z.number().int().describe("How many headings that are"),
+        })
+        .nullable(),
+      first: z.boolean(),
+    }),
+  ),
+  write: z.boolean().describe("Whether the person may restore a version or make a note of it"),
+  locked: z.boolean().describe("A locked note is not restored"),
+  next: z.string().nullable(),
+  shown: z.object({ key: z.string(), gone: z.boolean() }).nullable(),
+  drawn: DrawnVersionSchema.nullable(),
+});
+
 const NoteVersionSchema = z.object({
   id: z.uuid(),
   noteId: ResourceShortIdSchema,
   createdBy: z.uuid().nullable(),
   createdAt: z.string(),
-  contributors: z.array(
-    z.object({
-      kind: z.enum(["user", "service_account"]),
-      id: z.uuid(),
-      displayName: z.string(),
-      avatarHash: z.string().nullable(),
-    }),
-  ),
+  contributors: z.array(VersionPersonSchema),
 });
 
 const NotebookActivitySchema = z.object({
@@ -1084,6 +1115,41 @@ const requireNoteInNotebook = async (notebookId: string, noteShortId: string, lo
     return fail(notFoundMessage(t.noteNotFound));
   }
   return ok(note);
+};
+
+/** The note of the request and what drawing its versions needs, for a person who may read its notebook. */
+const readingNote = async (c: Context<AuthContext>) => {
+  const actor = requireUserBackedActor(c);
+  if (!actor.ok) return actor;
+  const locale = getLocale(c);
+  const notebook = await notebooksService.notebook.getByShortId({ shortId: c.req.param("id")! });
+  if (!notebook) return fail(notFoundMessage(messages(c).notebookNotFound));
+  const { context, rule } = c.get("notebookPermissions");
+  const admitted = await context.require(rule, notebook.id, "read");
+  if (!admitted.ok) return fail(err.forbidden(messages(c).accessDenied));
+  const note = await requireNoteInNotebook(notebook.id, c.req.param("noteId")!, locale);
+  if (!note.ok) return note;
+  const level = await context.level(rule, notebook.id);
+  return ok({
+    proof: admitted.data,
+    rule,
+    write: level === "write" || level === "admin",
+    drawing: {
+      note: note.data,
+      notebookShortId: notebook.shortId,
+      userId: actor.data.id,
+      locale,
+      timeZone: getDateConfig(c).timeZone ?? "UTC",
+      now: new Date().toISOString(),
+      bypassAccess: hasRole(actor.data, "admin"),
+      geoCaller: {
+        cookie: c.req.header("Cookie"),
+        authorization: c.req.header("Authorization"),
+        locale,
+        signal: c.req.raw.signal,
+      },
+    },
+  });
 };
 
 const pathCandidates = (candidates: NotePathCandidate[]) =>
@@ -3362,6 +3428,79 @@ const app = new Hono<AuthContext>()
           pagination: createPagination(pagination, total),
         }),
       );
+    },
+  )
+
+  // The note's history, for its page in the app
+  .get(
+    "/:id/notes/:noteId/history",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Load a page of a note's history",
+      description:
+        "Returns saved versions newest first, each with the headings under which it differs from the one before it, and the note as it is now on the first page. With `at`, that page reaches down to the version of this time or the nearest one; with `mode`, it brings this version drawn.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(HistoryViewSchema, "History"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid cursor"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note not found"),
+      },
+    }),
+    v(
+      "query",
+      z.object({
+        at: z.string().max(64).optional().describe("The time of a version, or `now`"),
+        after: z.string().max(100).optional().describe("`next` of the page before"),
+        mode: z.enum(PRESENTATION_MODES).optional(),
+      }),
+    ),
+    async (c) => {
+      const { at, after, mode } = c.req.valid("query");
+      if (after !== undefined && !isVersionCursor(after)) return respond(c, fail(err.badInput(messages(c).invalidVersionCursor)));
+      const reading = await readingNote(c);
+      if (!reading.ok) return respond(c, reading);
+      const { proof, rule, write, drawing } = reading.data;
+      const target = historyTarget(at) ?? undefined;
+      const view =
+        mode && target
+          ? await loadHistoryView(proof, rule, { ...drawing, write, mode, target })
+          : await readHistoryPage({ note: drawing.note, write, target, after }).then((page) => page && { ...page, drawn: null });
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, view ? ok(view) : fail(notFoundMessage(messages(c).noteNotFound)));
+    },
+  )
+  .get(
+    "/:id/notes/:noteId/history/drawn",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Draw versions of a note",
+      description:
+        "Returns versions as Book draws the note for this person: links, files and lists of notes show what the person may see now. A version that is gone is left out.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.array(DrawnVersionSchema), "Drawn versions"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note not found"),
+      },
+    }),
+    v(
+      "query",
+      z.object({
+        keys: z
+          .string()
+          .max(64 * HISTORY_DRAWN_MAX)
+          .describe(`Up to ${HISTORY_DRAWN_MAX} keys of the history's rows, separated by commas`),
+        mode: z.enum(PRESENTATION_MODES),
+      }),
+    ),
+    async (c) => {
+      const { keys, mode } = c.req.valid("query");
+      const reading = await readingNote(c);
+      if (!reading.ok) return respond(c, reading);
+      const { proof, rule, drawing } = reading.data;
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok(await drawHistory(proof, rule, { ...drawing, mode, keys: keys.split(",") })));
     },
   )
 

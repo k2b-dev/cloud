@@ -15,7 +15,6 @@ import NoteComposeCommand from "./_components/NoteComposeCommand.island";
 import NoteWorkspace from "./_components/NoteWorkspace.island";
 import RememberNotebook from "./_components/RememberNotebook.island";
 import WorkspaceEventBridge from "./_components/sidebar/WorkspaceEventBridge.island";
-import VersionsWorkspace from "./_components/versions/VersionsWorkspace.island";
 import { loadNotebookPageData } from "./page-data";
 
 export default ssr<AuthContext>(async (c) => {
@@ -110,6 +109,7 @@ export default ssr<AuthContext>(async (c) => {
           head={data.head}
           now={data.now}
           dateConfig={data.dateConfig}
+          history={data.history}
         />
       </Layout>
     );
@@ -118,7 +118,6 @@ export default ssr<AuthContext>(async (c) => {
   const {
     user,
     notebook,
-    isVersionsMode,
     isGraphMode,
     canWrite,
     selectedNoteId,
@@ -126,7 +125,6 @@ export default ssr<AuthContext>(async (c) => {
     selectedRouteState,
     readonlyMode,
     graph,
-    versionHistory,
     ctx,
     appUrl,
     currentHref,
@@ -136,40 +134,17 @@ export default ssr<AuthContext>(async (c) => {
     initialAnnotations,
     dateConfig,
   } = data;
-  const showsEditorToolbar = !!selectedNote && !isVersionsMode && !isGraphMode && !readonlyMode;
+  const showsEditorToolbar = !!selectedNote && !isGraphMode && !readonlyMode;
   // The microphone shows only where dictation can start: a live model is set up and this person may use it.
   const liveDictation = showsEditorToolbar && (await getLiveDictationStatus(c.get("accessSubject"))).available;
   const title = [
     { title: t.start, href: "/" },
     { title: t.notebooks },
-    // Version history and the graph carry their own way back to the note, so the shell adds none there.
-    { title: notebook.name, ...(isVersionsMode || isGraphMode ? {} : { href: `/app/notebooks/${notebook.id}` }) },
+    // The graph carries its own way back to the note, so the shell adds none there.
+    { title: notebook.name, ...(isGraphMode ? {} : { href: `/app/notebooks/${notebook.id}` }) },
     ...(selectedNote ? [{ title: selectedNote.title }] : []),
   ];
-  if (isVersionsMode && selectedNoteId)
-    return () => (
-      <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
-        <link rel="stylesheet" href={katexStylesHref} />
-        <RememberNotebook notebookId={notebook.id} />
-        <NotebookCommands notebookId={notebook.id} notebookName={notebook.name} canWrite={canWrite} ownsSearchNavigation />
-        {/* Live changes reach the page through one workspace socket; version history edits no note. */}
-        <WorkspaceEventBridge notebookId={notebook.id} appUrl={appUrl} initialCursor={ctx.workspaceCursor} initialNoteId={null} />
-        <VersionsWorkspace
-          ctx={ctx}
-          noteId={selectedNote?.id ?? selectedNoteId}
-          noteTitle={selectedNote?.title ?? ""}
-          noteIcon={selectedNote?.icon ?? null}
-          initialComparison={c.req.query("compare") || undefined}
-          isLocked={!!selectedNote?.lockedAt}
-          currentContentMd={selectedNote?.contentMd ?? null}
-          dateConfig={dateConfig}
-          initialVersions={versionHistory?.versions}
-          initialTotal={versionHistory?.total}
-          initialVersionId={c.req.query("version") || null}
-        />
-      </Layout>
-    );
-  if (!isVersionsMode && !isGraphMode)
+  if (!isGraphMode)
     return () => (
       <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
         <link rel="stylesheet" href={katexStylesHref} />
@@ -189,6 +164,7 @@ export default ssr<AuthContext>(async (c) => {
           mode={readonlyMode ? "read" : "edit"}
           canEdit={canWrite && !selectedNote?.lockedAt}
           emptyText={t.selectNote}
+          history={data.history}
           note={
             selectedNote && head
               ? {

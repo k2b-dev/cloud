@@ -5,6 +5,7 @@ import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
 import { parseNoteIcon } from "../lib/note-appearance";
+import type { PresentationMode } from "../lib/presentation-mode";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
 import * as attachments from "./attachments";
@@ -91,14 +92,18 @@ export const resolveBookQueries = async (params: {
    * each query returns its first `limit` rows.
    */
   pages?: ReadonlyMap<number, number>;
+  /** Answers of this request by the query itself: versions of a note mostly ask the same ones, each at its own line. */
+  answered?: Map<string, NoteQueryResult>;
 }): Promise<Map<number, NoteQueryResult>> => {
   const queryResults = new Map<number, NoteQueryResult>();
   // The parser bounds blocks and each resolver bounds rows. Avoid database fan-out.
   for (const query of parseNotebookQueryBlocks(params.markdown).blocks) {
     if (params.signal?.aborted) break;
-    queryResults.set(
-      query.line,
-      await resolveNoteQuery({
+    const { line, ...asked } = query;
+    const key = JSON.stringify([asked, params.pages?.get(line) ?? 1]);
+    const result =
+      params.answered?.get(key) ??
+      (await resolveNoteQuery({
         notebookId: params.notebookId,
         noteId: params.noteId,
         userId: params.userId,
@@ -109,8 +114,9 @@ export const resolveBookQueries = async (params: {
         ...(params.pages
           ? { page: { offset: ((params.pages.get(query.line) ?? 1) - 1) * queryPageSize(query), size: queryPageSize(query) } }
           : {}),
-      }),
-    );
+      }));
+    params.answered?.set(key, result);
+    queryResults.set(line, result);
   }
   return queryResults;
 };
@@ -143,12 +149,13 @@ const renderBookDocument = async (params: {
   userId: string;
   locale: string;
   markdown: string;
-  linkMode?: "write" | "readonly";
+  linkMode?: PresentationMode;
   bypassAccess?: boolean;
   geoCaller?: CapabilityCaller;
   pages?: ReadonlyMap<number, number>;
   /** The beginning of `markdown` whose queries are asked; it ends between two blocks. Without it, all are. */
   queriesIn?: string;
+  answered?: Map<string, NoteQueryResult>;
 }) => {
   const { markdown } = params;
   const [queryResults, references, mapState] = await Promise.all([
@@ -171,6 +178,24 @@ const renderBookDocument = async (params: {
     result.diagnostics.map(({ code }) => ({ line, message: code === "unavailable" ? t.unavailableQuery : t.invalidBlock({ line }) })),
   );
   return { document, diagnostics };
+};
+
+/**
+ * Versions of a note as Book would draw them for this reader now: a list of notes, a link and a file show what this
+ * person sees today, whatever the text of that time names. The caller has read the note and its versions for them.
+ */
+export const drawBookVersions = async (
+  proof: Authorized<NotebookPermissions["rule"], "read">,
+  rule: NotebookPermissions["rule"],
+  { texts, ...params }: Omit<Parameters<typeof renderBookDocument>[0], "notebookId" | "markdown" | "pages"> & { texts: readonly string[] },
+) => {
+  const answered = new Map<string, NoteQueryResult>();
+  const documents: ReturnType<typeof renderNotebookBook>[] = [];
+  for (const markdown of texts) {
+    const notebookId = authorizedId(proof, rule, "read");
+    documents.push((await renderBookDocument({ ...params, notebookId, markdown, pages: new Map(), answered })).document);
+  }
+  return documents;
 };
 
 /** Drafts are never persisted. Read-only callers can preview only the saved document. */

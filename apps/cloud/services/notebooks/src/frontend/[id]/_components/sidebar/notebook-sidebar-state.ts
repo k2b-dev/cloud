@@ -20,7 +20,6 @@ import { resolveSameNotebookNoteTarget } from "../editor/note-navigation";
 import { openNoteSearchPrompt } from "../search/openNoteSearchPrompt";
 import { openNotebookSettingsDialog } from "../settings/NotebookSettingsPanel";
 import { writeSettings } from "../settings/NotebookSettingsStore";
-import { showRestoredVersionNotice } from "../versions/restore-notice";
 import { noteActionItems, noteIcon, useNoteActions } from "./NoteTree";
 import { createNavigationHidden, followStoredNavigationHidden } from "./navigation-visibility";
 import { createNotebookSwitcher } from "./notebook-switcher";
@@ -132,9 +131,6 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
   };
   const toggleFilter = (view: "favorites" | "recents") => setFilter(filter().view === view ? {} : { view });
   onMount(() => {
-    // The sidebar is the island on every view of a note, so it confirms a version restore wherever the note opens.
-    const noteId = selectedNoteId();
-    if (noteId) showRestoredVersionNotice({ notebookId: notebook().id, noteId, t: t() });
     const follow = (next: SidebarFilter) => {
       if (!sameFilter(next, filter())) list.follow(next);
     };

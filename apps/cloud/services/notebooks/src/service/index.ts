@@ -251,6 +251,8 @@ export const notebooksService = {
       getWithContent: notes.getVersionWithContent,
       /** The newest version from before a time, with its text: what "changed since yesterday" compares against. */
       latestBefore: notes.getLatestVersionBefore,
+      /** When a version was saved, for the address of the history. */
+      time: notes.versionTime,
       restore: notes.restoreFromSnapshot,
       restoreInPlace: notes.restoreInPlace,
       restoreAsCopy: notes.restoreAsCopy,

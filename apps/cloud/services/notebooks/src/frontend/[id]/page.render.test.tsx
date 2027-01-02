@@ -15,6 +15,7 @@ import { extractHeadingLines } from "../../lib/note-insights";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 import * as noteHead from "../../service/note-head";
+import * as noteHistory from "../../service/note-history";
 import * as noteStore from "../../service/notes";
 import * as routeState from "../../service/route-state";
 import { noteHeadOf } from "./_components/head/note-head.fixture";
@@ -546,15 +547,15 @@ test("the graph is one v2 workspace whose sidebar holds the note tree, also for 
 const previewMarkdown = "# Wochenplan\n\nWir sammeln **wichtige** Gedanken für das Team.\n";
 const renderEditorPage = async (
   options: {
-    mode?: "write" | "readonly" | "versions" | "graph";
+    mode?: "write" | "readonly" | "graph";
     richMode?: "rich" | "source";
     markdown?: string | null;
     snapshot?: string | null;
     locked?: boolean;
     historyIncomplete?: boolean;
-    /** Saved versions the server lists for version history; none (a failed list) by default. */
-    versions?: { id: string; createdAt: string }[];
-    /** More of the address, such as `&version=…`. */
+    /** What the server reads for the history that the address opens. */
+    history?: noteHistory.HistoryView;
+    /** More of the address, such as `&history=…`. */
     query?: string;
     /** The note's symbol and cover. */
     icon?: string;
@@ -596,16 +597,7 @@ const renderEditorPage = async (
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
-  // edits of the note over 30 days: quiet, then three on the last day
-  const versionsList = spyOn(notebooksService.note.versions, "list");
-  spies.push(
-    options.versions
-      ? versionsList.mockResolvedValue({
-          versions: options.versions.map((version) => ({ ...version, noteId: note.id, createdBy: null, contributors: [] })),
-          total: options.versions.length,
-        })
-      : versionsList.mockRejectedValue(new Error("No saved versions in this fixture")),
-  );
+  if (options.history) spies.push(spyOn(noteHistory, "loadHistoryView").mockResolvedValue(options.history));
   spies.push(
     spyOn(notebooksService.note.comments, "listPage").mockResolvedValue({ items: [], page: 1, perPage: 30, total: 0, hasNext: false }),
   );
@@ -707,70 +699,52 @@ test.each([{ mode: "readonly" as const }, { locked: true }])(
   },
 );
 
-test.each(["versions", "graph"] as const)("%s mode has no note preview", async (mode) => {
-  const html = await renderEditorPage({ mode });
+test("the graph has no note preview", async () => {
+  const html = await renderEditorPage({ mode: "graph" });
   expect(await select(html, "#notebook-note-preview")).toEqual([]);
   expect(await select(html, 'solid-client[data-file="NoteEditor.client.tsx"]')).toEqual([]);
 });
 
-test.each(["versions", "graph"] as const)("%s mode leaves the way back to its own control, while a note keeps its way up", async (mode) => {
+test("the graph leaves the way back to its own control, while a note keeps its way up", async () => {
   // The test has no app route, so the shell keeps the app root here; the notebook is the level that matters.
   const up = (html: string) =>
     (
       JSON.parse(/<script[^>]*data-k2b-page-trail[^>]*>([^<]*)<\/script>/.exec(html)![1]!) as { ancestors: { href: string }[] }
     ).ancestors.map((level) => level.href);
-  expect(up(await renderEditorPage({ mode }))).not.toContain("/app/notebooks/book01");
+  expect(up(await renderEditorPage({ mode: "graph" }))).not.toContain("/app/notebooks/book01");
   expect(up(await renderEditorPage({}))).toContain("/app/notebooks/book01");
 });
 
-test("version history is a v2 workspace whose address names the open version", async () => {
-  const versions = [
-    { id: "Version01", createdAt: "2026-10-11T10:00:00.000Z" },
-    { id: "Version02", createdAt: "2026-10-10T10:00:00.000Z" },
-  ];
-  const list = await renderEditorPage({ mode: "versions", versions });
-  expect(await select(list, "[data-k2-workspace]")).toHaveLength(1);
-  const urls = versions.map((version) => `/app/notebooks/book01/notes/note01?mode=versions&amp;version=${version.id}`);
-  const links = '.nb-versions a[href*="version="]';
-  const rows = await select(list, links);
-  expect(rows.map((row) => row.attributes.href)).toEqual(urls);
-  expect(rows.some((row) => row.attributes["aria-current"])).toBe(false);
-  expect((await select(list, ".nb-versions time")).map((time) => time.attributes.datetime)).toEqual(versions.map((v) => v.createdAt));
-  // nothing is open: no detail, and its place says how to open one
-  expect(await select(list, '[data-k2-part="Pane"][data-detail]')).toEqual([]);
-  // no chart above the versions (notebooks-v2-mockup): the versions stand in groups of their day from the first picture
-  expect(await select(list, '[data-k2-part="Cells"]')).toEqual([]);
-  expect((await select(list, ".nb-versions [data-group]")).length).toBe(2);
-  // no location-only head above the versions (head rule, 29.11.)
-  expect(await select(list, ".k2-ws-main > [data-slot=head] [data-k2-part=Bar]")).toEqual([]);
-  const opened = await renderEditorPage({ mode: "versions", versions, query: "&version=Version02" });
-  expect(await select(opened, '[data-k2-part="Pane"][data-detail]')).toHaveLength(1);
-  const selected = await select(opened, `${links}[aria-current="true"]`);
-  expect(selected.map((row) => row.attributes.href)).toEqual([urls[1]]);
-});
-
-test("version history opens the only version in the server's picture, and shows the shared motif where none is chosen", async () => {
-  const versions = [
-    { id: "Version01", createdAt: "2026-10-11T10:00:00.000Z" },
-    { id: "Version02", createdAt: "2026-10-10T10:00:00.000Z" },
-  ];
-  const several = await renderEditorPage({ mode: "versions", versions });
-  expect(await select(several, '[data-detail-empty] svg[data-name="preview"]')).toHaveLength(1);
-  // the same picture the browser draws first: the version beside the list, its row current, the address without it
-  const one = await renderEditorPage({ mode: "versions", versions: versions.slice(0, 1) });
-  expect(await select(one, "[data-detail-empty]")).toEqual([]);
-  const [detail, ...others] = await select(one, '[data-k2-part="Pane"][data-detail]');
-  expect(others).toEqual([]);
-  // on the phone the list stays: the version is only the computer's preview of the place beside it
-  expect(detail?.attributes["data-detail-default"]).toBe("");
-  expect(await select(one, '.nb-versions a[href*="version="][aria-current="true"]')).toHaveLength(1);
-});
-
-test("Links from version history returns to version history", async () => {
-  const html = await renderEditorPage({ mode: "versions" });
+test("the history stands over its note in the server's picture, with the version that the address names", async () => {
+  const at = "2026-10-10T10:00:00.000Z";
+  const row = { state: "s", current: false, people: [], changes: null, first: false };
+  const html = await renderEditorPage({
+    query: `&history=${at}`,
+    history: {
+      rows: [
+        { ...row, key: "Version01", versionId: "Version01", at: "2026-10-11T10:00:00.000Z" },
+        { ...row, key: "Version02", versionId: "Version02", at },
+      ],
+      write: true,
+      locked: false,
+      next: null,
+      shown: { key: "Version02", gone: false },
+      drawn: { key: "Version02", html: "<h1>As it was</h1>" },
+    },
+  });
+  expect(await select(html, "[data-k2-workspace]")).toHaveLength(1);
+  expect((await select(html, ".nb-history article h1")).map(({ text }) => text)).toEqual(["As it was"]);
+  expect((await select(html, ".nb-history-list button")).map(({ attributes }) => attributes["data-key"])).toEqual([
+    "Version01",
+    "Version02",
+  ]);
+  expect((await select(html, '.nb-history-list button[aria-current="true"] time')).map(({ attributes }) => attributes.datetime)).toEqual([
+    at,
+  ]);
+  // the note below it, and a way back in the sidebar that leads to the note
+  expect(await select(html, "#notebook-note-preview")).toHaveLength(1);
   const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
-  const back = encodeURIComponent("/app/notebooks/book01/notes/note01?mode=versions");
-  expect(links?.attributes.href).toBe(`/app/notebooks/book01?mode=graph&amp;note=note01&amp;back=${back}`);
+  expect(links?.attributes.href).not.toContain("history");
 });
 
 test("source mode includes line numbers and the literal Markdown markers", async () => {

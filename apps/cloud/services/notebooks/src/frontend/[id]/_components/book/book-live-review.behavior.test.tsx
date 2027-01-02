@@ -47,6 +47,7 @@ describe("independent Book live metadata regression", () => {
           locked: false,
           historyIncomplete: false,
           cursor: null,
+          history: null,
           now: "2026-10-16T17:30:00.000Z",
           head: null,
           userId: "reader",
@@ -72,15 +73,15 @@ describe("independent Book live metadata regression", () => {
       // a locked note opens where nothing is written, and a revoked right takes the way back
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, locked: true } }));
       expect(back()).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
-      const versions = () => document.querySelector('[role="menuitem"][href*="mode=versions"], [role="menu"] a[href*="mode=versions"]');
+      const versions = () => document.querySelector('[role="menuitem"][href*="history=now"], [role="menu"] a[href*="history=now"]');
       bar()!.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
       while (!document.querySelector('[role^="menuitem"]')) await Bun.sleep(5);
       expect(versions()).not.toBeNull();
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, canWrite: false } }));
       expect(bar()?.querySelector("a.nb-back")).toBeNull();
       expect(dom.root.querySelector('a[href*="mode=write"]')).toBeNull();
-      // the server opens the versions only for those who may write
-      expect(versions()).toBeNull();
+      // a reader opens the history too, and restores nothing there
+      expect(versions()).not.toBeNull();
     } finally {
       dispose();
       await dom.settlePopupTimers();

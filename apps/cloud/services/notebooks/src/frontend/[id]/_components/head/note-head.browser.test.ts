@@ -1244,19 +1244,17 @@ test("the contents close and open in place, and a long list shows twelve heading
 }, 60_000);
 
 test("a reader has the same line and contents without tools for writing", async () => {
-  const { versions: _versions, ...head } = plan.head!;
-  const { tab, errors, close } = await open(1440, { ...plan, head: { ...head, versions: null }, as: "reader" });
+  const { tab, errors, close } = await open(1440, { ...plan, as: "reader" });
   try {
     await part(tab, "change").click();
     expect(await panel(tab).innerText()).toContain("Ada Renz");
-    expect(await panel(tab).locator('a[href*="mode=versions"]').count()).toBe(0);
+    expect(await panel(tab).locator('a[href*="history="]').count()).toBe(2);
     await tab.keyboard.press("Escape");
     await part(tab, "tasks").click();
     const boxes = panel(tab).getByRole("checkbox");
     expect(await boxes.count()).toBe(3);
     for (const box of await boxes.all()) expect(await box.isDisabled()).toBe(true);
     expect(await tab.locator(".nb-contents li").count()).toBe(10);
-    expect(site.calls.filter((call) => call.includes("/versions"))).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await close();

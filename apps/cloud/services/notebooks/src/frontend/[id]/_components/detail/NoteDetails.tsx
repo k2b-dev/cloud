@@ -226,8 +226,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
 
   const canEditText = () => props.mode === "edit" && props.canWrite && !lockedAt();
-  /** The server opens versions only for those who may write, so a reader gets no link to them. */
-  const versionsHref = () => (props.canWrite ? buildVersionsUrl(props.notebookId, noteId()) : undefined);
+  const versionsHref = () => buildVersionsUrl(props.notebookId, noteId());
 
   createEffect(() => {
     const id = noteId();
@@ -464,7 +463,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       ...cloudId.items({ type: "notebooks.note", id: noteId() }).map((item) => ({ label: item.label, icon: "id", onClick: item.action })),
     ];
     const view = [
-      ...(versionsHref() ? [{ label: t().versionHistory, icon: "history", href: versionsHref() }] : []),
+      { label: t().versionHistory, icon: "history", href: versionsHref() },
       { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) },
     ];
     const manage = props.canWrite

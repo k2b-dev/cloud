@@ -48,6 +48,7 @@ const render = (
               html,
               noteTitle: "Welcome",
               cursor: null,
+              history: null,
               now: "2026-10-16T17:30:00.000Z",
               dateConfig: { locale, timeZone: "Europe/Berlin" },
               userId: "reader",

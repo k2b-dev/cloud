@@ -71,7 +71,7 @@ export type NoteHeadData = {
   linkedIds: string[];
   /** The readable ones of them. */
   outgoing: Backlink[];
-  /** The newest versions, for those who may write; the server opens versions for no one else. */
+  /** The newest versions; null when they could not be read. */
   versions: { items: Pick<NoteVersion, "id" | "createdAt" | "contributors">[]; total: number } | null;
   /** Each section of the newest version older than a day; null without one, "failed" when it could not be read. */
   yesterday: { id: string; digest: string }[] | null | "failed";
@@ -82,8 +82,6 @@ export const loadNoteHead = async (params: {
   requestId: string;
   note: Note;
   notebookShortId: string;
-  /** The reader may write in this notebook, also where the note is locked. */
-  canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
   /** Book's page of the note: the places of its headings, by their source line, and what it drew. Else the editor draws it. */
@@ -104,9 +102,7 @@ export const loadNoteHead = async (params: {
     notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
     activity.noteAuthors({ noteId: note.id }).catch(failed("authors")),
     activity.list({ notebookId: note.notebookId, noteId: note.id, ...reader, limit: NOTE_ACTIVITY_PAGE }).catch(failed("activity")),
-    params.canWrite
-      ? notes.versions.list({ noteId: note.id, pagination: { page: 1, perPage: NOTE_VERSIONS_SHOWN, offset: 0 } }).catch(failed("versions"))
-      : null,
+    notes.versions.list({ noteId: note.id, pagination: { page: 1, perPage: NOTE_VERSIONS_SHOWN, offset: 0 } }).catch(failed("versions")),
     notes.versions
       .latestBefore({ noteId: note.id, before: new Date(Date.now() - CHANGED_SINCE_MS) })
       .then(

@@ -167,7 +167,7 @@ open its panel. **Esc** closes it.
 
 | Part | What the panel shows |
 | --- | --- |
-| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
+| Last change | The three newest saved versions and **All versions**. Choose a version to open the note's history at exactly that one. Below them the activity, who created the note and when, its number of words and the reading time. |
 | Links | The notes that link here, each with the words around the link, then the notes this one links to. A very long note that names this one many times without a link can stand there without the words. |
 | Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
 | Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
@@ -404,12 +404,41 @@ Restricting deletion does not prevent writers from removing text inside a note.
 
 ### Recover an earlier version
 
-With Edit access, open **⋯ → Version history** and select a saved version.
-Compare its content or changes with the current note. **As new note** creates a
-copy beside the original so you can inspect it first. **Restore this version**
-replaces the current note's content and offers Undo. A locked note cannot be
-restored in place. The address keeps the selected version and its comparison,
-so closing **Links** or going back returns you to them.
+Open **⋯ → Version history** in a note or in Book. The note stays in its place,
+at the line you were reading, and the list of its versions opens to the right of
+it. On a phone the list stands below the note. Each row names the time, the
+person and the headings under which something changed. The first row is the note
+as it reads now, also with words that no saved version holds yet.
+
+Choose a row, or turn from version to version with these keys:
+
+| Key | What it does |
+| --- | --- |
+| **↑** and **↓** | Turn to the newer or the older version |
+| **Home** and **End** | Turn to the newest or the oldest loaded version |
+| **Page Up** and **Page Down** | Scroll the note |
+| **Esc** | Close the history |
+
+The line at the top stays where it is while you turn. If nothing that changed is
+in view, the note goes to the first change.
+
+With Edit access you have two actions:
+
+- **Restore** brings the version back as the note's text, for everyone. The text
+  from before stays in the history as a version of its own, and a message offers
+  **Undo**. A locked note cannot be restored.
+- **As new note** creates a copy beside the original, so you can look at it first.
+
+With Read access you see the same versions without these actions.
+
+Closing the history leads back to the line you were reading, with your cursor and
+your undo steps. The address names the note and the time of the version, so you
+can share it, reload it or go back to it. If that version does not exist any more,
+the page says so and shows the nearest one.
+
+A version shows the text of its time. Lists of notes and other queries in it show
+what they find today, and links to notes you cannot open stay closed to you. The
+note's symbol, cover and properties are today's.
 
 ## Show data as a chart
 

@@ -20,7 +20,6 @@ type Props = {
   now: string;
   dateConfig: DateContext;
   currentUserId: string;
-  canWrite: boolean;
 };
 
 const surface = () => document.querySelector<HTMLElement>(".notebook-book-document") ?? undefined;
@@ -118,14 +117,7 @@ export function BookHead(props: Props) {
 
   return (
     <>
-      <HeadPanels
-        head={head}
-        surface={surface}
-        currentUserId={props.currentUserId}
-        dateConfig={props.dateConfig}
-        canWrite={props.canWrite}
-        presentationMode="book"
-      />
+      <HeadPanels head={head} surface={surface} currentUserId={props.currentUserId} dateConfig={props.dateConfig} presentationMode="book" />
       <HeadStrokes head={head} surface={surface} scroller={scroller} current={current()} onOpen={head.openHeading} />
     </>
   );

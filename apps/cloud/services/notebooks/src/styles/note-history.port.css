@@ -1,0 +1,204 @@
+/* The history of a note, as in the approved mockup: the note stands in its place as it was, the list of its versions
+   beside it. Scope: `.nb-history` (HistoryView.tsx). Values map to @k2b/ui v2 tokens where one exists; what has none
+   stays a number: the list 300 px wide, its head 52 px, a row 54 px with a column of 38 px for the time. */
+.nb-history {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  /* Until the first version is drawn, the note shows through as it stands. */
+  pointer-events: none;
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+}
+.nb-history > * {
+  pointer-events: auto;
+}
+.nb-history-note {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--k2-surface);
+}
+.nb-history-note[hidden] {
+  display: none;
+}
+.nb-history-note .notebook-book-main {
+  /* The line at the top is kept by turning.ts, for every browser alike. */
+  overflow-anchor: none;
+  outline-offset: -2px;
+}
+.nb-history-note .nb-book-col {
+  padding-bottom: 60px;
+}
+/* A version shows one page of a list; turning it belongs to the note. */
+.nb-history-note .notebook-query-pager button {
+  visibility: hidden;
+}
+/* Who wrote the version and when: words here, a button under the note's title. */
+.nb-history-note .nb-title-meta span.nb-part:hover {
+  background: none;
+  color: inherit;
+}
+
+.nb-history-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 300px;
+  min-height: 0;
+  border-left: var(--k2-hairline);
+  background: var(--k2-surface);
+}
+.nb-history-side > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 10px 0 20px;
+}
+.nb-history-side h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.nb-history-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 34px 12px;
+}
+.nb-history-list section + section {
+  margin-top: 14px;
+}
+.nb-history-list h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--k2-surface);
+  color: var(--k2-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.nb-history-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nb-history-list li > button {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.nb-history-list li > button:hover {
+  background: var(--k2-n50);
+}
+.nb-history-list li > button[aria-current] {
+  background: var(--k2-n100);
+}
+.nb-history-list li > button:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-history-list time {
+  color: var(--k2-subtle);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.nb-history-list li > button[aria-current] :is(time, small) {
+  color: var(--k2-muted);
+}
+.nb-history-list :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-history-list b {
+  font-size: 13.5px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.nb-history-list small {
+  color: var(--k2-subtle);
+  font-size: 13px;
+  line-height: 18px;
+}
+.nb-history-notice {
+  flex: none;
+  color: var(--k2-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.nb-history-notice > :not(.sr-only) {
+  margin: 0;
+  padding: 10px 20px;
+  border-top: var(--k2-hairline);
+}
+.nb-history-side > footer {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  border-top: var(--k2-hairline);
+}
+.nb-history-side > footer > * {
+  width: 100%;
+  height: 36px;
+}
+
+/* On a phone the list stands below the note. */
+@container k2b-app-area (max-width: 880px) {
+  .nb-history {
+    flex-direction: column;
+  }
+  .nb-history-side {
+    width: auto;
+    height: min(44%, 380px);
+    border-top: var(--k2-hairline);
+    border-left: 0;
+  }
+  .nb-history-side > footer {
+    padding: 10px 16px;
+  }
+  .nb-history-side > footer > * {
+    height: 42px;
+  }
+}
+@media print {
+  .nb-history {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .nb-history-list li > button[aria-current] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}

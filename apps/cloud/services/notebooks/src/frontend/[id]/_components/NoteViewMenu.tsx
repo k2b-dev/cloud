@@ -28,7 +28,7 @@ export default function NoteViewMenu(props: {
   initialRich: boolean;
   /** The bar's "⋯": a symbol alone, named "More actions". */
   compact?: boolean;
-  /** The version history; absent for a reader, for whom the server does not open it. */
+  /** The version history; absent while no note is open. */
   versionsHref?: string;
   /**
    * The note's symbol and cover, for a writer in Bearbeiten: a phone has no pointer over the title, so there its "⋯"

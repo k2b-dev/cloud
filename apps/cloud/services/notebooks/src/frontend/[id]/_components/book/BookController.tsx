@@ -14,12 +14,14 @@ import { query } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import { withoutHistory } from "../../../../lib/history-address";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../../lib/query-blocks";
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { stayOnNotebookPage } from "../../../lib/soft-navigation";
 import { headState, noteHeadHtml, withNoteHead } from "../head/note-head";
+import { HISTORY_OPENS_EVENT } from "../history/history-events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { followBookReadingPosition, keepBookRow, restoreBookPosition } from "./book-reading-position";
 import {
@@ -276,7 +278,7 @@ export default function BookController(props: Props) {
         saveScroll();
       }
       pending = { href: url.href, hash: url.hash, kind, scroll, settled };
-      const next = `${url.pathname}${url.search}`;
+      const next = withoutHistory(`${url.pathname}${url.search}`);
       if (source() === next) void workspace.refresh();
       else setSource(next);
     };
@@ -389,7 +391,7 @@ export default function BookController(props: Props) {
         window.location.reload();
         return;
       }
-      if (!pending && `${url.pathname}${url.search}` === source()) {
+      if (!pending && withoutHistory(`${url.pathname}${url.search}`) === source()) {
         const scroll = event.state?.[SCROLL_KEY] as ScrollPosition | undefined;
         if (scroll) {
           scrollContainer?.scrollTo(scroll.left, scroll.top);
@@ -436,6 +438,8 @@ export default function BookController(props: Props) {
     scrollContainer?.addEventListener("scroll", saveScrollSoon, { passive: true });
     window.addEventListener("scroll", saveScrollSoon, { passive: true });
     window.addEventListener("pagehide", saveScroll);
+    // The history gets an entry of its own, so this one keeps its place first.
+    window.addEventListener(HISTORY_OPENS_EVENT, saveScroll);
     onCleanup(() => {
       mounted = false;
       pending?.settled?.();
@@ -450,6 +454,7 @@ export default function BookController(props: Props) {
       scrollContainer?.removeEventListener("scroll", saveScrollSoon);
       window.removeEventListener("scroll", saveScrollSoon);
       window.removeEventListener("pagehide", saveScroll);
+      window.removeEventListener(HISTORY_OPENS_EVENT, saveScroll);
       history.scrollRestoration = previousScrollRestoration;
     });
   });

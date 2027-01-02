@@ -100,7 +100,6 @@ export const loadBookRoute = async ({
         requestId: params.requestId,
         note: loaded.note,
         notebookShortId: params.notebookShortId,
-        canWrite: common.canWrite,
         userId: params.userId,
         bypassAccess: params.bypassAccess ?? false,
         book: loaded.document,

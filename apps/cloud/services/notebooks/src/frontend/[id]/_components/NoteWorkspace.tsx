@@ -17,6 +17,7 @@ import { ContentsButton } from "./head/ContentsButton";
 import { HeadPanels } from "./head/HeadPanels";
 import { HeadStrokes } from "./head/HeadStrokes";
 import { createNoteHead, type NoteHeadStore } from "./head/head-store";
+import NoteHistory, { type HistoryOnArrival } from "./history/NoteHistory";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
 import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
@@ -32,6 +33,8 @@ export type NoteWorkspaceProps = {
   canEdit: boolean;
   /** The open note, or none (an empty notebook, or no note chosen yet). */
   note: NoteView | null;
+  /** The note's history, where the address opens it. */
+  history: HistoryOnArrival | null;
   /** The sentence in the note's place while the notebook has notes and none is open. */
   emptyText: string;
 };
@@ -252,7 +255,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         surface={() => surface}
                         currentUserId={view().editor.userId}
                         dateConfig={props.ctx.dateConfig}
-                        canWrite={view().editor.canWrite}
                       />
                       <HeadStrokes
                         head={head}
@@ -271,6 +273,14 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
             );
           }}
         </Show>
+        <NoteHistory
+          notebookId={props.ctx.notebook.id}
+          noteId={note() || null}
+          mode={props.mode === "edit" ? "write" : "readonly"}
+          dateConfig={props.ctx.dateConfig}
+          now={props.note?.now ?? ""}
+          history={props.history}
+        />
       </Workspace>
     </>
   );

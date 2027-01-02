@@ -1,4 +1,5 @@
 import { anchorHash, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
+import { withoutHistory } from "../../../../lib/history-address";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from "../../../../lib/sidebar-filter";
 import type { SoftNavigationResult } from "../../../lib/soft-navigation";
@@ -19,7 +20,8 @@ export const resolveSameNotebookNoteTarget = (href: string, currentHref: string,
     const note = parseNoteLink(href);
     const raw = note ? `/app/notebooks/${encodeURIComponent(notebookId)}/notes/${note.noteId}${anchorHash(note.anchor)}` : href;
     const current = new URL(currentHref);
-    const url = new URL(inheritPresentationMode(raw, currentHref), current);
+    // The history stands over its note (`NoteHistory`): the note below it is the same one.
+    const url = new URL(withoutHistory(inheritPresentationMode(raw, currentHref)), current);
     const params = new URLSearchParams(url.searchParams);
     if (requestedPresentationMode(params)) params.delete("mode");
     // The editor opens a heading of a note itself; any other fragment is left to the browser.

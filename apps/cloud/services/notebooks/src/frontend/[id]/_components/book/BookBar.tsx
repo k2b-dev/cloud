@@ -30,8 +30,8 @@ export type BookBarProps = {
 /**
  * Book's bar over the bottom of the page (cloud-dev/notebooks-lesen v3, variant C): "Zur Notiz" back to where the note
  * is written, the note's open comments with their number, and "⋯" with the view options, the version history and the
- * note's link. Book is where a note is read, so a person who may not write it has no way back and no version history,
- * which the server opens only for writers: they are already where they read. Book has no head row; who changed the note
+ * note's link. Book is where a note is read, so a person who may not write it has no way back: they are already where
+ * they read. Book has no head row; who changed the note
  * last stands under its title. The reader moves between notes without a new page, so the bar follows each note's
  * snapshot.
  */
@@ -81,7 +81,6 @@ export default function BookBar(props: BookBarProps) {
             now={props.now}
             dateConfig={props.dateConfig}
             currentUserId={props.userId}
-            canWrite={shown().canWrite}
           />
         )}
       </Show>
@@ -113,9 +112,7 @@ export default function BookBar(props: BookBarProps) {
             mode="read"
             initialRich
             compact
-            versionsHref={
-              shown().canWrite && shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined
-            }
+            versionsHref={shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined}
             actions={actions}
             host={() => document.querySelector(".notebook-book-document")}
           />

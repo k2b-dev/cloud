@@ -1,10 +1,11 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { get } from "@k2b/cloud/services";
+import { get, logger } from "@k2b/cloud/services";
 import { loadCodeLanguages } from "@k2b/editor/markdown";
 import type { Context } from "hono";
 import { toPublicNotebook } from "@/api/public-resources";
+import { HISTORY_NOW, HISTORY_PARAM, historyTarget, withHistory, withoutHistory } from "@/lib/history-address";
 import { isPresentationMode, type PresentationMode, resolvePresentationMode } from "@/lib/presentation-mode";
 import { requestedPresentationMode } from "@/lib/presentation-url";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "@/lib/query-blocks";
@@ -16,6 +17,7 @@ import * as annotations from "@/service/annotations";
 import { readBookNote } from "@/service/book";
 import { readEarlyBlocks } from "@/service/first-view";
 import { loadNoteHead, type NoteHeadData } from "@/service/note-head";
+import { loadHistoryView } from "@/service/note-history";
 import type { Note } from "@/service/notes";
 import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/service/route-state";
 import { type NotebookPermissions, workspacePermissions } from "../../permissions";
@@ -27,6 +29,8 @@ import { parseGraphViewState } from "./_components/graph/view-state";
 import { headState, noteHeadHtml } from "./_components/head/note-head";
 import { parseDetailPanelOpen, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
 import type { NotebookContext } from "./_components/sidebar/types";
+
+const log = logger("notebooks:page");
 
 /** How long the page waits for the drawings of the note's blocks. After it the editor asks for them, as it does for a draft. */
 const EARLY_BLOCKS_WAIT_MS = 500;
@@ -63,7 +67,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const isAdmin = permission === "admin";
   const canWrite = permission === "write" || isAdmin;
   const mode = c.req.query("mode");
-  const isVersionsMode = canWrite && mode === "versions";
   const isGraphMode = mode === "graph";
   const from = c.req.query("from");
   const graphFrom = isGraphMode ? (permission === "read" ? "book" : isPresentationMode(from) ? from : undefined) : undefined;
@@ -77,7 +80,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   // A lock only turns Write into Read-only, so Book is known before a note is chosen.
   const isBookMode =
     resolvePresentationMode({ permission, requestedMode: mode, defaultPresentationMode: notebook.defaultPresentationMode }) === "book" &&
-    !isVersionsMode &&
     !isGraphMode;
   const readsBook = isBookMode || graphShell === "book";
 
@@ -104,6 +106,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const selectedRow =
     resolvedNote && !resolvedNote.row ? await readNoteInNotebook(notebookId, resolvedNote.shortId) : (resolvedNote?.row ?? null);
 
+  if (mode === OLD_VERSIONS_MODE && selectedRow)
+    return { kind: "redirect" as const, href: await historyFromOldLink(c.req.url, notebook.shortId, selectedRow) };
+
   const selected = await loadSelectedNote({
     proof: admitted.data,
     rule: permissions.rule,
@@ -112,7 +117,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     selectedNoteId,
     selectedRow,
     geoCaller: { cookie: c.req.header("Cookie"), authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
-    isVersionsMode,
     canWrite,
     userId: user.id,
     bypassAccess: hasRole(user, "admin"),
@@ -138,18 +142,21 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     locked: !!selected.note?.lockedAt,
   });
   const readonlyMode = presentationMode !== "write";
+  const historyAt = historyTarget(c.req.query(HISTORY_PARAM));
+  /** One base for relative dates, so the server render and the browser show the same text. */
+  const now = new Date().toISOString();
   /** The note as the editor will show it, for the first view and its blocks. */
   const text = editorText(selected.note?.contentMd ?? "", readonlyMode);
-  const selectedCommentNote = selectedRow && selected.note && !isVersionsMode && !isGraphMode && !isBookMode ? selectedRow : null;
+  const selectedCommentNote = selectedRow && selected.note && !isGraphMode && !isBookMode ? selectedRow : null;
   const selectedInternalId = selectedRow?.id ?? null;
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);
-  const showDetailPanel = !!selected.note && !isVersionsMode && !isGraphMode && !isBookMode;
-  const showsEditor = !!selected.note && !isVersionsMode && !isGraphMode && !isBookMode;
+  const showDetailPanel = !!selected.note && !isGraphMode && !isBookMode;
+  const showsEditor = !!selected.note && !isGraphMode && !isBookMode;
   // Everything below depends only on the notebook and the note read above, so it loads in one step.
   const [
     earlyBlocks,
     graph,
-    versionHistory,
+    history,
     attachmentCount,
     tags,
     favoriteRows,
@@ -180,10 +187,24 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         })
       : null,
     isGraphMode ? notebooksService.notebook.graphView({ notebookId, noteId: selected.internalNoteId }) : null,
-    isVersionsMode && selected.note && selected.internalNoteId
-      ? notebooksService.note.versions
-          .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 } })
-          .catch(() => null)
+    // Without it the page opens the history itself and says what failed there.
+    historyAt && selectedRow && selected.note && !isGraphMode
+      ? loadHistoryView(admitted.data, permissions.rule, {
+          note: selectedRow,
+          write: canWrite,
+          target: historyAt,
+          notebookShortId: notebook.shortId,
+          userId: user.id,
+          locale,
+          timeZone: getDateConfig(c).timeZone ?? "UTC",
+          now,
+          mode: presentationMode,
+          bypassAccess: hasRole(user, "admin"),
+          geoCaller: { cookie: cookieHeader, authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
+        }).catch((error: unknown) => {
+          log.error("The history of a note failed to load", { noteId: selectedRow.shortId, error });
+          return null;
+        })
       : null,
     // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
     readsBook ? 0 : notebooksService.attachment.count({ notebookId }),
@@ -217,9 +238,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
   ]);
-  const publicVersionHistory = versionHistory
-    ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
-    : null;
   const ctx: NotebookContext = {
     notebook: publicNotebook,
     sidebarTree,
@@ -241,8 +259,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   };
 
   const requestUrl = new URL(c.req.url);
-  /** One base for relative dates, so the server render and the browser show the same text. */
-  const now = new Date().toISOString();
   if (showsEditor) await loadCodeLanguages(earlyText(text));
   const view: EarlyView = showsEditor
     ? drawEarlyView({
@@ -265,7 +281,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     notebook: publicNotebook,
     permission,
     canWrite,
-    isVersionsMode,
     isGraphMode,
     graphFrom,
     graphShell,
@@ -283,10 +298,12 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     bookNavigation,
     bookHtml: selected.bookHtml,
     graph,
-    versionHistory: publicVersionHistory,
+    /** The note's history stands over the note; `view` is null when it could not be read. */
+    history: historyAt && selected.note && !isGraphMode ? { at: c.req.query(HISTORY_PARAM)!, view: history } : null,
     ctx,
     appUrl,
-    currentHref: `${requestUrl.pathname}${requestUrl.search}`,
+    // The note's own address: closing the history leads there.
+    currentHref: withoutHistory(`${requestUrl.pathname}${requestUrl.search}`),
     detailPanelOpen,
     showDetailPanel,
     initialAnnotations,
@@ -294,6 +311,21 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     bookOpenComments,
     dateConfig: ctx.dateConfig,
   };
+}
+
+/** Links to a version from before the history opened over its note: `?mode=versions&version=<id>&compare=<id>`. */
+const OLD_VERSIONS_MODE = "versions";
+
+/**
+ * The address of the history for such a link. It names the time of the version; an id whose version is gone stays in
+ * it, so the history can say that the version does not exist any more.
+ */
+async function historyFromOldLink(href: string, notebookShortId: string, note: Note): Promise<string> {
+  const url = new URL(href);
+  const versionId = url.searchParams.get("version");
+  for (const param of ["mode", "version", "compare"]) url.searchParams.delete(param);
+  const at = versionId ? ((await notebooksService.note.versions.time({ noteId: note.id, versionId })) ?? versionId) : HISTORY_NOW;
+  return withHistory(`${buildNoteUrl(notebookShortId, note.shortId)}${url.search}`, at);
 }
 
 function parseGraphBack(back: string | undefined, notebookShortId: string): string | undefined {
@@ -351,7 +383,6 @@ async function loadSelectedNote(params: {
   selectedNoteId: string | null;
   /** The note read once above (null when it is not in this notebook). */
   selectedRow: Note | null;
-  isVersionsMode: boolean;
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
@@ -379,7 +410,7 @@ async function loadSelectedNote(params: {
     defaultPresentationMode: params.defaultPresentationMode,
     locked: false,
   });
-  if (presentationMode === "book" && !params.isVersionsMode && params.requestedMode !== "graph") {
+  if (presentationMode === "book" && params.requestedMode !== "graph") {
     const book = await readBookNote(params.proof, params.rule, {
       pages: params.queryPages,
       notebookShortId: params.notebookShortId,
@@ -431,35 +462,6 @@ async function loadSelectedNote(params: {
         parentId: null,
         contentMd: null,
       },
-      routeState: null,
-      head: null,
-      bookHtml: null,
-    };
-  }
-
-  if (params.isVersionsMode) {
-    const noteMeta = params.selectedRow;
-    if (!noteMeta) {
-      return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
-    }
-    const note = {
-      id: noteMeta.shortId,
-      title: noteMeta.title,
-      historyIncomplete: noteMeta.historyIncomplete,
-      contentMd: noteMeta.contentMd,
-      lockedAt: noteMeta.lockedAt,
-      parentId: noteMeta.parentId
-        ? ((await notebooksService.note.resolveIdsToShortIds({ ids: [noteMeta.parentId] })).get(noteMeta.parentId) ?? null)
-        : null,
-      createdAt: noteMeta.createdAt,
-      updatedAt: noteMeta.updatedAt,
-      createdBy: noteMeta.createdBy,
-      icon: noteMeta.icon,
-      cover: noteMeta.cover,
-    };
-    return {
-      internalNoteId: noteMeta.id,
-      note,
       routeState: null,
       head: null,
       bookHtml: null,

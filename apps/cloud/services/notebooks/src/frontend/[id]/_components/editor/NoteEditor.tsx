@@ -40,6 +40,7 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
+import { withoutHistory } from "../../../../lib/history-address";
 import type { NoteLook } from "../../../../lib/note-appearance";
 import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
@@ -110,6 +111,7 @@ import {
   type TaskToggleEventDetail,
 } from "../head/head-events";
 import { markFile } from "../head/show-file";
+import { HISTORY_OPENS_EVENT, type HistoryOpensEventDetail } from "../history/history-events";
 import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import {
@@ -273,7 +275,8 @@ export default function NoteEditor(props: NoteEditorProps) {
   const [linkedHeading, setLinkedHeading] = createSignal<LinkedHeading | null>(
     initialHeading ? { noteId: initialEditorProps.noteId, id: initialHeading } : null,
   );
-  let shownHref = window.location.href;
+  /** The open note's address. While its history stands over it, the page's own one names a version too. */
+  let shownHref = withoutHistory(window.location.href);
   let leaveGuard: LeaveGuard | undefined;
   let pendingGuardedNavigations = 0;
   const registerLeaveGuard = (guard: LeaveGuard) => {
@@ -489,7 +492,7 @@ export default function NoteEditor(props: NoteEditorProps) {
   };
   /** Back or Forward to this address replaces the open editor, so its unsent text asks first. */
   const leavesNote = (url: URL) =>
-    url.href !== shownHref && !keepsEditor(resolveSameNotebookNoteTarget(url.href, url.href, props.notebookId));
+    withoutHistory(url.href) !== shownHref && !keepsEditor(resolveSameNotebookNoteTarget(url.href, url.href, props.notebookId));
 
   /** The open note takes the focus from the link that opened it. On a touch screen that would open the keyboard. */
   const leavePressedLink = (noteId: string) => {
@@ -583,10 +586,12 @@ export default function NoteEditor(props: NoteEditorProps) {
     const onPopState = () => {
       // The open note has this address, so nothing loads, and a note still loading from an earlier Back is dropped. A
       // closing sheet that leaves its history entry moves nothing; another visit of the note has a place of its own.
-      if (window.location.href === shownHref) {
+      if (withoutHistory(window.location.href) === shownHref) {
         navigation.cancel();
         // The entry a failed Back or Forward arrived on is left behind: its retry adds one here.
         setRetry((failed) => failed && { ...failed, write: "push" });
+        // The history has an entry of its own; below it the note stays where it is.
+        if (window.location.href !== shownHref) return;
         if (onOtherEntry()) showEntry();
         else keepPlace();
         return;
@@ -597,8 +602,9 @@ export default function NoteEditor(props: NoteEditorProps) {
     };
 
     const onFilterChanged = () => {
-      shownHref = window.location.href;
+      shownHref = withoutHistory(window.location.href);
     };
+    window.addEventListener(HISTORY_OPENS_EVENT, keepPlace);
 
     document.addEventListener("click", onClick);
     const stopFollowing = listenPopState(onPopState);
@@ -629,6 +635,7 @@ export default function NoteEditor(props: NoteEditorProps) {
       document.removeEventListener("click", onClick);
       stopFollowing();
       window.removeEventListener(SIDEBAR_FILTER_CHANGED_EVENT, onFilterChanged);
+      window.removeEventListener(HISTORY_OPENS_EVENT, keepPlace);
       offSoftRequests();
       navigation.dispose();
     });
@@ -847,16 +854,22 @@ function EditorInstance(
       }),
     );
   }
+  /** Gives the edits on their way a moment to arrive. */
+  const editsSent = async () => {
+    if (!holdsLeave()) return;
+    props.onStoring(true);
+    await Promise.race([
+      new Promise<void>((resolve) => sentWaiters.add(resolve)),
+      new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
+    ]);
+    props.onStoring(false);
+  };
+  const onHistoryOpens = (event: Event) => (event as CustomEvent<HistoryOpensEventDetail>).detail.after(editsSent());
+  window.addEventListener(HISTORY_OPENS_EVENT, onHistoryOpens);
+  onCleanup(() => window.removeEventListener(HISTORY_OPENS_EVENT, onHistoryOpens));
   /** Edits get a moment to arrive; words in a field that nobody has sent are asked about, with the edits or alone. */
   const leaveAfterSent = async (): Promise<boolean> => {
-    if (holdsLeave()) {
-      props.onStoring(true);
-      await Promise.race([
-        new Promise<void>((resolve) => sentWaiters.add(resolve)),
-        new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
-      ]);
-      props.onStoring(false);
-    }
+    await editsSent();
     if (!holdsLeave() && !holdsUnsent()) return syncEnded.confirmLeave();
     const text = t();
     return (

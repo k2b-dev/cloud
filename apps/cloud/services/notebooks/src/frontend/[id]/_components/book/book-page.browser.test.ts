@@ -283,6 +283,7 @@ const pageMarkup = (sidebarCollapsed: boolean, reader: boolean, sample: Sample =
               locked: false,
               historyIncomplete: false,
               cursor: null,
+              history: null,
               now: "2026-10-16T17:30:00.000Z",
               dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
               userId: "user01",
@@ -307,6 +308,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
               mode,
               canEdit: !reader,
               emptyText: "",
+              history: null,
               note: {
                 head: noteHeadOf(OVERVIEW_MD, lastChange),
                 now: "2026-10-16T17:30:00.000Z",

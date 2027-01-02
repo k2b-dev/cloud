@@ -467,7 +467,6 @@
         "@lezer/markdown": "1.8.1",
         "@uiw/codemirror-themes": "4.25.12",
         "d3-force": "3.0.1",
-        "diff": "catalog:",
         "hono": "catalog:",
         "hono-openapi": "catalog:",
         "katex": "catalog:",

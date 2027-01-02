@@ -174,7 +174,7 @@ export function NotePagePill(props: NotePageProps) {
         mode={props.mode}
         initialRich={props.initialRich}
         compact
-        versionsHref={props.canWrite ? buildVersionsUrl(props.notebookId, props.noteId()) : undefined}
+        versionsHref={buildVersionsUrl(props.notebookId, props.noteId())}
         look={writing() && props.canEdit ? props.look : undefined}
         comments={props.comments}
         actions={actions}

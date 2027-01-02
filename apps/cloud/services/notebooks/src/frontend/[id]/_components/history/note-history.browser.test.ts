@@ -1,0 +1,650 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../../../packages/ui/test/browser";
+import { type NotePage, type SavedVersion, startNotePage } from "../head/note-page.browser-fixture";
+
+let site: Awaited<ReturnType<typeof startNotePage>>;
+let browser: Browser;
+beforeAll(async () => {
+  site = await startNotePage();
+  browser = await launchBrowser();
+}, 120_000);
+afterAll(async () => {
+  await browser?.close();
+  site?.stop();
+});
+
+const STATIONS = 14;
+/** The note after the changes `rounds`: each says which station got which words. */
+const story = (rounds: readonly (readonly [station: number, words: string])[]) => {
+  const words = new Map(rounds);
+  return [
+    "# Harbour days",
+    "",
+    "Everyone who helps is on the list.",
+    "",
+    ...Array.from({ length: STATIONS }, (_, index) => index + 1).flatMap((station) => [
+      `## Station ${station}`,
+      "",
+      `The crew of pier ${station} keeps the paths free and tells the office before leaving. ${words.get(station) ?? ""}`.trim(),
+      "",
+      `- Lanterns of pier ${station}`,
+      `- Ropes of pier ${station}`,
+      "",
+    ]),
+  ].join("\n");
+};
+const CHANGES: [at: string, by: string, station: number, words: string][] = [
+  ["2026-11-18T08:00:00.000Z", "Ada Renz", 0, ""],
+  ["2026-11-18T09:15:00.000Z", "Ada Renz", 2, "Bring gloves."],
+  ["2026-11-19T10:00:00.000Z", "Jonas Falk", 12, "The crane is closed."],
+  ["2026-11-19T16:30:00.000Z", "Ada Renz", 6, "Two boats arrive at noon."],
+  ["2026-11-20T09:00:00.000Z", "Jonas Falk", 2, "Bring gloves and a torch."],
+  ["2026-11-20T11:00:00.000Z", "Ada Renz", 6, "Three boats arrive at noon."],
+];
+const versions = (): SavedVersion[] =>
+  CHANGES.map(([at, by], index) => ({
+    id: `v${index + 1}`,
+    at,
+    by,
+    text: story(CHANGES.slice(1, index + 1).map(([, , station, words]) => [station, words] as const)),
+  })).toReversed();
+const harbour = (change: Partial<NotePage> = {}): NotePage => {
+  const all = versions();
+  return { text: all[0]!.text, versions: all, ...change };
+};
+
+type Options = { history?: string; motion?: boolean; dark?: boolean };
+const open = async (width: number, page: NotePage, { history, motion, dark }: Options = {}) => {
+  const phone = width < 600;
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 844 : 900 },
+    isMobile: phone,
+    hasTouch: phone,
+    reducedMotion: motion ? "no-preference" : "reduce",
+    colorScheme: dark ? "dark" : "light",
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(20_000);
+  const errors = pageErrors(tab);
+  const address = site.serve(page);
+  await tab.goto(history === undefined ? address : `${address}?history=${encodeURIComponent(history)}`);
+  await tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'} .nb-head`).waitFor({ state: "attached" });
+  await settled(tab);
+  return { tab, errors, address, close: () => context.close() };
+};
+const openHistory = async (tab: Page) => {
+  await tab.getByRole("button", { name: "More actions" }).click();
+  await tab.getByRole("menuitem", { name: "Version history" }).click();
+  await view(tab).locator("article h1").waitFor();
+};
+const view = (tab: Page) => tab.locator(".nb-history");
+const article = (tab: Page) => tab.locator(".nb-history article");
+const list = (tab: Page) => tab.locator(".nb-history-list");
+const rows = (tab: Page) => list(tab).locator("button[data-key]");
+const button = (tab: Page, name: string) => view(tab).getByRole("button", { name, exact: true });
+/** Waits until the page shows these words of a version. */
+const reads = (tab: Page, words: string) => article(tab).getByText(words, { exact: false }).first().waitFor({ state: "attached" });
+const selected = (tab: Page) => list(tab).locator("button[aria-current]").getAttribute("data-key");
+const askedFor = (tab: Page) => new URL(tab.url()).searchParams.get("history");
+const addressSays = (tab: Page, at: string | null) => tab.waitForURL((url) => url.searchParams.get("history") === at);
+
+/** The first line in view with words, and its place. */
+const topLine = (tab: Page, scroller: string, lines: string) =>
+  tab.evaluate(
+    ({ scroller, lines }) => {
+      const box = document.querySelector(scroller)!.getBoundingClientRect();
+      const line = [...document.querySelectorAll(`${scroller} :is(${lines})`)].find(
+        (one) => one.getBoundingClientRect().bottom > box.top + 30 && one.textContent!.trim(),
+      )!;
+      return { words: line.textContent!.replaceAll(/[^\p{L}\p{N} ]/gu, "").trim(), top: line.getBoundingClientRect().top - box.top };
+    },
+    { scroller, lines },
+  );
+const NOTE = ".notebook-document-surface .k2b-scroll-area";
+const PAPER = ".nb-history .notebook-book-main";
+const noteLine = (tab: Page) => topLine(tab, NOTE, ".cm-line");
+const paperLine = (tab: Page) => topLine(tab, PAPER, "h1, h2, p, li");
+/** Scrolls until the heading stands near the top of the view. */
+const scrollTo = async (tab: Page, scroller: string, heading: string, top = 40) => {
+  await tab.evaluate(
+    async ({ scroller, heading, top }) => {
+      const area = document.querySelector<HTMLElement>(scroller)!;
+      const frame = () => new Promise((next) => requestAnimationFrame(next));
+      const find = () => [...area.querySelectorAll(".cm-line, h2")].find((line) => line.textContent!.trim().endsWith(heading));
+      // the editor draws only the lines around the view
+      for (area.scrollTop = 0; !find(); area.scrollTop += 300) await frame();
+      for (let off = 1, calm = 0; calm < 3; ) {
+        off = find()!.getBoundingClientRect().top - area.getBoundingClientRect().top - top;
+        area.scrollTop += off;
+        calm = Math.abs(off) < 1 ? calm + 1 : 0;
+        await frame();
+      }
+    },
+    { scroller, heading, top },
+  );
+};
+/** Someone else's change reaches this page the way the notebook's live events do. */
+const announce = (tab: Page, type: "note.updated" | "note.deleted" = "note.updated") =>
+  tab.evaluate((type) => {
+    const event =
+      type === "note.deleted" ? { type, notebookId: "book01", noteId: "note01" } : { type, notebookId: "book01", note: { id: "note01" } };
+    window.dispatchEvent(new CustomEvent("notebooks.workspace.event", { detail: { cursor: null, event, cover: () => {} } }));
+  }, type);
+
+for (const width of [1440, 390])
+  test(`${width}: the history opens over the note at the line being read, and closing leads back to it with every word and undo step`, async () => {
+    const { tab, errors, close } = await open(width, harbour());
+    try {
+      await scrollTo(tab, NOTE, "Station 9");
+      await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" Typed just before.");
+      // settled: the history opens right after the last key, and the line is where it is then
+      const line = await noteLine(tab);
+      await openHistory(tab);
+
+      // what was typed a moment ago is the newest state
+      await reads(tab, "Typed just before.");
+      await settled(tab);
+      const paper = await paperLine(tab);
+      expect(paper.words).toBe(line.words);
+      expect(Math.abs(paper.top - line.top)).toBeLessThanOrEqual(2);
+      expect(await rows(tab).first().innerText()).toContain("Current version");
+      expect(await selected(tab)).toStartWith("now-");
+      expect(await list(tab).locator(":focus").count()).toBe(1);
+
+      // the list stands to the right of the note, and below it on a phone
+      const [note, side] = [await view(tab).locator(".nb-history-note").boundingBox(), await view(tab).locator("aside").boundingBox()];
+      if (width > 600) expect([side!.x, side!.y, side!.width]).toEqual([note!.x + note!.width, note!.y, 300]);
+      else expect([side!.x, side!.y, side!.width]).toEqual([0, note!.y + note!.height, width]);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      await tab.keyboard.press("Escape");
+      await view(tab).waitFor({ state: "detached" });
+      await addressSays(tab, null);
+      await settled(tab);
+      const back = await noteLine(tab);
+      expect(back.words).toBe(line.words);
+      expect(Math.abs(back.top - line.top)).toBeLessThanOrEqual(1);
+      // the caret stands where it stood, and undo goes back through what was typed before
+      await tab.keyboard.type(" And after.");
+      await tab.locator(".cm-line", { hasText: "Typed just before. And after." }).waitFor();
+      for (let steps = 0; steps < 12 && (await tab.locator(".cm-line", { hasText: "Typed just before." }).count()) > 0; steps++)
+        await tab.keyboard.press("ControlOrMeta+z");
+      expect(await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).innerText()).toEndWith("before leaving.");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 90_000);
+
+test("the list has one group for each day, and each row names the time, the person and the headings", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: "now" });
+  try {
+    expect(await list(tab).locator("h3").allInnerTexts()).toEqual([
+      "Friday, November 20",
+      "Thursday, November 19",
+      "Wednesday, November 18",
+    ]);
+    expect((await rows(tab).allInnerTexts()).map((row) => row.split(/\s*\n\s*/))).toEqual([
+      ["11:00", "Ada Renz", "Current version"],
+      ["09:00", "Jonas Falk", "Station 2"],
+      ["16:30", "Ada Renz", "Station 6"],
+      ["10:00", "Jonas Falk", "Station 12"],
+      ["09:15", "Ada Renz", "Station 2"],
+      ["08:00", "Ada Renz", "Note created"],
+    ]);
+    expect(await button(tab, "Newer version").isDisabled()).toBe(true);
+    // the editor below is out of reach for the keyboard and for a screen reader
+    expect(await tab.evaluate(() => !!document.querySelector(".cm-content")!.closest("[inert]"))).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a click, the arrow keys, Home, End and two buttons turn the page, and the first visible line stays", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: "now" });
+  try {
+    await scrollTo(tab, PAPER, "Station 5");
+    const place = async () => (await article(tab).getByRole("heading", { name: "Station 5", exact: true }).boundingBox())!.y;
+    const before = await place();
+    await rows(tab).nth(0).focus();
+    // version 5 differs at station 6, in view
+    await tab.keyboard.press("ArrowDown");
+    await reads(tab, "Two boats arrive at noon.");
+    expect(await selected(tab)).toBe("v5");
+    expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
+    // version 4 differs at station 2 alone, far above: the page goes there
+    await tab.keyboard.press("ArrowDown");
+    await article(tab).getByText("Bring gloves and a torch.").waitFor({ state: "detached" });
+    expect(
+      await article(tab)
+        .getByText("crew of pier 2 ")
+        .evaluate((line) => line.getBoundingClientRect().top > 0),
+    ).toBe(true);
+    expect(await place()).toBeGreaterThan(before);
+    await tab.keyboard.press("End");
+    await reads(tab, "Harbour days");
+    expect(await selected(tab)).toBe("v1");
+    expect(await button(tab, "Older version").isDisabled()).toBe(true);
+    await tab.keyboard.press("Home");
+    await reads(tab, "Three boats arrive at noon.");
+    await tab.keyboard.press("ArrowUp");
+    expect(await selected(tab)).toBe("v6");
+    expect(await tab.evaluate(() => document.activeElement?.getAttribute("data-key"))).toBe("v6");
+    await rows(tab).nth(2).click();
+    await reads(tab, "Two boats arrive at noon.");
+    expect(await selected(tab)).toBe("v4");
+    await button(tab, "Newer version").click();
+    expect(await selected(tab)).toBe("v5");
+    await button(tab, "Older version").click();
+    expect(await selected(tab)).toBe("v4");
+    await addressSays(tab, CHANGES[3]![0]);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+for (const motion of [true, false])
+  test(`what changed ${motion ? "fades in, and nothing else does" : "stands at once with reduced motion"}`, async () => {
+    const { tab, close } = await open(1440, harbour(), { history: "now", motion });
+    try {
+      await scrollTo(tab, PAPER, "Station 5");
+      await rows(tab).nth(0).focus();
+      // the version is loaded by now: wait until its neighbor is, too
+      await waitInPage(tab, "the neighbors load", () =>
+        performance.getEntriesByType("resource").some(({ name }) => name.includes("/drawn?")),
+      );
+      const faded = await tab.evaluate(() => {
+        const seen: string[] = [];
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (...args) {
+          if (this.closest(".nb-history article")) seen.push(this.textContent!);
+          return animate.apply(this, args);
+        };
+        Object.assign(window, { faded: seen });
+        return seen;
+      });
+      expect(faded).toEqual([]);
+      await tab.keyboard.press("ArrowDown");
+      await reads(tab, "Two boats arrive at noon.");
+      const after: string[] = await tab.evaluate(() => Reflect.get(window, "faded"));
+      if (motion) expect(after).toEqual([expect.stringContaining("Two boats arrive at noon.")]);
+      else expect(after).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+test("a held key on a slow line ends at the last press, and no late answer draws over it", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: "now" });
+  try {
+    await waitInPage(tab, "the neighbors load", () =>
+      performance.getEntriesByType("resource").some(({ name }) => name.includes("/drawn?")),
+    );
+    await tab.reload();
+    await article(tab).locator("h1").waitFor();
+    const waiting: (() => void)[] = [];
+    site.calls.length = 0;
+    site.answers.wait = (url) => (url.pathname.endsWith("/drawn") ? new Promise<void>((go) => waiting.push(go)) : undefined);
+    await rows(tab).nth(0).focus();
+    // the page may have asked for neighbors before this line was slow; what matters is where it ends
+    for (let press = 0; press < 5; press++) await tab.keyboard.down("ArrowDown");
+    await tab.keyboard.up("ArrowDown");
+    expect(await selected(tab)).toBe("v1");
+    expect(await tab.evaluate(() => document.activeElement?.getAttribute("data-key"))).toBe("v1");
+    if (waiting.length > 0) {
+      // the version before stays until the new one is there, and its row says that it loads
+      await rows(tab).nth(5).getByText("Loading the version …").waitFor();
+      expect(await article(tab).locator("h1").count()).toBe(1);
+    }
+    const released = setInterval(() => waiting.splice(0).forEach((go) => void go()), 50);
+    try {
+      await article(tab).getByText("boats arrive").waitFor({ state: "detached" });
+      await article(tab).getByText("The crane is closed.").waitFor({ state: "detached" });
+    } finally {
+      clearInterval(released);
+    }
+    site.answers.wait = null;
+    await settled(tab);
+    expect(await selected(tab)).toBe("v1");
+    expect(await article(tab).innerText()).not.toContain("Bring gloves");
+    expect(site.calls.filter((call) => call.includes("/drawn")).length).toBeLessThanOrEqual(4);
+    await addressSays(tab, CHANGES[0]![0]);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("an error stays visible, leaves the version before it, and a second try loads", async () => {
+  const long = Array.from({ length: 30 }, (_, index) => version(index)).toReversed();
+  const { tab, close } = await open(1440, { text: long[0]!.text, versions: long }, { history: "now" });
+  try {
+    site.answers.failing = 503;
+    await rows(tab).nth(15).click();
+    const failed = view(tab).getByText("Loading the version failed. The one before it still shows.");
+    await failed.waitFor();
+    expect(await article(tab).innerText()).toContain("Round 29");
+    expect(await button(tab, "Restore").isDisabled()).toBe(true);
+    site.answers.failing = null;
+    await view(tab).getByRole("button", { name: "Try again" }).click();
+    await reads(tab, "Round 14");
+    expect(await failed.count()).toBe(0);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+/** One of many versions, an hour apart. */
+const version = (index: number): SavedVersion => ({
+  id: `r${index}`,
+  at: new Date(Date.parse("2026-11-01T00:00:00.000Z") + index * 3_600_000).toISOString(),
+  by: "Ada Renz",
+  text: `# Log\n\n## Costs\n\nRound ${index}`,
+});
+
+test("a long history loads more rows as a person scrolls or turns, and a failed part can be tried again", async () => {
+  const long = Array.from({ length: 70 }, (_, index) => version(index)).toReversed();
+  const { tab, close } = await open(1440, { text: long[0]!.text, versions: long }, { history: "now" });
+  try {
+    expect(await rows(tab).count()).toBeLessThan(70);
+    site.answers.failing = 500;
+    await rows(tab).last().scrollIntoViewIfNeeded();
+    await list(tab).getByText("Loading more versions failed.").waitFor();
+    site.answers.failing = null;
+    await list(tab).getByRole("button", { name: "Try again" }).click();
+    await list(tab).locator('[data-key="r25"]').waitFor();
+    await rows(tab).first().click();
+    while ((await selected(tab)) !== "r0") await tab.keyboard.press("End");
+    await reads(tab, "Round 0");
+    expect(await rows(tab).count()).toBe(70);
+    expect(await rows(tab).last().innerText()).toContain("Note created");
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("reload, Back, Forward and a shared link lead to the same version", async () => {
+  const { tab, errors, address, close } = await open(1440, harbour());
+  try {
+    await openHistory(tab);
+    await rows(tab).nth(2).click();
+    await reads(tab, "Two boats arrive at noon.");
+    await addressSays(tab, CHANGES[3]![0]);
+    await tab.reload();
+    await reads(tab, "Two boats arrive at noon.");
+    expect(await selected(tab)).toBe("v4");
+    await settled(tab);
+    await tab.goBack();
+    await view(tab).waitFor({ state: "detached" });
+    expect(askedFor(tab)).toBeNull();
+    await tab.goForward();
+    await reads(tab, "Two boats arrive at noon.");
+    expect(await selected(tab)).toBe("v4");
+    await tab.goBack();
+    await view(tab).waitFor({ state: "detached" });
+
+    await tab.goto(`${address}?history=${encodeURIComponent(CHANGES[2]![0])}`);
+    await reads(tab, "The crane is closed.");
+    expect(await selected(tab)).toBe("v3");
+    await settled(tab);
+    // a page that arrived with its history closes it without leaving the note
+    await button(tab, "Close history").click();
+    await view(tab).waitFor({ state: "detached" });
+    await addressSays(tab, null);
+    await tab.locator('.cm-content[contenteditable="true"]').waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("the page says that a version is gone and shows the nearest one", async () => {
+  const { tab, close } = await open(1440, harbour(), { history: "2026-11-19T10:20:00.000Z" });
+  try {
+    await view(tab).getByText("This version does not exist any more.").waitFor();
+    expect(await selected(tab)).toBe("v3");
+    expect(askedFor(tab)).toBe("2026-11-19T10:20:00.000Z");
+    await rows(tab).nth(1).click();
+    expect(await view(tab).getByText("This version does not exist any more.").count()).toBe(0);
+  } finally {
+    await close();
+  }
+  // one that goes while its history is open
+  const long = Array.from({ length: 30 }, (_, index) => version(index)).toReversed();
+  const second = await open(1440, { text: long[0]!.text, versions: long }, { history: "now" });
+  try {
+    site.dropVersion("r14");
+    await rows(second.tab).nth(15).click();
+    await view(second.tab).getByText("This version does not exist any more.").waitFor();
+    await reads(second.tab, "Round 15");
+    await list(second.tab).locator('[data-key="r14"]').waitFor({ state: "detached" });
+    expect(await selected(second.tab)).toBe("r15");
+  } finally {
+    await second.close();
+  }
+}, 60_000);
+
+test("someone else's new version joins the list, and the person stays where they are", async () => {
+  const { tab, errors, close } = await open(1440, harbour(), { history: CHANGES[3]![0] });
+  try {
+    await scrollTo(tab, PAPER, "Station 7");
+    const line = await paperLine(tab);
+    site.write((text) => text.insert(text.length, "\nOne more word.\n"));
+    await announce(tab);
+    await rows(tab).nth(6).waitFor();
+    expect(await selected(tab)).toBe("v4");
+    expect(await paperLine(tab)).toEqual(line);
+
+    // who looks at the unsaved words stays with them when they are saved, and when somebody writes on
+    await rows(tab).nth(0).click();
+    await reads(tab, "One more word.");
+    site.saveVersion("v7", "Jonas Falk");
+    await announce(tab);
+    await list(tab).locator('[data-key="v7"][aria-current]').waitFor();
+    expect(await rows(tab).count()).toBe(7);
+    site.write((text) => text.insert(text.length, "\nAnd another.\n"));
+    await announce(tab);
+    await rows(tab).nth(7).waitFor();
+    expect(await selected(tab)).toBe("v7");
+    expect(await article(tab).innerText()).not.toContain("And another.");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("only the cells of a long table that differ are replaced, and the row being read stays", async () => {
+  const table = (round: number) =>
+    [
+      "# Stock",
+      "",
+      "| Part | Place | Count |",
+      "| --- | --- | --- |",
+      ...Array.from({ length: 200 }, (_, row) => `| Part ${row + 1} | Shelf ${(row % 9) + 1} | ${row === 99 ? `${round} pieces` : row} |`),
+      ...(round > 1 ? ["| Late part | Shelf 1 | 1 |"] : []),
+    ].join("\n");
+  const all = [2, 1].map((round) => ({ id: `t${round}`, at: `2026-11-20T0${round}:00:00.000Z`, by: "Ada Renz", text: table(round) }));
+  const { tab, close } = await open(1440, { text: table(2), versions: all }, { history: "now" });
+  try {
+    await article(tab).getByRole("cell", { name: "Part 98", exact: true }).scrollIntoViewIfNeeded();
+    await settled(tab);
+    const before = (await article(tab).getByRole("cell", { name: "Part 98", exact: true }).boundingBox())!.y;
+    await tab.evaluate(() => {
+      for (const part of document.querySelectorAll(".nb-history article *")) part.setAttribute("data-was", "");
+    });
+    await rows(tab).nth(1).click();
+    await reads(tab, "1 pieces");
+    expect(
+      await article(tab).evaluate((page) =>
+        [...page.querySelectorAll(":not([data-was])")]
+          .filter((part) => !part.closest(".nb-head"))
+          .map((part) => `${part.tagName} ${part.textContent}`),
+      ),
+    ).toEqual(["TD 1 pieces"]);
+    expect(await article(tab).locator("tbody tr").count()).toBe(200);
+    expect(
+      Math.abs((await article(tab).getByRole("cell", { name: "Part 98", exact: true }).boundingBox())!.y - before),
+    ).toBeLessThanOrEqual(1);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("pictures and diagrams that get their height later do not move the line being read", async () => {
+  const added = ["![Plan](attach://File01)", "", "```mermaid", "flowchart TD", "A[Arrive] --> B[Unload]", "B --> C[Leave]", "```", ""].join(
+    "\n",
+  );
+  const text = (drawn: boolean) => story([]).replace("## Station 4\n", `${drawn ? `${added}\n` : ""}## Station 4\n`);
+  const all = [true, false].map((drawn, index) => ({
+    id: drawn ? "with" : "without",
+    at: `2026-11-20T0${9 - index}:00:00.000Z`,
+    by: "Ada Renz",
+    text: text(drawn),
+  }));
+  const { tab, errors, close } = await open(1440, { text: text(true), versions: all }, { history: all[1]!.at });
+  try {
+    await scrollTo(tab, PAPER, "Station 4", 60);
+    const heading = article(tab).getByRole("heading", { name: "Station 4", exact: true });
+    const before = (await heading.boundingBox())!.y;
+    await rows(tab).nth(0).click();
+    await article(tab).locator("figure svg, .notebook-book-diagram svg").first().waitFor({ state: "attached" });
+    await waitInPage(
+      tab,
+      "the picture has its height",
+      () => document.querySelector<HTMLImageElement>(".nb-history article img")!.height > 100,
+    );
+    await settled(tab);
+    expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+    await rows(tab).nth(1).click();
+    await article(tab).locator("img").waitFor({ state: "detached" });
+    expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("Restore brings a version back for everyone, and Undo the words from before", async () => {
+  const { tab, errors, close } = await open(1440, harbour());
+  try {
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.type(" Never saved.");
+    await openHistory(tab);
+    await reads(tab, "Never saved.");
+    for (const name of ["Restore", "As new note"]) expect(await button(tab, name).isDisabled()).toBe(true);
+    await rows(tab).nth(4).click();
+    await article(tab).getByText("The crane is closed.").waitFor();
+    await button(tab, "Restore").click();
+    await view(tab).waitFor({ state: "detached" });
+    await tab.locator(".cm-line", { hasText: "Never saved." }).waitFor({ state: "detached" });
+    expect(site.text()).toBe(versions()[3]!.text);
+    await tab.getByRole("button", { name: "Undo", exact: true }).click();
+    await tab.locator(".cm-line", { hasText: "Never saved." }).waitFor();
+    expect(site.text()).toContain("Three boats arrive at noon.");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a failed restore says so and leaves the note as it is", async () => {
+  const { tab, close } = await open(1440, harbour(), { history: CHANGES[1]![0] });
+  try {
+    await tab.route("**/restore", (route) => route.fulfill({ status: 500, json: { message: "" } }));
+    await button(tab, "Restore").click();
+    await tab.getByText("The note still reads as before. Try it again.").waitFor();
+    expect(await view(tab).count()).toBe(1);
+    expect(site.text()).toBe(versions()[0]!.text);
+    await button(tab, "As new note").click();
+    await tab.waitForURL(/\/notes\/copy01$/);
+    expect(site.text("copy01")).toBe(versions()[4]!.text);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a reader turns the pages without Restore, and a locked note says why it is not restored", async () => {
+  const reader = await open(1440, harbour({ as: "reader" }));
+  try {
+    await openHistory(reader.tab);
+    await rows(reader.tab).nth(1).click();
+    await reads(reader.tab, "Two boats arrive at noon.");
+    expect(await rows(reader.tab).count()).toBe(6);
+    expect(await view(reader.tab).locator("footer").count()).toBe(0);
+    expect(reader.errors).toEqual([]);
+  } finally {
+    await reader.close();
+  }
+  const locked = await open(1440, harbour({ locked: true }), { history: CHANGES[1]![0] });
+  try {
+    expect(await button(locked.tab, "Restore").isDisabled()).toBe(true);
+    expect(await button(locked.tab, "As new note").isDisabled()).toBe(false);
+  } finally {
+    await locked.close();
+  }
+}, 60_000);
+
+test("a right that is taken away and a note that is deleted meanwhile", async () => {
+  const { tab, close } = await open(1440, harbour(), { history: "now" });
+  try {
+    await view(tab).locator("footer").waitFor();
+    site.become({ as: "reader" });
+    await announce(tab);
+    await view(tab).locator("footer").waitFor({ state: "detached" });
+    expect(await selected(tab)).toBe("v6");
+    site.answers.failing = 403;
+    await announce(tab);
+    await view(tab).getByText("Loading the history is not possible because the note is deleted or you may no longer read it.").waitFor();
+    await announce(tab, "note.deleted");
+    await view(tab).waitFor({ state: "detached" });
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a click on one of the last versions under the title opens exactly that one", async () => {
+  const items = versions()
+    .slice(0, 3)
+    .map(({ id, at, by }) => ({
+      id,
+      createdAt: at,
+      contributors: [{ kind: "user" as const, id: `u-${by}`, displayName: by, avatarHash: null }],
+    }));
+  const { tab, close } = await open(1440, harbour({ head: { versions: { items, total: 6 } } }));
+  try {
+    await tab.locator('.nb-head [data-nb-part="change"]').click();
+    const panel = tab.locator(".nb-panel[data-part]");
+    expect(await panel.locator("a.nb-event").count()).toBe(3);
+    await panel.locator("a.nb-event").nth(2).click();
+    await reads(tab, "Two boats arrive at noon.");
+    expect(await selected(tab)).toBe("v4");
+    expect(await panel.count()).toBe(0);
+    await addressSays(tab, CHANGES[3]![0]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a history that does not load says so, and the note stays as it was", async () => {
+  const { tab, close } = await open(1440, harbour({ locale: "de" }));
+  try {
+    site.answers.failing = 500;
+    await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
+    await tab.getByRole("menuitem", { name: "Versionsverlauf" }).click();
+    await view(tab).getByText("Laden des Verlaufs fehlgeschlagen.").waitFor();
+    expect(await tab.locator(".cm-line", { hasText: "Everyone who helps" }).isVisible()).toBe(true);
+    site.answers.failing = null;
+    await view(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+    await article(tab).locator("h1").waitFor();
+    expect(await list(tab).locator("h3").first().innerText()).toBe("Freitag, 20. November");
+    expect(await rows(tab).nth(1).innerText()).toContain("Station 2");
+  } finally {
+    await close();
+  }
+}, 60_000);

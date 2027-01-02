@@ -13,6 +13,7 @@ import { dayAndTime, shortWhen } from "../../../lib/short-when";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { takeHeadPresses } from "../editor/early-input";
+import { HISTORY_OPENS_EVENT } from "../history/history-events";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import type { NoteHeadStore } from "./head-store";
 import type { HeadPart } from "./note-head";
@@ -29,8 +30,6 @@ type Props = {
   surface: () => HTMLElement | undefined;
   currentUserId: string;
   dateConfig: DateContext;
-  /** Offers the version history, which the server opens for no one else. */
-  canWrite: boolean;
   /** Book's links lead to the next note in Book; elsewhere a note opens as its notebook does. */
   presentationMode?: PresentationMode;
 };
@@ -70,7 +69,7 @@ const ChangePanel = (props: Props) => {
   const hidden = () => activity.items().length - rows().length;
   const nothing = () => activity.loaded() && !activity.failed() && !activity.hasMore() && rows().length === 0;
   const minutes = () => Math.max(1, Math.round(props.head.words() / WORDS_PER_MINUTE));
-  const versions = () => (props.canWrite ? props.head.versions.shown() : null);
+  const versions = () => props.head.versions.shown();
   return (
     <>
       <Show when={versions()?.items.length ? versions() : null}>
@@ -92,7 +91,7 @@ const ChangePanel = (props: Props) => {
                       .join(", ") || t().automatic;
                   return (
                     <li>
-                      <a class="nb-event" href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version().id)}>
+                      <a class="nb-event" href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version().createdAt)}>
                         <Face actor={by()} name={by()?.displayName ?? names()} />
                         <span class="nb-nm">{names()}</span>
                         <time dateTime={version().createdAt}>{dayAndTime(version().createdAt, props.dateConfig)}</time>
@@ -105,12 +104,10 @@ const ChangePanel = (props: Props) => {
           </section>
         )}
       </Show>
-      <Show when={props.canWrite}>
-        <a class="nb-panel-all" href={buildVersionsUrl(props.head.notebookId, props.head.noteId())}>
-          <i class="ti ti-history" aria-hidden="true" />
-          {t().allVersions}
-        </a>
-      </Show>
+      <a class="nb-panel-all" href={buildVersionsUrl(props.head.notebookId, props.head.noteId())}>
+        <i class="ti ti-history" aria-hidden="true" />
+        {t().allVersions}
+      </a>
       <Show when={!nothing()}>
         <section aria-labelledby="nb-panel-activity" aria-busy={activity.loading()}>
           <h3 id="nb-panel-activity">{t().activity}</h3>
@@ -322,6 +319,9 @@ export function HeadPanels(props: Props) {
   onMount(() => {
     const surface = props.surface();
     if (!surface) return;
+    const closed = () => setOpen(false);
+    window.addEventListener(HISTORY_OPENS_EVENT, closed);
+    onCleanup(() => window.removeEventListener(HISTORY_OPENS_EVENT, closed));
     const contents: Record<string, (value: string) => void> = {
       "data-nb-contents": props.head.toggleContents,
       "data-nb-more": props.head.toggleMore,

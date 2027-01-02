@@ -14,6 +14,7 @@ export const notebookApiMessages = i18n.define({
       parentNoteNotFound: "Parent note not found",
       accessEntryNotFound: "Access entry not found",
       versionNotFound: "Version not found",
+      invalidVersionCursor: "These versions cannot be loaded, because the page of the history is invalid. Open the history again.",
       attachmentNotFound: "Attachment not found",
       lastAdmin: "Cannot remove the last admin",
       lastAccess: "Cannot remove the last access entry",
@@ -96,6 +97,8 @@ export const notebookApiMessages = i18n.define({
       parentNoteNotFound: "Übergeordnete Notiz nicht gefunden",
       accessEntryNotFound: "Zugriffseintrag nicht gefunden",
       versionNotFound: "Version nicht gefunden",
+      invalidVersionCursor:
+        "Diese Versionen können nicht geladen werden, weil die Seite des Verlaufs ungültig ist. Öffne den Verlauf erneut.",
       attachmentNotFound: "Anhang nicht gefunden",
       lastAdmin: "Die letzte Person mit Administratorrechten kann nicht entfernt werden",
       lastAccess: "Der letzte Zugriffseintrag kann nicht entfernt werden",
