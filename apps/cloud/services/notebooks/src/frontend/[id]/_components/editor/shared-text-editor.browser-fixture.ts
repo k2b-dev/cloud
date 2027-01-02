@@ -64,6 +64,8 @@ export const startNotebookEditorFixture = async (port = 0) => {
     (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text()) +
+    // The menus of the bar: without their sheet and its scope (#root) a long one neither scrolls nor ends inside the window.
+    (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text()) +
     // Formulas take the room they have on the note page; their fonts are not served here.
     (await Bun.file(fileURLToPath(import.meta.resolve("katex/dist/katex.min.css"))).text()).replace(/@font-face\{[^}]*\}/g, "");
   const server = Bun.serve({
@@ -90,7 +92,7 @@ export const startNotebookEditorFixture = async (port = 0) => {
       return new Response(
         '<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
           '<script>document.documentElement.className=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.lang=new URLSearchParams(location.search).get("locale")||"en";</script><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
-          '<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0"></div><script type="module" src="/harness.js"></script></body></html>',
+          '<div id="root" class="k2-ui" style="display:flex;width:100%;height:100dvh;min-width:0"></div><script type="module" src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );
     },
