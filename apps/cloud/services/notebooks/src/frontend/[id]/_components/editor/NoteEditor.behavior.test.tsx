@@ -390,13 +390,14 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(app.dom.root.textContent).toContain("Could not open the note");
   });
 
-  test("a new note selects its title, also after the page swap put the focus on a heading, but not while somebody writes elsewhere", async () => {
-    const open = async (tag: "h1" | "input", newNote: boolean) => {
+  test("a new note selects its title, also after the page swap moved the focus, but not while somebody writes elsewhere", async () => {
+    const open = async (tag: "h1" | "main" | "input", newNote: boolean) => {
       let before: HTMLElement | undefined;
       const app = await mount("# Meeting\n\nText", undefined, [], {}, () => {
         if (newNote) sessionStorage.setItem("notebooks.selectInitialTitle", "Note01");
         before = document.body.appendChild(document.createElement(tag));
-        before.tabIndex = tag === "h1" ? -1 : 0;
+        before.tabIndex = tag === "input" ? 0 : -1;
+        if (tag === "main") before.dataset.navRoot = "";
         before.focus();
       });
       await Bun.sleep(20);
@@ -407,6 +408,7 @@ describe("Notebook attachment and recovery surface integration", () => {
       return result;
     };
     expect(await open("h1", true)).toEqual({ selected: "Meeting", stays: false });
+    expect(await open("main", true)).toEqual({ selected: "Meeting", stays: false });
     expect(await open("h1", false)).toEqual({ selected: "", stays: true });
     expect(await open("input", true)).toEqual({ selected: "", stays: true });
   });

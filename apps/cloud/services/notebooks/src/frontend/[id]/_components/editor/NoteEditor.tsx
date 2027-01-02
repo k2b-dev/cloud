@@ -1732,9 +1732,10 @@ function EditorInstance(
             if (disposed) return;
             const newNote = consumeInitialTitleSelection(props.noteId);
             const focused = document.activeElement;
-            // After a page swap a heading of the new page has the focus, for screen readers. A new note takes it from there.
-            const atHeading = newNote && !!focused?.matches("h1, h2, h3, h4, h5, h6");
-            if (focused !== document.body && !atHeading) return;
+            // After a page swap a visible heading has the focus, or else the whole new page, for screen readers. A new note
+            // takes it from there.
+            const fromSwap = newNote && !!focused?.matches("h1, h2, h3, h4, h5, h6, [data-nav-root]");
+            if (focused !== document.body && !fromSwap) return;
             // Where the reader went before stays: a heading they opened, or what they selected.
             if (caretPlaced) editorView()?.focus();
             else if (newNote) selectInitialTitle();
