@@ -8,7 +8,8 @@ import { chatCapabilities } from "../capabilities";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 // Cloud's search finds Chat through the `conversation.search` Query: a chat by its title and a direct message by the
-// other person's name come first, a chat the reader cannot read never shows, and one search is one statement.
+// other person's name come first, a chat the reader cannot read never shows, and one search is one statement
+// after the one that finds the Codes whose names it needs.
 suiteFor(
   "database",
   "nats",
@@ -109,7 +110,7 @@ suiteFor(
     expect((await searchFor(reader, `Lager ${mark}`)).map((view) => view.ref.type)).toEqual(["chat.conversation"]);
   }, 30_000);
 
-  test("one search is one statement, and it returns no more than its limit", async () => {
+  test("one search reads the Codes of the reader and then is one statement, and it returns no more than its limit", async () => {
     const mark = crypto.randomUUID().slice(0, 8);
     const reader = await f.person(`Lea ${mark}`);
     for (const suffix of ["A", "B"]) await named(reader, `Projekt ${mark} ${suffix}`);
@@ -127,8 +128,9 @@ suiteFor(
         "chat.conversation",
         "chat.thread",
       ]);
-      expect(statements).toHaveLength(1);
-      expect(statements[0]).toStartWith("WITH member_conversations AS MATERIALIZED");
+      expect(statements).toHaveLength(2);
+      expect(statements[0]).toStartWith("SELECT DISTINCT names.code_name, names.code_title");
+      expect(statements[1]).toStartWith("WITH member_conversations AS MATERIALIZED");
       // an empty text asks nothing
       expect(await meter.during(() => searchFor(reader, "  "))).toEqual([]);
     } finally {

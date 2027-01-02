@@ -11,7 +11,8 @@ export async function requireToolChat(
   identity: Pick<ArtifactIdentity, "actor" | "accessSubject">,
   tool: string,
 ): Promise<AiConversation> {
-  // Only a person, in the browser or in the Cloud app. No service account, also not one with all rights of that person.
+  // Only a person: in the browser, in the Cloud app, or through a program they connected. No service account, also not one
+  // with all rights of that person.
   const { account } = callerOf(identity);
   if (account.kind !== "person") throw new ArtifactError("ACCESS_DENIED");
   const ownerUserId = account.id;

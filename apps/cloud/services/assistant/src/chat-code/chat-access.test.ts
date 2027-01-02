@@ -9,7 +9,7 @@ import { testIdentity } from "./test-identity";
 useUnitClients();
 afterEach(() => mock.restore());
 
-test("only a person, in the browser or the Cloud app, reaches a chat of the Assistant from Code; no service account does", async () => {
+test("only a person, also in the Cloud app or through a program they connected, reaches a chat of the Assistant from Code; no service account does", async () => {
   const owner = testIdentity("11111111-1111-4111-8111-111111111111");
   const chat = { id: "22222222-2222-4222-8222-222222222222", createdByUserId: owner.user.id, projectId: null, config: null };
   const read = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(

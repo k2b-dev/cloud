@@ -13,7 +13,7 @@ import {
   readableMemberCondition,
   subjectPrincipal,
 } from "./access";
-import { conversationSearchTitle } from "./conversation-titles";
+import { conversationSearchTitle, readerCodeWords } from "./conversation-titles";
 import { projectConversation } from "./conversations";
 import { DiscussionReadStopped, discussionRead } from "./discussion-read";
 import { readContainers, readerBatch, readResource, resourceDeferred } from "./resource-access";
@@ -43,13 +43,14 @@ type OrdinaryRow = {
   archived: boolean;
   activity: Date;
 };
-const ordinary = (context: ChatContext, q: string): Promise<Candidate[]> =>
-  sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
+const ordinary = async (context: ChatContext, q: string): Promise<Candidate[]> => {
+  const codes = await readerCodeWords(context, sql);
+  return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
     const self = subjectPrincipal(context.accessSubject);
     const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
     const rows = await run(
       db<OrdinaryRow[]>`WITH member_conversations AS MATERIALIZED (
-        SELECT c.id, c.short_id, ${conversationSearchTitle(context, db)} AS title,
+        SELECT c.id, c.short_id, ${conversationSearchTitle(context, codes, db)} AS title,
           c.last_activity_at, (p.archived_at IS NOT NULL) AS archived
         FROM chat.conversations c
         LEFT JOIN chat.participants p ON p.conversation_id = c.id
@@ -110,6 +111,7 @@ const ordinary = (context: ChatContext, q: string): Promise<Candidate[]> =>
     }
     return candidates;
   });
+};
 
 type SystemThreadRow = {
   conversation_id: string;
@@ -234,17 +236,18 @@ export type ConversationMatch = { kind: "chat" | "thread"; conversation: string;
 /**
  * Chats, channels, direct messages and their threads the reader may read whose name contains `q`, best match first,
  * for Cloud's Universal Search: a direct message's name is the other person's name, a thread's its own. The same
- * access and order as the sidebar's search, in one statement of at most `limit` rows. Item discussions are not part of
- * it: whether a reader may see one is the owning app's answer, not a row in Chat.
+ * access and order as the sidebar's search, in one statement of at most `limit` rows after the one for the names of Codes.
+ * Item discussions are not part of it: whether a reader may see one is the owning app's answer, not a row in Chat.
  */
 export const searchConversations = async (input: ChatContext & { q: string; limit: number }): Promise<Result<ConversationMatch[]>> => {
   const q = input.q.trim();
   if (!q || capPermission("read", input.actor) === "none") return ok([]);
   const self = subjectPrincipal(input.accessSubject);
   const wordPattern = `(^|[^[:alnum:]_])${q.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+  const codes = await readerCodeWords(input, sql);
   const rows = await run(
     sql<ConversationMatch[]>`WITH member_conversations AS MATERIALIZED (
-      SELECT c.id, c.short_id, ${conversationSearchTitle(input, sql)} AS title, c.last_activity_at,
+      SELECT c.id, c.short_id, ${conversationSearchTitle(input, codes, sql)} AS title, c.last_activity_at,
         (p.archived_at IS NOT NULL) AS archived
       FROM chat.conversations c
       LEFT JOIN chat.participants p ON p.conversation_id = c.id

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { type CloudRuntime, PWA_COOKIES, type RuntimeAppMeta } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -17,16 +17,16 @@ import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-a
 import { asCore } from "../../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
-import "../../../../../../scripts/fixtures/authorization-preload";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 
 // What the pages, the administration and the read state of Chat do for each sort of account. The database, the sign-ins
 // and the middleware are real. What the entries of a chat give each of them stands in `service-accounts.integration.test.ts`.
 // Code has no key and signs in nowhere, so it is missing here.
-if (testInfra.database && testInfra.valkey && testInfra.nats) {
-  const database = await useMigratedDatabase("chat_callers");
-  afterAll(() => database.drop());
-}
+const infra = testInfra.database && testInfra.valkey && testInfra.nats;
+const database = infra ? await useMigratedDatabase("chat_callers") : null;
+// It signs with a key of the database that is selected when it loads.
+await import("../../../../../../scripts/fixtures/authorization-preload");
+if (database) afterAll(() => database.drop());
 const root = mkdtempSync(join(tmpdir(), "chat-callers-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -68,10 +68,21 @@ suiteFor(
   const ofTheOrganization = () =>
     insert(sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Import ${crypto.randomUUID()}`}, 'standalone') RETURNING id`);
   const share = async (principal: { user?: string; account?: string }, permission: "read" | "admin") => {
-    const entry = await insert(sql`INSERT INTO auth.access (user_id, service_account_id, permission)
-      VALUES (${principal.user ?? null}::uuid, ${principal.account ?? null}::uuid, ${permission}) RETURNING id`);
+    const made = await createAccess({
+      principal: principal.user
+        ? { type: "user", userId: principal.user }
+        : { type: "service_account", serviceAccountId: principal.account! },
+      permission,
+      resourceAccess: {
+        own: sql`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${chat.id}::uuid AND role = 'member'`,
+        inherited: null,
+      },
+      requestedBy: { type: "user", userId: anna },
+      object: { type: "chat.conversation", id: chat.shortId },
+    });
+    if (!made.ok) throw new Error(made.error.message);
     await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
-      VALUES (${chat.id}::uuid, ${entry}::uuid, 'member', 'user', ${anna}::uuid)`;
+      VALUES (${chat.id}::uuid, ${made.data.id}::uuid, 'member', 'user', ${anna}::uuid)`;
     await sql`INSERT INTO chat.participants (conversation_id, principal_type, principal_id, origin, joined_seq)
       VALUES (${chat.id}::uuid, ${principal.user ? "user" : "service_account"}, ${principal.user ?? principal.account}::uuid, 'direct', 0)`;
   };
@@ -175,7 +186,7 @@ suiteFor(
 
   test("a page opens for a person and a program with all their rights, and knows a guest through either", async () => {
     const ask = (path: string) =>
-      answersOf(async (headers) => {
+      answersOf<number | string>(async (headers) => {
         const answer = await send({ ...headers, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }, path);
         if (answer.status !== 200) return answer.status;
         const island = /data-file="Chat(?:Workspace|WorkspaceV2|PanelV2)\.island\.tsx"><!--ssr-props:([\s\S]*?)-->/.exec(

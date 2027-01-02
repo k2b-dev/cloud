@@ -95,17 +95,35 @@ test("every sort of caller stands in Chat, in the audit log and in the cache as 
   const ofObject = { kind: "resource", ref: { type: "inventory.item", id: "made-up" } } as const;
   const ofApp = { kind: "resource", ref: { type: "cloud.app", id: "inventory" } } as const;
   const inBrowser = { actor: { kind: "user", user: person } satisfies RequestActor, accessSubject: { type: "user", userId: id } as const };
-  const asPerson = {
+  type Expected = { stored: ReturnType<typeof actingPrincipal>; audited: ReturnType<typeof auditActor>; cached: string };
+  const asPerson: Expected = {
     stored: { type: "user", id },
     audited: { userId: id, uid: "lea", provider: "local", roles: ["user"] },
     cached: `user:${id}`,
   };
-  const asAccount = {
+  const asAccount: Expected = {
     stored: { type: "service_account", id: account.id },
     audited: { uid: account.id, provider: "service_account" },
     cached: `service_account:${account.id}:scopes=read,write`,
   };
-  const rows: [string, { actor: RequestActor; accessSubject: AccessSubject }, typeof asPerson | typeof asAccount][] = [
+  const code = program({
+    kind: "code",
+    name: "code:inventory.item:made-up",
+    title: "Hidden title",
+    owner: ofObject,
+    managedBy: { appId: "core", for: { type: "core.code", id: "made-up" } },
+  });
+  const underMandate = {
+    kind: "invocation",
+    callingAppId: "core",
+    credentialKind: "mandate",
+    invocationId: "12345678-1234-4234-8234-123456789014",
+    mandateId: "12345678-1234-4234-8234-123456789015",
+    mandateRevision: 1,
+    workloadType: "code.version",
+    workloadId: "made-up",
+  } as const;
+  const rows: [string, { actor: RequestActor; accessSubject: AccessSubject }, Expected][] = [
     ["a person in the browser", inBrowser, asPerson],
     ["the Cloud app on a phone", { ...inBrowser, actor: { ...inBrowser.actor, sessionKind: "app" } }, asPerson],
     ["a program that a person connected", { ...inBrowser, actor: { ...inBrowser.actor, oauthScopes: ["read"] } }, asPerson],
@@ -125,17 +143,8 @@ test("every sort of caller stands in Chat, in the audit log and in the cache as 
       program({ kind: "resource_bound", appId: "inventory", resourceType: "item", resourceId: "made-up", owner: ofObject }),
       asAccount,
     ],
-    [
-      "Code",
-      program({
-        kind: "code",
-        name: "code:inventory.item:made-up",
-        title: "Hidden title",
-        owner: ofObject,
-        managedBy: { appId: "core", for: { type: "core.code", id: "made-up" } },
-      }),
-      asAccount,
-    ],
+    ["Code", code, asAccount],
+    ["Code under a mandate, without a key", { ...code, actor: { ...code.actor, credentialId: null, delegation: underMandate } }, asAccount],
     ["an account of the organization", program({}), asAccount],
     [
       "the account with which an app signs in",
