@@ -36,8 +36,8 @@ export const agentQueries = {
     input,
     data,
     openWorld: false,
-    async run({ id }: z.infer<typeof input>, context: CapabilityExecutionContext) {
-      const agent = await readAgentProfile(id, context);
+    async run({ id }: z.infer<typeof input>, { authority, origin }: CapabilityExecutionContext) {
+      const agent = authority ? await readAgentProfile(id, { authority, origin }) : null;
       if (!agent) return fail(err.notFound("Agent"));
       return ok({
         data: {
