@@ -19,6 +19,7 @@ import {
 } from "../_internal/capability-reviews";
 import { capabilityTimeoutMs, createCapabilityDeadline, withCapabilityRequestTimeout } from "../_internal/capability-timeout";
 import { getApp, getCapability, listApps } from "../_internal/registry";
+import type { AgentDecision } from "../ai/agents/rules";
 import { bindView } from "../blocks/bind";
 import { withoutForeignResultReferenceTitles } from "../blocks/references";
 import { validateBlocks } from "../blocks/validate";
@@ -205,7 +206,7 @@ export type CapabilityDispatchDependencies = Pick<
   | "withMandateIssueAuthority"
 >;
 
-type MandatedCapabilityAuthority = {
+export type MandatedCapabilityAuthority = {
   mandateId: string;
   mandateRevision: number;
   ownerAppId: string;
@@ -321,6 +322,11 @@ const capabilityJsonResponse = (body: unknown, status: number): Response => {
 export type CapabilityDispatchParams = {
   /** Set only by the verified runner bridge. Generic mandate brokers cannot invoke Code versions. */
   codeRun?: true;
+  /**
+   * Core-only: what the rules of the agent say about exactly this call. Without it nothing is signed under the mandate of an
+   * agent, so the general ways for applications cannot use one. Never taken from a request.
+   */
+  agentDecision?: AgentDecision;
   /** Which run of the mandate's workload this call belongs to, stated by the workload's own app or the verified runner bridge. */
   workloadRun?: string;
   /** Verified runner attempt; signed only for direct Code calls. */
@@ -599,7 +605,7 @@ const runCapabilityDispatch = async (
   if (
     (params.mandate || params.parentInvocation) &&
     operation.stream &&
-    !(params.codeRun && params.mandate && params.continuation && !params.parentInvocation)
+    !(params.mandate && !params.parentInvocation && (params.agentDecision || (params.codeRun && params.continuation)))
   )
     return errorResponse("STREAM_UNSUPPORTED_AUTHORITY", "Streams require an interactive user or service-account request", 403);
 
@@ -670,6 +676,7 @@ const runCapabilityDispatch = async (
                     capabilityPolicy: capabilityActionPolicy(entry.manifest, params.capabilityId),
                     requestId,
                     codeRun: params.codeRun === true,
+                    agentDecision: params.agentDecision,
                   },
                   async (mandateAuthority) => {
                     deadline.check();
@@ -1256,7 +1263,7 @@ const runCapabilityDispatch = async (
       stream.data.size > operation.stream.maxBytes ||
       Date.parse(stream.data.expiresAt) <= Date.now() ||
       Date.parse(stream.data.expiresAt) > Date.now() + 86_400_000 ||
-      (!authority && !(params.codeRun && params.mandate && params.continuation))
+      (!authority && !(params.mandate && (params.agentDecision || (params.codeRun && params.continuation))))
     )
       return settle(errorResponse("INVALID_APP_RESPONSE", "Invalid stream offer", 502), "uncertain");
     try {
@@ -1275,6 +1282,7 @@ const runCapabilityDispatch = async (
           ...(params.codeRun && params.mandate && params.continuation
             ? { code: { binding: params.continuation, call, expiresAt: params.deadline ?? Date.now() } }
             : {}),
+          ...(params.agentDecision && params.mandate ? { agent: params.mandate } : {}),
         });
       body.stream = params.kind === "queries" ? await deadline.wait(seal) : await seal();
       if (Buffer.byteLength(JSON.stringify(body)) > CAPABILITY_MAX_RESULT_BYTES) throw new Error("Stream result too large");

@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Coordinate deployment upgrades
@@ -372,8 +372,9 @@ All three tables are new:
     Without the grant, the answer fails.
   - When somebody opens the Assistant, it looks whether they have an agent, and asks Core for one if
     not. Without the grant, opening the Assistant gives nobody an agent, and its log says "The
-    Assistant could not find or create the agent of a person." Core then creates it only with their
-    next message, or with the first memory that it stores for them.
+    Assistant could not find or create the agent of a person, or let it go on." Core then creates it
+    only with their next message, or with the first memory that it stores for them. The agents of
+    somebody who was locked stay stopped.
 - **`ai.agent_access`** says who may use each shared agent. The Assistant needs it together with
   `ai.agents` to ask whether somebody may use a chat, also if the chat has no agent. Without one of
   these two grants, a chat with messages does not open, the reminders of a chat are missing, and an

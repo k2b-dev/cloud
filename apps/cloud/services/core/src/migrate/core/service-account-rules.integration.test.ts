@@ -182,7 +182,7 @@ const REFERENCES: Record<string, { add: () => Step; refusedAt: readonly Kind[] }
   "the key of an app": { add: () => appKey, refusedAt: notOfApp },
   "Edit without a basis": { add: () => grant("write"), refusedAt: [OWN, AGENT] },
   Manage: { add: () => grant("admin"), refusedAt: [OWN, MANAGED, APP, AGENT] },
-  "a mandate": { add: () => mandate(person), refusedAt: [OWN] },
+  "a mandate": { add: () => mandate(person), refusedAt: [OWN, AGENT] },
   "a mandate that another person created": { add: () => mandate(otherPerson), refusedAt: [OWN, PERSONAL, AGENT] },
 };
 const references = Object.keys(REFERENCES);
@@ -557,6 +557,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     ],
     "auth.access.managed_account_permission": [{ reference: "Manage", kind: MANAGED }],
     "auth.access.personal_agent_account_refused": [{ reference: "Edit without a basis", kind: AGENT }],
+    "auth.mandates.agent_mandate_only": [{ reference: "a mandate", kind: AGENT }],
     "auth.mandates.own_account_without_mandate": [{ reference: "a mandate", kind: OWN }],
     "auth.mandates.owner_mandate_active": [{ reference: "a mandate that another person created", kind: PERSONAL }],
     "auth.service_accounts.access_basis_transition": [{ reference: "Edit without a basis", kind: OWN, changes: true }],
@@ -581,6 +582,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     "auth.access.rail_access_cache": "empties the cache of the rail",
     "auth.access.room_access_changed": TELLS,
     "auth.access.room_own_access_changed": TELLS,
+    "auth.mandates.agent_mandate_kept": "says who writes the mandate of an agent, not which account has it",
     "auth.mandates.ai_retired_routine_mandate": "refuses a kind of work that ended, whatever account it names",
     "auth.mandates.owner_mandate_policy": "says who changes the policy of a mandate, not which account has it",
     "auth.service_account_credentials.room_credential_changed": TELLS,

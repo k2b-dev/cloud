@@ -3,7 +3,14 @@ import { sql } from "../../runtime/clients";
 import { createAccess } from "../../server/services/access";
 import { toPgUuidArray } from "../../services/postgres";
 import { createAiShortId } from "../short-id";
-import { AGENT_RESOURCE_TYPE, type Agent, type AgentAccessLevel, type AgentPlaceLevel, type AgentRuleLevel } from "./contracts";
+import {
+  AGENT_MANDATE_WORKLOAD_TYPE,
+  AGENT_RESOURCE_TYPE,
+  type Agent,
+  type AgentAccessLevel,
+  type AgentPlaceLevel,
+  type AgentRuleLevel,
+} from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
 type Prepared = {
@@ -16,14 +23,12 @@ type Shared = Prepared & {
   places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
 };
 
-/** An account with all rights of its person acts only under a mandate that is active now. This writes one and returns its id. */
-export const addMandate = async (accountId: string, personId: string): Promise<string> => {
-  const [mandate] = await sql<{ id: string }[]>`
-    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
-    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
-    RETURNING id`;
-  if (!mandate) throw new Error("The prepared mandate is missing");
-  return mandate.id;
+/** The mandate of the agent with this account, as a signed call names it. The account of something else has none. */
+export const mandateOf = async (accountId: string) => {
+  const [mandate] = await sql<{ mandate_id: string; mandate_revision: number; workload_type: string; workload_id: string }[]>`
+    SELECT id AS mandate_id, revision::int AS mandate_revision, workload_type, workload_id FROM auth.mandates
+    WHERE subject_service_account_id = ${accountId}::uuid AND owner_app_id = 'core' AND workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE}`;
+  return mandate ? { ...mandate } : null;
 };
 
 /**

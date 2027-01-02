@@ -92,10 +92,13 @@ const tabsFromSnapshot = (snapshot: ChatWorkspaceSnapshot): TabsState => {
   };
 };
 
-/** What the server keeps: tabs that can open again, their arrangement, the front tab, and what is pinned. */
+/**
+ * What the server keeps: tabs that can open again, their arrangement, the front tab, and what is pinned. The tab of a
+ * recording is not among them; the address names it while it is in front.
+ */
 const snapshotOf = (state: TabsState): ChatWorkspaceSnapshot["state"] => {
   // The newest tabs the contract keeps, the front tab always among them.
-  const kept = state.tabs.filter((tab) => tab.kind !== "view");
+  const kept = state.tabs.filter((tab) => tab.kind !== "view" && !(tab.kind === "file" && tab.path.startsWith("recording:")));
   const tabs =
     kept.length <= CHAT_TABS_KEPT
       ? kept

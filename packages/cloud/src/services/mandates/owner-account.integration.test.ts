@@ -9,7 +9,6 @@ import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts
 import { probeAuthority } from "../../_internal/app-access-resources";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import * as registry from "../../_internal/registry";
-import { prepareAgents } from "../../ai/agents/agents.test-fixture";
 import { type CapabilityDispatchParams, dispatchCapability } from "../../api/capabilities";
 import { createIdentityChildInvocationRoutes } from "../../api/identity-child-invocation";
 import { createMeMandateRoutes } from "../../api/me";
@@ -627,63 +626,23 @@ suiteFor(
     });
   });
 
-  describe("the account of an agent", () => {
-    const agents = prepareAgents();
-    afterAll(() => agents.cleanUp());
-
-    test("only the one of a personal agent acts with all rights of a person, and only that one stops when the person is locked", async () => {
-      const person = await agents.addPerson("Anna Berger");
-      const [personal, shared] = [await agents.addPersonal(person), await agents.addTeam()];
-      const ofPersonal = await create(person, personal.accountId);
-      const ofShared = valueOf(await mandates.create({ ...order(shared.accountId), authority: asAdmin(admin) }));
-      expect([ofPersonal.personId, ofShared.personId]).toEqual([person, null]);
-      const box = await addBox({ type: "user", userId: person });
-      const boxOfShared = await addBox({ type: "service_account", serviceAccountId: shared.accountId });
-
-      expect(await opens(ofPersonal, box)).toEqual(every(true));
-      for (const { authority } of opened.filter((entry) => entry.box === box)) {
-        expect(authority.actor).toMatchObject({
-          kind: "service_account",
-          unscoped: true,
-          serviceAccount: { id: personal.accountId, kind: null },
-        });
-        expect(actorCredentialScopeCeiling(authority, BOXES)).toBe("admin");
-      }
-      expect(await opens(ofPersonal, boxOfShared)).toEqual(every(false));
-      expect(await opens(ofShared, box)).toEqual(every(false));
-      expect(await opens(ofShared, boxOfShared)).toEqual(every(true));
-      for (const { authority } of opened.filter((entry) => entry.box === boxOfShared)) {
-        expect(authority.actor).not.toHaveProperty("unscoped");
-        expect(actorCredentialScopeCeiling(authority, BOXES)).toBe("none");
-      }
-
-      await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person}::uuid`;
-      expect(await opens(ofPersonal, box)).toEqual(every(false));
-      await sql`UPDATE auth.users SET status = 'active' WHERE id = ${person}::uuid`;
-      expect(await opens(ofPersonal, box)).toEqual(every(false));
-      expect(await current(ofPersonal)).toMatchObject({ state: "paused" });
-      expect(await opens(ofShared, boxOfShared)).toEqual(every(true));
-      expect((await current(ofShared)).revision).toBe(ofShared.revision);
-    });
-
-    test("the limit of the sign-in that gave the order counts beside all rights of the person", async () => {
-      const person = await agents.addPerson("Anna Berger");
-      const mandate = await create(person, (await agents.addPersonal(person)).accountId);
-      const box = await addBox({ type: "user", userId: person });
-      const levels = async (kind: SignInLimit["kind"], ...scopes: string[]) => {
-        const before = opened.length;
-        await dispatch(mandate, BOXES, "box.read", box, { kind, scopes });
-        return opened.slice(before).map(({ authority }) => {
-          expect(probeAuthority(authority)).toMatchObject({ credential_kind: "mandate", scopes: [], sign_in_limit: { kind, scopes } });
-          return actorCredentialScopeCeiling(authority, BOXES);
-        });
-      };
-      for (const kind of ["api_key", "oauth"] as const) {
-        expect(await levels(kind, "read"), kind).toEqual(["read"]);
-        expect(await levels(kind, "admin", "read"), kind).toEqual(["admin"]);
-        expect(await levels(kind), kind).toEqual([]);
-      }
-    });
+  test("the limit of the sign-in that gave the order counts beside all rights of the person", async () => {
+    const person = await addPerson("Anna Berger");
+    const mandate = await create(person, await accountOf(person));
+    const box = await addBox({ type: "user", userId: person });
+    const levels = async (kind: SignInLimit["kind"], ...scopes: string[]) => {
+      const before = opened.length;
+      await dispatch(mandate, BOXES, "box.read", box, { kind, scopes });
+      return opened.slice(before).map(({ authority }) => {
+        expect(probeAuthority(authority)).toMatchObject({ credential_kind: "mandate", scopes: [], sign_in_limit: { kind, scopes } });
+        return actorCredentialScopeCeiling(authority, BOXES);
+      });
+    };
+    for (const kind of ["api_key", "oauth"] as const) {
+      expect(await levels(kind, "read"), kind).toEqual(["read"]);
+      expect(await levels(kind, "admin", "read"), kind).toEqual(["admin"]);
+      expect(await levels(kind), kind).toEqual([]);
+    }
   });
 
   describe("what does not change", () => {

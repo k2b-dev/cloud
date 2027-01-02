@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_MANDATE_WORKLOAD_TYPE } from "../../ai/agents/contracts";
 import {
   type CapabilityActionPolicy,
   CapabilityAppIdSchema,
@@ -23,6 +24,13 @@ export const CODE_VERSION_ENTRY_APP_ID = "runner" as const;
 export const isCodeVersionWorkload = (value: { ownerAppId: string; workloadType: string }): boolean =>
   (value.ownerAppId === CODE_VERSION_ENTRY_APP_ID || value.ownerAppId === "core") &&
   value.workloadType === CODE_VERSION_MANDATE_WORKLOAD_TYPE;
+
+/**
+ * The mandate of an agent. It has no list, because Core asks the rules of the agent for every call. It comes and ends with
+ * the agent, so nobody creates, changes or ends it on its own.
+ */
+export const isAgentWorkload = (value: { ownerAppId: string; workloadType: string }): boolean =>
+  value.ownerAppId === "core" && value.workloadType === AGENT_MANDATE_WORKLOAD_TYPE;
 
 export const MANDATE_POLICY_VERSION = 1 as const;
 export const MANDATE_POLICY_MAX_IDENTIFIERS = 100;

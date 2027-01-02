@@ -25,6 +25,7 @@ export {
   type InvocationAuthority,
   isInvocationJwtCandidate,
   normalizeInvocationRequestId,
+  SignInLimitSchema,
   signInvocationToken,
   verifyInvocationToken,
 } from "./invocation-token";
