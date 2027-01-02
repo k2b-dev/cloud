@@ -97,6 +97,9 @@
   align-items: center;
   gap: 8px;
 }
+.nb-template-more {
+  display: flex;
+}
 /* its own buttons, in the sizes of the design system and the colours of the strip */
 .nb-strip-pop {
   display: flex;
@@ -272,7 +275,11 @@
     min-height: 44px;
   }
   /* 44 px for a finger, without a higher strip */
-  .nb-strip-btn::after {
+  .nb-template-more > button {
+    position: relative;
+  }
+  .nb-strip-btn::after,
+  .nb-template-more > button::after {
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
     content: "";

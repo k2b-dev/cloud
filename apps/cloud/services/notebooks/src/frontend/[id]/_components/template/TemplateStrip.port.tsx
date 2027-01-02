@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { confirm, Lookup, Menu, Tools, useToast } from "@k2b/ui/v2";
+import { confirm, Lookup, Menu, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, type JSX, on, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
@@ -176,7 +176,7 @@ export function TemplateStrip(props: {
             <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
           </Show>
         </button>
-        <Tools>
+        <span class="nb-template-more">
           <Menu
             label={t().moreActions}
             disabled={busy()}
@@ -186,7 +186,7 @@ export function TemplateStrip(props: {
               { label: t().deleteTemplate, icon: "trash", danger: true, onClick: () => void remove.mutate() },
             ]}
           />
-        </Tools>
+        </span>
       </div>
     </section>
   );
