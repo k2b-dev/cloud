@@ -309,34 +309,50 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
     expect(await ownersOf([chat])).toEqual({ [chat]: { person: anna, agent: "Gustav" } });
   });
 
-  test("an error or a lost connection afterwards leaves every chat and every file, and the next start converts", async () => {
+  test("an error or a lost connection after any step leaves everything as it was, and the next start converts", async () => {
     const [anna, david] = [await agents.addPerson("Anna"), await agents.addPerson("David")];
     for (const person of [anna, david])
       await fillOldChat(await addOldChat({ person, draft: { content: text("Kept"), revision: 1 } }), person, await addOldChat({ person }));
     await removePerson(david);
-    const before = await everythingOfChats();
-    const columns = () => sql`SELECT created_by_user_id::text, draft_content::text FROM ai.conversations ORDER BY id`.values();
-    const former = await columns();
+    const stored = async () => ({
+      rows: await everythingOfChats(),
+      former: await sql`SELECT created_by_user_id::text, draft_content::text FROM ai.conversations ORDER BY id`.values(),
+      // What the conversion adds besides: agents with their accounts, drafts, and its mark.
+      added: await sql`SELECT (SELECT count(*)::int FROM ai.agents), (SELECT count(*)::int FROM auth.service_accounts),
+        (SELECT count(*)::int FROM ai.message_drafts), (SELECT count(*)::int FROM ai.agent_changeover)`.values(),
+      tables: await sql`SELECT attrelid::regclass::text, attname, attnotnull FROM pg_attribute
+        WHERE attrelid IN ('ai.conversations'::regclass, 'ai.conversation_creations'::regclass) AND attnum > 0 AND NOT attisdropped
+        ORDER BY 1, 2`.values(),
+      rules: await sql`SELECT tgname, tgenabled::text FROM pg_trigger WHERE tgrelid = 'ai.conversations'::regclass ORDER BY 1`.values(),
+    });
+    const before = await stored();
     const ends: Record<string, (tx: SQL) => Promise<unknown>> = {
       "an error": () => Promise.reject(new Error("no space left")),
       "a lost connection": (tx) => tx`SELECT pg_terminate_backend(pg_backend_pid())`,
     };
-    for (const [what, end] of Object.entries(ends)) {
-      let chatsLeft = -1;
-      const last = {
-        name: "last",
-        run: async (tx: SQL) => {
-          // The chats of David are gone in this transaction, and only in it.
-          [{ count: chatsLeft }] = await tx<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.conversations WHERE NOT is_main`;
-          await end(tx);
-        },
-      };
-      await expect(convert([...AGENT_CHANGEOVER_STEPS, last])).rejects.toThrow('failed in the step "last"');
-      expect(chatsLeft, what).toBe(2);
-      expect(await everythingOfChats(), what).toEqual(before);
-      expect(await columns(), what).toEqual(former);
-      expect(await mark(), what).toHaveLength(0);
-    }
+    const reached: string[] = [];
+    for (const [position, { name }] of AGENT_CHANGEOVER_STEPS.entries())
+      for (const [what, end] of Object.entries(ends)) {
+        const last = {
+          name: "last",
+          run: async (tx: SQL) => {
+            const [found] = await tx<{ agents: number; chats: number }[]>`SELECT (SELECT count(*)::int FROM ai.agents) AS agents,
+              (SELECT count(*)::int FROM ai.conversations WHERE NOT is_main) AS chats`;
+            reached.push(`${name}: ${found?.agents} agent, ${found?.chats} chats`);
+            await end(tx);
+          },
+        };
+        await expect(convert([...AGENT_CHANGEOVER_STEPS.slice(0, position + 1), last])).rejects.toThrow('failed in the step "last"');
+        expect(await stored(), `${what} after ${name}`).toEqual(before);
+      }
+    // Each time the steps before had done their work in the transaction. Only the last one deletes, here the two chats of David.
+    expect([...new Set(reached)]).toEqual([
+      "default agents: 1 agent, 4 chats",
+      "message drafts: 1 agent, 4 chats",
+      "memories: 1 agent, 4 chats",
+      "chats: 1 agent, 2 chats",
+    ]);
+    expect(reached).toHaveLength(8);
     expect((await convert()).at(-1)).toContain("threads 2, removed with their person 2");
   });
 
@@ -356,5 +372,26 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
     // From now on people hear of a change again.
     await sql`UPDATE ai.conversations SET title = 'New' WHERE NOT is_main`;
     expect(await news()).toBeGreaterThan(before);
+  });
+
+  test("an older Core that starts by mistake ends at its first index of the chats and changes nothing", async () => {
+    const anna = await agents.addPerson("Anna");
+    await fillOldChat(await addOldChat({ person: anna }), anna, await addOldChat({ person: anna }));
+    await convert();
+    const columns = () =>
+      sql`SELECT attname, atttypid::regtype::text, attnotnull FROM pg_attribute
+      WHERE attrelid = 'ai.conversations'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum`.values();
+    const before = { chats: await everythingOfChats(), columns: await columns() };
+
+    // It builds an index only if none has its name. With this name, it would go on and work on chats that it does not know.
+    const index = "idx_ai_conversations_active_place";
+    expect(await sql`SELECT to_regclass(${`ai.${index}`}) AS index`.values()).toEqual([[null]]);
+    // The statement of cloud-v0.101.0 to cloud-v0.103.0.
+    const older = sql.unsafe(`CREATE UNIQUE INDEX IF NOT EXISTS ${index} ON ai.conversations
+      (created_by_user_id, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL`);
+    await expect(older.execute()).rejects.toMatchObject({ errno: "42703" });
+
+    expect({ chats: await everythingOfChats(), columns: await columns() }).toEqual(before);
+    expect(await convert()).toEqual([]);
   });
 });
