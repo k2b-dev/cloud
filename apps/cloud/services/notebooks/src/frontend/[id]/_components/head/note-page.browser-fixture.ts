@@ -126,8 +126,8 @@ export const startNotePage = async () => {
 
   /** The note as it is now becomes a version; nothing is saved twice. */
   const saveVersion = (id: string, by: string, at = new Date(Date.parse(changedAt) + 1000).toISOString()): string => {
-    notes.note01!.versions ??= [];
-    const { versions } = notes.note01!;
+    const versions = notes.note01!.versions ?? [];
+    notes.note01!.versions = versions;
     if (versions[0]?.text === text()) return versions[0].id;
     changedAt = at;
     versions.unshift({ id, at, by, text: text() });
@@ -194,7 +194,7 @@ export const startNotePage = async () => {
           look: { icon: null, cover: null },
           notebookShortId: "book01",
           now: NOW,
-          timeZone: "UTC",
+          timeZone: notesContext(sampleNotes(), "read").dateConfig.timeZone ?? "UTC",
           locale,
         }),
       }));

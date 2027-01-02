@@ -159,6 +159,7 @@ describe("Book on v2", () => {
       "BookMermaid.island.tsx",
       "BookCharts.island.tsx",
       "BookBar.island.tsx",
+      "BookHistory.island.tsx",
     ]);
     // the pane keeps one name while the reader moves from note to note
     expect((await selectHtml(html, '[data-k2-part="Pane"]'))[0]?.attributes["aria-label"]).toBe("Company handbook");

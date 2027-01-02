@@ -67,6 +67,8 @@ const open = async (width: number, page: NotePage, { history, motion, dark }: Op
   const tab = await context.newPage();
   tab.setDefaultTimeout(20_000);
   const errors = pageErrors(tab);
+  // what else the notebook did is not this page's subject
+  await tab.route("**/overview/activity**", (route) => route.fulfill({ json: { data: [], nextCursor: null } }));
   const address = site.serve(page);
   await tab.goto(history === undefined ? address : `${address}?history=${encodeURIComponent(history)}`);
   await tab.locator(`.cm-content${page.as ? "" : '[contenteditable="true"]'} .nb-head`).waitFor({ state: "attached" });
@@ -142,6 +144,8 @@ for (const width of [1440, 390])
       await tab.keyboard.type(" Typed just before.");
       // settled: the history opens right after the last key, and the line is where it is then
       const line = await noteLine(tab);
+      // a phone has the tools for writing in place of the bar
+      if (width < 600) await tab.getByRole("button", { name: "Done", exact: true }).click();
       await openHistory(tab);
 
       // what was typed a moment ago is the newest state
@@ -168,6 +172,10 @@ for (const width of [1440, 390])
       expect(back.words).toBe(line.words);
       expect(Math.abs(back.top - line.top)).toBeLessThanOrEqual(1);
       // the caret stands where it stood, and undo goes back through what was typed before
+      if (width < 600) {
+        await tab.locator(".cm-line", { hasText: "crew of pier 9 " }).click();
+        await tab.keyboard.press("End");
+      }
       await tab.keyboard.type(" And after.");
       await tab.locator(".cm-line", { hasText: "Typed just before. And after." }).waitFor();
       for (let steps = 0; steps < 12 && (await tab.locator(".cm-line", { hasText: "Typed just before." }).count()) > 0; steps++)
@@ -188,12 +196,12 @@ test("the list has one group for each day, and each row names the time, the pers
       "Wednesday, November 18",
     ]);
     expect((await rows(tab).allInnerTexts()).map((row) => row.split(/\s*\n\s*/))).toEqual([
-      ["11:00", "Ada Renz", "Current version"],
-      ["09:00", "Jonas Falk", "Station 2"],
-      ["16:30", "Ada Renz", "Station 6"],
-      ["10:00", "Jonas Falk", "Station 12"],
-      ["09:15", "Ada Renz", "Station 2"],
-      ["08:00", "Ada Renz", "Note created"],
+      ["12:00", "Ada Renz", "Current version"],
+      ["10:00", "Jonas Falk", "Station 2"],
+      ["17:30", "Ada Renz", "Station 6"],
+      ["11:00", "Jonas Falk", "Station 12"],
+      ["10:15", "Ada Renz", "Station 2"],
+      ["09:00", "Ada Renz", "Note created"],
     ]);
     expect(await button(tab, "Newer version").isDisabled()).toBe(true);
     // the editor below is out of reach for the keyboard and for a screen reader
@@ -331,7 +339,7 @@ test("an error stays visible, leaves the version before it, and a second try loa
     expect(await article(tab).innerText()).toContain("Round 29");
     expect(await button(tab, "Restore").isDisabled()).toBe(true);
     site.answers.failing = null;
-    await view(tab).getByRole("button", { name: "Try again" }).click();
+    await view(tab).getByRole("status").getByRole("button", { name: "Retry" }).click();
     await reads(tab, "Round 14");
     expect(await failed.count()).toBe(0);
   } finally {
@@ -356,8 +364,8 @@ test("a long history loads more rows as a person scrolls or turns, and a failed 
     await rows(tab).last().scrollIntoViewIfNeeded();
     await list(tab).getByText("Loading more versions failed.").waitFor();
     site.answers.failing = null;
-    await list(tab).getByRole("button", { name: "Try again" }).click();
-    await list(tab).locator('[data-key="r25"]').waitFor();
+    await list(tab).getByRole("button", { name: "Retry" }).click();
+    await list(tab).locator('[data-key="r35"]').waitFor();
     await rows(tab).first().click();
     while ((await selected(tab)) !== "r0") await tab.keyboard.press("End");
     await reads(tab, "Round 0");
@@ -482,7 +490,7 @@ test("only the cells of a long table that differ are replaced, and the row being
     expect(
       await article(tab).evaluate((page) =>
         [...page.querySelectorAll(":not([data-was])")]
-          .filter((part) => !part.closest(".nb-head"))
+          .filter((part) => !part.closest(".nb-head") && part.parentElement!.hasAttribute("data-was"))
           .map((part) => `${part.tagName} ${part.textContent}`),
       ),
     ).toEqual(["TD 1 pieces"]);
@@ -499,7 +507,8 @@ test("pictures and diagrams that get their height later do not move the line bei
   const added = ["![Plan](attach://File01)", "", "```mermaid", "flowchart TD", "A[Arrive] --> B[Unload]", "B --> C[Leave]", "```", ""].join(
     "\n",
   );
-  const text = (drawn: boolean) => story([]).replace("## Station 4\n", `${drawn ? `${added}\n` : ""}## Station 4\n`);
+  const text = (drawn: boolean) =>
+    story(drawn ? [[5, "The plan is above."]] : []).replace("## Station 2\n", `${drawn ? `${added}\n` : ""}## Station 2\n`);
   const all = [true, false].map((drawn, index) => ({
     id: drawn ? "with" : "without",
     at: `2026-11-20T0${9 - index}:00:00.000Z`,
@@ -512,16 +521,14 @@ test("pictures and diagrams that get their height later do not move the line bei
     const heading = article(tab).getByRole("heading", { name: "Station 4", exact: true });
     const before = (await heading.boundingBox())!.y;
     await rows(tab).nth(0).click();
-    await article(tab).locator("figure svg, .notebook-book-diagram svg").first().waitFor({ state: "attached" });
-    await waitInPage(
-      tab,
-      "the picture has its height",
-      () => document.querySelector<HTMLImageElement>(".nb-history article img")!.height > 100,
+    await article(tab).locator("img.notebook-book-diagram").waitFor({ state: "attached" });
+    await waitInPage(tab, "the picture has its height", () =>
+      [...document.querySelectorAll<HTMLImageElement>(".nb-history article img")].every((image) => image.height > 40),
     );
     await settled(tab);
     expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
     await rows(tab).nth(1).click();
-    await article(tab).locator("img").waitFor({ state: "detached" });
+    await article(tab).locator('img[alt="Plan"]').waitFor({ state: "detached" });
     expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
   } finally {

@@ -27,8 +27,7 @@ export const readLine = (view: Element): ReadingLine | null => {
   const scroller = view.querySelector<HTMLElement>(".k2b-scroll-area, .notebook-book-main");
   if (!scroller || scroller.scrollTop <= 0) return null;
   const box = scroller.getBoundingClientRect();
-  const content = view.querySelector(".cm-content, .notebook-note-preview__content, .notebook-book-content");
-  const rows = [...(content?.querySelectorAll(`.cm-line, .notebook-note-preview__line, .k2b-ste-table tr, [role="row"], ${LINES}`) ?? [])];
+  const rows = [...scroller.querySelectorAll(`.cm-line, .notebook-note-preview__line, .k2b-ste-table tr, [role="row"], ${LINES}`)];
   const visible = rows.filter((row) => {
     const { top, bottom, height } = row.getBoundingClientRect();
     return height > 0 && bottom > box.top + EDGE && top < box.bottom;

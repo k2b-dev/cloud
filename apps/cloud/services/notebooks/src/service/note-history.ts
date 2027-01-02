@@ -3,7 +3,6 @@ import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { headHeadings, type LastChange, versionHeadHtml, withNoteHead } from "../frontend/[id]/_components/head/note-head";
 import type { renderNotebookBook } from "../lib/book-renderer";
 import type { HistoryTarget } from "../lib/history-address";
-import type { NoteLook } from "../lib/note-appearance";
 import { extractHeadingLines, hasOwnContents, isTitled, outlineSections } from "../lib/note-insights";
 import type { PresentationMode } from "../lib/presentation-mode";
 import { type VersionChanges, versionChanges } from "../lib/version-changes";
@@ -156,7 +155,7 @@ type VersionState = { text: string; at: string; by: LastChange["by"]; current: b
 export const versionHtml = (
   state: VersionState,
   document: ReturnType<typeof renderNotebookBook>,
-  options: { look: NoteLook; notebookShortId: string; now: string; timeZone: string; locale: string },
+  options: { look: Pick<notes.Note, "icon" | "cover">; notebookShortId: string; now: string; timeZone: string; locale: string },
 ): string => {
   const { look, notebookShortId, now, timeZone, locale } = options;
   const lines = extractHeadingLines(state.text);
@@ -210,7 +209,7 @@ export const drawHistory = async (
     activity.noteAuthors({ noteId: note.id }),
   ]);
   if (!current) return [];
-  const states = saved.map((version) => ({
+  const states: (VersionState & { key: string })[] = saved.map((version) => ({
     key: version.id,
     text: version.contentMd,
     at: version.createdAt,

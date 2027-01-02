@@ -291,7 +291,8 @@ describe("notebook page presentation authorization", () => {
       expect(calls.backlinks.mock.calls[0]?.[0]).toMatchObject({ noteId: note.id, userId: user.id, bypassAccess: false });
       expect(calls.comments).not.toHaveBeenCalled();
       expect(calls.graph).not.toHaveBeenCalled();
-      expect(calls.versions).not.toHaveBeenCalled();
+      // the last versions, which a reader may open as well
+      expect(calls.versions).toHaveBeenCalledTimes(1);
     });
   }
 

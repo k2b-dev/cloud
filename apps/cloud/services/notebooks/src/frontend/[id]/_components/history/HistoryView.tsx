@@ -157,6 +157,7 @@ export default function HistoryView(props: HistoryViewProps) {
   });
 
   let article: HTMLElement | undefined;
+  let note: HTMLDivElement | undefined;
   let scroller: HTMLDivElement | undefined;
   let rowList: HTMLDivElement | undefined;
   let turning: ReturnType<typeof createTurning> | undefined;
@@ -177,6 +178,8 @@ export default function HistoryView(props: HistoryViewProps) {
         else {
           article.replaceChildren(next.cloneNode(true));
           setPaper(true);
+          // At once, also inside a running effect: the line being read is found by its place.
+          if (note) note.hidden = false;
           figures?.draw();
           const line = opened?.line;
           const found = line && findLine(article, line);
@@ -450,7 +453,7 @@ export default function HistoryView(props: HistoryViewProps) {
   const html = initial?.drawn?.html ?? "";
   return (
     <section ref={root} class="nb-history" aria-label={t().versionHistory} data-paper={paper() ? "" : undefined}>
-      <div class="nb-history-note" hidden={!paper()}>
+      <div ref={note} class="nb-history-note" hidden={!paper()}>
         <div class="notebook-document-surface notebook-book-document nb-book">
           <div
             ref={scroller}
