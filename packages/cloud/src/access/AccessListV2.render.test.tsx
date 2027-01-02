@@ -87,6 +87,45 @@ test("a page can list the accounts of objects too", () => {
   expect(lines.slice(lines.indexOf("Schlüssel"))).toEqual(["Schlüssel", "Dienstkonto", "Ansehen"]);
 });
 
+test("an entry of an app from before, with only the older kind, looks the same as one with the new field", () => {
+  const accounts = [
+    ["standalone", "organization"],
+    ["agent", "organization"],
+    ["user_delegated", "person"],
+    ["resource_bound", "object"],
+    ["code", "code"],
+  ] as const;
+  const html = (withOwner: boolean) =>
+    render("de", {
+      objectAccounts: true,
+      entries: accounts.map(([serviceAccountKind, serviceAccountOwner], index) =>
+        entry(20 + index, account(20 + index), "read", {
+          displayName: `Konto ${index + 1}`,
+          serviceAccountKind,
+          ...(withOwner ? { serviceAccountOwner } : {}),
+        }),
+      ),
+    });
+  expect(text(html(false)).filter((line) => line.length > 2 && !line.startsWith("Konto") && line !== "Ansehen")).toEqual([
+    "Dienstkonto",
+    "Dienstkonto",
+    "Persönlich",
+    "Dienstkonto",
+    "Dienstkonto",
+  ]);
+  expect(html(true)).toBe(html(false));
+});
+
+test("the new field alone says enough: the account of an object stays in its own section", () => {
+  const bare = [
+    entry(30, account(30), "read", { displayName: "Schlüssel", serviceAccountOwner: "object" }),
+    entry(31, account(31), "read", { displayName: "Nachtlauf", serviceAccountOwner: "organization" }),
+  ];
+  const lines = text(render("de", { entries: bare }));
+  expect(lines).toContain("Nachtlauf");
+  expect(lines).not.toContain("Schlüssel");
+});
+
 test("the account of a person says whose it is", () => {
   const own = [entry(9, account(9), "write", { displayName: "Gießplan", serviceAccountOwnerName: "Anna Berger" })];
   expect(text(render("de", { entries: own }))).toContain("Gehört Anna Berger");

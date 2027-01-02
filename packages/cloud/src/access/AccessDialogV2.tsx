@@ -31,7 +31,7 @@ import { isServer } from "solid-js/web";
 import { insideMobileApp } from "../browser/app-session";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
-import { type AccessDialogState, type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
+import { type AccessDialogState, type AccessMark, createAccessDialogState } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
 import { createGroupCoverage } from "./group-coverage";
@@ -41,6 +41,7 @@ import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
+import { isCodeAccount } from "./service-account-kind";
 import type { NewOwnAccountProps } from "./service-accounts/NewOwnAccount";
 import type { ServiceAccountForm } from "./service-accounts/ServiceAccountDialog";
 
@@ -332,7 +333,7 @@ function AccessContent(
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display.serviceAccountKind) ? "code" : kindOf(row));
+  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display) ? "code" : kindOf(row));
   const pick = (entry: PrincipalSearchEntry) => {
     const already = listedRow(entry.principal);
     const own = ownOf(entry);
@@ -347,6 +348,7 @@ function AccessContent(
           displayName: entry.label,
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
+          serviceAccountOwner: entry.serviceAccountOwner,
           serviceAccountKind: entry.serviceAccountKind,
         },
         chosenAddLevel(),
@@ -588,7 +590,7 @@ function AccessContent(
     const inline = () => grouped() && !phone() && !resting() && !refused();
     const description = () => {
       if (refused()) return <Text tone="bad">{refused()}</Text>;
-      if (!resting() && isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
+      if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
@@ -654,7 +656,7 @@ function AccessContent(
                   <Show
                     when={!row().next && state.canEdit()}
                     fallback={
-                      <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
+                      <Show when={!isCodeAccount(row().display)}>
                         <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
                       </Show>
                     }

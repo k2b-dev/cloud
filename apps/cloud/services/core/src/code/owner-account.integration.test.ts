@@ -293,7 +293,11 @@ suiteFor(
       return result.ok ? { ok: true, data: capabilityResultSchema(schema).parse(result.data) } : result;
     });
     try {
-      expect((await readAccount(f.owner, { cookie: "session=fixture" }))?.principal.serviceAccountId).toBe(f.accountId);
+      const read = await readAccount(f.owner, { cookie: "session=fixture" });
+      expect(read?.principal.serviceAccountId).toBe(f.accountId);
+      expect(read?.display.serviceAccountOwner).toBe("code");
+      // An app from before reads Core's answer with a strict schema, so the answer itself stays as it was.
+      expect((await readCodeOwnerAccount({ owner: f.owner }, context())).account?.display).not.toHaveProperty("serviceAccountOwner");
       expect(queries).toBe(1);
       manage = false;
       await expect(readAccount(f.owner, { cookie: "session=fixture" })).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });

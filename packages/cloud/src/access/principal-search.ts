@@ -1,10 +1,16 @@
 import type { CloudResourceRef } from "../contracts/capabilities";
-import { CODE_ACCOUNT_HANDLE_PATTERN, type Principal, type ServiceAccountKind, type ServiceAccountStatus } from "../contracts/shared";
+import {
+  CODE_ACCOUNT_HANDLE_PATTERN,
+  type Principal,
+  type ServiceAccountKind,
+  type ServiceAccountOwnerWord,
+  type ServiceAccountStatus,
+} from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { findOwnAccounts } from "./own-accounts";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { ownerOfFound, ownerWordOf, serviceAccountKindDisplay } from "./service-account-kind";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
 type Entity =
@@ -21,6 +27,7 @@ export type PrincipalSearchEntry = {
   icon: string;
   description?: string;
   avatarHash?: string | null;
+  serviceAccountOwner?: ServiceAccountOwnerWord;
   serviceAccountKind?: ServiceAccountKind;
   badge?: string;
   /** A service account of the signed-in person, with only the access it is given. */
@@ -37,7 +44,7 @@ export type PrincipalSearchOptions = {
   kinds?: readonly ("user" | "group")[];
   serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
-  /** Finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
+  /** A filter, not the word of a result: finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
   serviceAccountOwner?: "organization";
   /** Also finds the signed-in person's own service accounts, before everything else. `"only"`: nothing but these. */
   ownAccounts?: boolean | "only";
@@ -86,14 +93,16 @@ export async function searchPrincipals(
   if (find && CODE_ACCOUNT_HANDLE_PATTERN.test(handle)) {
     const found = await find(handle, signal);
     if (found) {
-      const kind = found.display.serviceAccountKind ?? "code";
-      const display = serviceAccountKindDisplay(kind, t);
+      const owner = ownerWordOf(found.display) ?? "code";
+      const kind = found.display.serviceAccountKind ?? (owner === "code" ? "code" : undefined);
+      const display = serviceAccountKindDisplay({ serviceAccountOwner: owner, serviceAccountKind: kind }, t);
       entries.push({
         principal: found.principal,
         label: found.display.displayName,
         icon: `ti ${display.icon}`,
         description: found.description ?? display.label,
         avatarHash: found.display.avatarHash,
+        serviceAccountOwner: owner,
         serviceAccountKind: kind,
         badge: t.codeServiceAccount,
       });
@@ -133,6 +142,7 @@ export async function searchPrincipals(
         label: account.name,
         icon: "ti ti-robot",
         description: t.yourServiceAccount,
+        serviceAccountOwner: "person",
         own: true,
       });
     const data: { items: Entity[] } = response ? await response.json() : { items: [] };
@@ -158,7 +168,8 @@ export async function searchPrincipals(
         });
       else if (!options.serviceAccountFilter || options.serviceAccountFilter(e.serviceAccount)) {
         const account = e.serviceAccount;
-        const kind = serviceAccountKindDisplay(account.kind, t);
+        const owner = ownerWordOf(ownerOfFound(account));
+        const shown = serviceAccountKindDisplay(ownerOfFound(account), t);
         entries.push({
           principal: { type: "service_account", serviceAccountId: account.id },
           label: principalLabel(
@@ -168,14 +179,13 @@ export async function searchPrincipals(
             },
             locale,
           ),
-          // Resource-bound accounts often share a name; their binding tells them apart.
+          // Accounts of objects often share a name; their binding tells them apart.
           description:
-            account.kind === "resource_bound"
+            owner === "object"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : account.kind === null
-                ? t.organizationServiceAccount
-                : kind.label,
-          icon: `ti ${kind.icon}`,
+              : (shown.label ?? (owner === "person" ? t.organizationServiceAccount : undefined)),
+          icon: `ti ${shown.icon}`,
+          serviceAccountOwner: owner,
           serviceAccountKind: account.kind ?? undefined,
         });
       }

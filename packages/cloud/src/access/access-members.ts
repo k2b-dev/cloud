@@ -39,10 +39,7 @@ export const accessMemberEntries = (
             id: `service:${principal.serviceAccountId}`,
             name,
             kind: "service",
-            detail: member.atRest
-              ? t.atRestMark
-              : ((member.serviceAccountKind && serviceAccountKindDisplay(member.serviceAccountKind, t).label) ??
-                t.organizationServiceAccount),
+            detail: member.atRest ? t.atRestMark : (serviceAccountKindDisplay(member, t).label ?? t.organizationServiceAccount),
             role: member.atRest ? "" : role(member.permission),
           };
         case "authenticated":

@@ -1,7 +1,7 @@
 import { Combobox, type ComboboxOption, useLocale } from "@k2b/ui";
 import { createSignal, type JSX } from "solid-js";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import type { Principal, ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { Principal, ServiceAccountKind, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalKey } from "./principal-key";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
@@ -17,6 +17,8 @@ type Entity =
         id: string;
         name: string;
         kind: ServiceAccountKind;
+        /** Whose account it is. A Core from before this field leaves it out. */
+        serviceAccountOwner?: ServiceAccountOwnerWord;
         appId: string | null;
         resourceType: string | null;
         resourceId: string | null;
@@ -26,7 +28,13 @@ type Entity =
 /** A service account found by its handle, ready to become a row. */
 export type FoundServiceAccount = {
   principal: Principal;
-  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: {
+    displayName: string;
+    groupLabel?: string;
+    avatarHash?: string | null;
+    serviceAccountOwner?: ServiceAccountOwnerWord;
+    serviceAccountKind?: ServiceAccountKind;
+  };
   /** The server's line under the name, such as "Service account of a mailbox". */
   description?: string;
 };
@@ -46,7 +54,7 @@ export default function PrincipalPicker(props: {
   /** Optional directory filters for the resource's accepted credential kinds. */
   serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
-  /** Finds only service accounts of the organization, also those without a kind. */
+  /** A filter: finds only service accounts of the organization. Whose account a result is says `display.serviceAccountOwner`. */
   serviceAccountOwner?: "organization";
   /** Offers only the service accounts this returns `true` for, such as active accounts the resource can accept. */
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
@@ -69,10 +77,16 @@ export default function PrincipalPicker(props: {
    * accounts; the hit carries the "Service account" badge.
    */
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
-  /** `serviceAccountKind` is set for service accounts so a new row can show the same kind as the result. */
+  /** `serviceAccountOwner` and the older `serviceAccountKind` are set for service accounts, so a new row shows the same as the result. */
   onSelect: (
     principal: Principal,
-    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
+    display: {
+      displayName: string;
+      groupLabel?: string;
+      avatarHash?: string | null;
+      serviceAccountOwner?: ServiceAccountOwnerWord;
+      serviceAccountKind?: ServiceAccountKind;
+    },
   ) => void;
 }) {
   const locale = useLocale(),
@@ -123,6 +137,7 @@ export default function PrincipalPicker(props: {
             displayName: entry.label,
             groupLabel: entry.groupLabel,
             avatarHash: entry.avatarHash,
+            serviceAccountOwner: entry.serviceAccountOwner,
             serviceAccountKind: entry.serviceAccountKind,
           });
       }}

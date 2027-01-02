@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
-import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, Principal } from "../contracts/shared";
 import { readShellData } from "../ssr/shell-data";
 import type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
 import { accessDialogMessages } from "./access-dialog-messages";
@@ -29,15 +29,10 @@ import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
 import { levelKey, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { type AccountFacts, cannotManage, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
+import { type AccountFacts, cannotManage, isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 import { serviceAccountLine } from "./service-account-line";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
-/**
- * The service accounts that Code of an object or an app runs as. They never reach the search by name, only by their
- * handle. Their kind stays `code` when displayed.
- */
-export const isCodeAccount = (kind: ServiceAccountKind | undefined) => kind === "code";
 export const generalPrincipal = (principal: Principal) => principal.type === "authenticated" || principal.type === "public";
 /** The directory the search reads; it answers only with what the viewer may see. */
 const DIRECTORY = "/api/accounts/entities";
@@ -250,8 +245,8 @@ export function createAccessDialogState(
   };
   const isGeneralSwitch = (row: DraftRow) =>
     (row.principal.type === "authenticated" || row.principal.type === "public") && generalRow(row.principal.type)?.key === row.key;
-  const peopleRows = () => rows().filter((row) => !isCodeAccount(row.display.serviceAccountKind) && !isGeneralSwitch(row));
-  const objectAccountRows = () => rows().filter((row) => isCodeAccount(row.display.serviceAccountKind));
+  const peopleRows = () => rows().filter((row) => !isCodeAccount(row.display) && !isGeneralSwitch(row));
+  const objectAccountRows = () => rows().filter((row) => isCodeAccount(row.display));
   /** In read-only mode, who can change access: the people and groups that manage it, by name. */
   const readOnlyLine = () => {
     // The same managers the last-manager rule counts: unscoped, and not shadowed by a denial.
@@ -342,9 +337,7 @@ export function createAccessDialogState(
         };
       // Code acts with everything its level allows, not only with what it calls today.
       const codeDetail = (level: DraftLevel) =>
-        isCodeAccount(change.row.display.serviceAccountKind)
-          ? t().codeMayAll({ level: levelLabel(change.row.principal, level) })
-          : undefined;
+        isCodeAccount(change.row.display) ? t().codeMayAll({ level: levelLabel(change.row.principal, level) }) : undefined;
       if (change.kind === "add")
         return {
           tone: "add",
@@ -437,6 +430,7 @@ export function createAccessDialogState(
         displayName: saved.displayName ?? display.displayName,
         groupLabel: saved.groupLabel ?? display.groupLabel,
         avatarHash: saved.avatarHash !== undefined ? saved.avatarHash : display.avatarHash,
+        serviceAccountOwner: saved.serviceAccountOwner ?? display.serviceAccountOwner,
         serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
         serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
         serviceAccountHref: saved.serviceAccountHref ?? display.serviceAccountHref,
@@ -466,7 +460,7 @@ export function createAccessDialogState(
     const owned = ownerAndPauseLine({ serviceAccountOwnerName: row.display.serviceAccountOwnerName, atRest: resting }, access(), { yours });
     if (owned) return owned;
     // A service account of an object always reads as the server describes it, with its level.
-    if (row.principal.type === "service_account" && isCodeAccount(row.display.serviceAccountKind)) return accountLine(row);
+    if (row.principal.type === "service_account" && isCodeAccount(row.display)) return accountLine(row);
     if (row.entry && props.entryDetail) {
       const detail = props.entryDetail(row.entry);
       if (detail) return detail;
@@ -474,10 +468,9 @@ export function createAccessDialogState(
     if (row.principal.type === "user") return mails().get(row.principal.userId) ?? (options?.grouped ? "" : t().person);
     if (row.principal.type === "group") return options?.grouped ? "" : t().group;
     if (row.principal.type === "service_account")
-      return isCodeAccount(row.display.serviceAccountKind)
+      return isCodeAccount(row.display)
         ? t().serviceAccount
-        : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
-            (options?.grouped ? "" : t().serviceAccount));
+        : (serviceAccountKindDisplay(row.display, access()).label ?? (options?.grouped ? "" : t().serviceAccount));
     return "";
   };
   /**
@@ -601,7 +594,11 @@ export function createAccessDialogState(
   /** The new accounts that have no access when the dialog goes now. */
   const createdNotSaved = () => createdWithout((row) => row.entry !== undefined);
   /** How an own account is listed, before the server names it. */
-  const ownDisplay = (account: OwnAccount): DraftDisplay => ({ displayName: account.name, serviceAccountOwnerName: viewer?.name ?? "" });
+  const ownDisplay = (account: OwnAccount): DraftDisplay => ({
+    displayName: account.name,
+    serviceAccountOwner: "person",
+    serviceAccountOwnerName: viewer?.name ?? "",
+  });
   /** The owner can add a service account again whose entry gives no access now. */
   const canRenew = (row: DraftRow) =>
     Boolean(props.ownAccounts && canEdit() && row.entry?.atRest && row.next && !row.renewed && isYours(row));
