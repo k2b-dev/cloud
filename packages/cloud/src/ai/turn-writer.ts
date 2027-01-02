@@ -19,7 +19,7 @@ export const isLocalStep = (toolName: string): boolean =>
 
 /**
  * Whether a waiting tool call is a step on the computer of somebody else. Such a step is offered only to the person whose message
- * asked for it, because the client that finds it runs it there. Others who may use the chat see that it runs.
+ * asked for it. Others who may use the chat see that it runs.
  */
 export const isLocalStepOfOthers = (toolName: string, userId: string | null | undefined, stored: RequestActor | undefined): boolean => {
   const person = userFromActor(stored)?.id;

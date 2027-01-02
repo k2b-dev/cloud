@@ -106,7 +106,7 @@ one person, also in a shared chat:
   chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
 - **A step on a computer,** such as a command in `cld` or in an editor, is offered only to the person who
-  wrote the message. Everybody else sees that it runs.
+  wrote the message. In the chat, everybody else sees that it runs.
 - **An alarm** is changed only by the person who set it, because it sends with their rights. Everybody
   can delete it.
 - **Code that still runs** from an earlier answer ends as soon as Code of another person starts in the
