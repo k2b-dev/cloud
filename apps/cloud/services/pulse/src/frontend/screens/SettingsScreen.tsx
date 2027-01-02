@@ -1,5 +1,5 @@
 import { type AllowedLevel, principalKey } from "@k2b/cloud/access/ui";
-import { AccessList, openAccessDialog } from "@k2b/cloud/access/v2";
+import { AccessList, openAccessDialog, ServiceAccounts } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
@@ -461,6 +461,10 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
       if (!owner.signal.aborted) toast(t().accessChangedRefreshFailed, { status: "bad" });
     }
   };
+  // the accounts stand in the list of access too, and the base counts its members
+  const reload = async () => void (await Promise.all([load(), props.refreshBase().catch(() => undefined)]));
+  // the dialog can change what a service account may do, so their section reads them again
+  const [revision, setRevision] = createSignal(0);
   const levels = (): AllowedLevel[] => [
     { level: "read", label: t().view, icon: "ti-eye" },
     { level: "write", label: t().edit, icon: "ti-pencil" },
@@ -506,7 +510,10 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     } finally {
       setEditing(false);
     }
-    if (wrote && !owner.signal.aborted) await Promise.all([load(), props.refreshBase().catch(() => undefined)]);
+    if (wrote && !owner.signal.aborted) {
+      setRevision((current) => current + 1);
+      await reload();
+    }
   };
   return (
     <Show when={props.canAdmin} fallback={<Empty illustration={<Illustration name="lock" />} text={t().accessAdminsOnly} />}>
@@ -521,6 +528,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
           {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} objectAccounts />}
         </Show>
       </Section>
+      <ServiceAccounts type="pulse.base" id={props.base.id} revision={revision()} onChange={() => void reload()} />
     </Show>
   );
 }

@@ -110,7 +110,6 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
     initialRouteState: route,
     initialSources: await projectSources(sources.data),
     initialSourceScrapes: {},
-    initialSourceApiKeys: {},
     initialQueryCoverage: { base: true, baseData: true, sourceDetail: true },
     initialDateConfig: getDateConfig(c),
     initialNow: new Date().toISOString(),
@@ -150,11 +149,8 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
     const source = onPage ?? (alone?.ok && alone.data.baseId === baseId ? alone.data : null);
     if (!source) return { kind: "error", status: 404 };
     if (!onPage) props.initialOpenSource = (await projectSources([source]))[0];
-    const [scrapes, keys, minutes, alerts, history] = await Promise.all([
+    const [scrapes, minutes, alerts, history] = await Promise.all([
       pulseService.source.scrapes({ baseId, sourceId: source.id, user }),
-      source.kind === "http_ingest"
-        ? pulseService.source.apiKeys.list({ baseId, sourceId: source.id, user })
-        : Promise.resolve({ ok: true as const, data: [] }),
       source.kind === "metrics"
         ? pulseService.source.hour({ baseId, sourceId: source.id, user })
         : Promise.resolve({ ok: true as const, data: [] }),
@@ -165,8 +161,7 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
     props.initialSourceMinutes = { [route.sourceId]: minutes.ok ? minutes.data : [] };
     props.initialSourceAlerts = { [route.sourceId]: alerts.ok ? alerts.data : [] };
     props.initialSourceHistory = { [route.sourceId]: history.ok ? history.data : [] };
-    props.initialSourceApiKeys[route.sourceId] = keys.ok ? keys.data : [];
-    props.initialQueryCoverage.sourceDetail = scrapes.ok && keys.ok;
+    props.initialQueryCoverage.sourceDetail = scrapes.ok;
   }
   return { kind: "ok", baseName: base.data.name, sourceCount: sourceCount.data, workspaceProps: props };
 }

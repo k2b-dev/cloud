@@ -1,5 +1,5 @@
-import { sql } from "@k2b/cloud";
-import type { CapabilityExecutionContext, RequestActor, User } from "@k2b/cloud/contracts";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import type { CapabilityExecutionContext, CloudResourceRef, RequestActor, User } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
   type AccessSubject,
@@ -23,20 +23,29 @@ import {
   requestCaller,
 } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import type { SQLQuery } from "bun";
+import type { SQLQuery, TransactionSQL } from "bun";
 
 type Entry = { authority: RequestAuthority; ctx: PermissionContext; signal?: AbortSignal };
 export type UserScope = Entry & { id: string; user: User };
 export type ResourceScope = Entry & { subject: Extract<AccessSubject, { type: "service_account" }> };
 export type AccessScope = UserScope | ResourceScope;
 export const PULSE_APP_ID = "pulse";
-export const PULSE_BASE_RESOURCE_TYPE = "pulse_base";
-export const PULSE_SOURCE_RESOURCE_TYPE = "pulse_source";
+/** A base and a source as Cloud names them for their accounts: always with the short ID. */
+export const baseRef = (shortId: string): CloudResourceRef => ({ type: `${PULSE_APP_ID}.base`, id: shortId });
+export const sourceRef = (shortId: string): CloudResourceRef => ({ type: `${PULSE_APP_ID}.source`, id: shortId });
 
 /** The short ID of the source that the calling account belongs to. Such an account sends to its source and reads nothing. */
 export const sourceOfAccount = (authority: RequestAuthority): string | null => {
   const object = objectOfAccount(authority);
-  return object?.type === `${PULSE_APP_ID}.${PULSE_SOURCE_RESOURCE_TYPE}` ? object.id : null;
+  return object?.type === sourceRef(object.id).type ? object.id : null;
+};
+
+/** The scopes that let a sign-in send measurements. */
+export const SENDING_SCOPES = ["pulse:ingest", "write", "admin"] as const;
+/** Whether the sign-in itself allows to send. An API key sets no limit, an OAuth sign-in has to name one of the scopes. */
+export const signInMaySend = (authority: RequestAuthority): boolean => {
+  const { credential } = requestCaller(authority);
+  return credential !== null && (credential.scopes === null || SENDING_SCOPES.some((scope) => credential.scopes?.includes(scope)));
 };
 
 /** The account that acts, as Pulse stores it: a person as `user`. Whose rights apply is another question. */
@@ -118,12 +127,12 @@ const baseGrants = defineFactLoader<string, PermissionLevel>({
 const baseRule = defineRule({ name: "pulse.base", loader: baseGrants, decide: (level) => level });
 type Minimum = Exclude<PermissionLevel, "none">;
 export const baseIdFor = <L extends Minimum>(proof: Authorized<typeof baseRule, L>, minimum: L) => authorizedId(proof, baseRule, minimum);
-export const authorizeBase = <L extends Minimum>(id: string, scope: AccessScope, minimum: L, db: typeof sql = sql) => {
-  const ctx = db === sql ? scope.ctx : createPermissionContext(scope.authority, { app: PULSE_APP_ID, db, signal: scope.signal });
-  return ctx.require(baseRule, id, minimum, err.forbidden("Access denied"));
-};
+const contextIn = (scope: AccessScope, db: typeof sql) =>
+  db === sql ? scope.ctx : createPermissionContext(scope.authority, { app: PULSE_APP_ID, db, signal: scope.signal });
+export const authorizeBase = <L extends Minimum>(id: string, scope: AccessScope, minimum: L, db: typeof sql = sql) =>
+  contextIn(scope, db).require(baseRule, id, minimum, err.forbidden("Access denied"));
 export const mayAdministerBase = async (id: string, scope: AccessScope) => (await authorizeBase(id, scope, "admin")).ok;
-export const baseLevel = (id: string, scope: AccessScope) => scope.ctx.level(baseRule, id);
+export const baseLevel = (id: string, scope: AccessScope, db: typeof sql = sql) => contextIn(scope, db).level(baseRule, id);
 
 // This is a partial projection. A single unreadable member list must not hide the other bases.
 export const adminBaseIdsAmong = async (scope: AccessScope, ids: readonly string[]) => {
@@ -165,6 +174,13 @@ export const listBaseIdsVisibleTo = async (
   `;
   return rows.map((row) => row.id);
 };
+
+/**
+ * For every request that locks a base. A change of access holds an account and then waits for the base, while the deletion of
+ * a base holds the base and then waits for its accounts. When PostgreSQL ends one of the requests that wait, the answer is
+ * 409 and the person can try again.
+ */
+export const baseTransaction = <T>(run: (tx: TransactionSQL) => Promise<T>): Promise<T> => busyOnLockConflict(() => sql.begin(run));
 
 export const requireBaseActive = async (baseId: string, db: typeof sql = sql): Promise<Result<void>> => {
   const [base] = await db`SELECT id FROM pulse.bases WHERE id=${baseId}::uuid FOR SHARE`;

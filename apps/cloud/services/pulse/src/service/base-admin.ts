@@ -10,7 +10,7 @@ import { baseStoreStatus, insertBaseStore } from "../store/base-status";
 import { BaseOperationSuperseded, baseStore } from "../store/base-store";
 import { verifyBaseCheckpoint } from "../store/maintenance";
 import { requireStoreAdmin, type StoreIdentity } from "../store/service";
-import { type AccessScope, authorizeBase, baseIdFor } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor, baseTransaction } from "./access-control";
 import { submitBaseLifecycleJob } from "./base-lifecycle";
 import { readBasePolicy } from "./base-policy";
 import { iso } from "./telemetry-values";
@@ -36,7 +36,7 @@ export const retryBase = async (baseId: string, scope: AccessScope): Promise<Res
 };
 const retryInternal = async (baseId: string, scope?: AccessScope): Promise<Result<void>> => {
   const policy = await readBasePolicy();
-  const result = await sql.begin(async (tx) => {
+  const result = await baseTransaction(async (tx) => {
     const [base] = await tx<{ short_id: string }[]>`SELECT short_id FROM pulse.bases WHERE id=${baseId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Pulse base"));
     let target = baseId;
@@ -135,7 +135,7 @@ export const updateBaseLimits = async (identity: StoreIdentity, id: string, inpu
   if (!parsed.success) throw new BaseAdminError("INVALID_INPUT");
   const v = parsed.data,
     l = v.limits;
-  const updated = await sql.begin(async (tx) => {
+  const updated = await baseTransaction(async (tx) => {
     await tx`SELECT id FROM pulse.bases WHERE id=${base.id}::uuid FOR UPDATE`;
     const rows =
       await tx`UPDATE pulse.base_stores SET queries_per_hour=COALESCE(${l?.queriesPerHour ?? null},queries_per_hour),profile=COALESCE(${v.profile ?? null},profile),values_per_minute=COALESCE(${l?.valuesPerMinute ?? null},values_per_minute),bytes_per_minute=COALESCE(${l?.bytesPerMinute ?? null},bytes_per_minute),storage_bytes=COALESCE(${l?.storageBytes ?? null},storage_bytes),max_series=COALESCE(${l?.maxSeries ?? null},max_series),max_event_kinds=COALESCE(${l?.maxEventKinds ?? null},max_event_kinds),max_state_keys=COALESCE(${l?.maxStateKeys ?? null},max_state_keys),reconcile_needed=true,updated_at=now() WHERE base_id=${base.id}::uuid RETURNING base_id`;
@@ -169,7 +169,7 @@ export const adminBaseAction = async (identity: StoreIdentity, id: string, actio
       throw new BaseAdminError("STORE_UNAVAILABLE", 503);
     }
   } else {
-    const changed = await sql.begin(async (tx) => {
+    const changed = await baseTransaction(async (tx) => {
       await tx`SELECT id FROM pulse.bases WHERE id=${base.id}::uuid FOR UPDATE`;
       return tx`UPDATE pulse.base_stores SET reset_generation=reset_generation+1,state='clearing',operation='clear',schema_version=0,pending_checkpoint_id=NULL,attempts=0,updated_at=now() WHERE base_id=${base.id}::uuid AND state='active' RETURNING base_id`;
     });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccounts } from "@k2b/cloud/services";
-import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { baseStore } from "../store/base-store";
 import { identityOf, personIdentity, userScope } from "./access.test-fixture";
 import { applyAlertEvaluation, claimDueAlert, evaluateDueAlerts, releaseCancelledAlert } from "./alert-evaluator";
@@ -17,6 +17,8 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
   beforeAll(async () => {
     database = await useMigratedDatabase("pulse_alert_rules");
+    // Only Pulse itself can end the accounts of its objects.
+    await initializeTestPlatform("pulse");
   }, 30_000);
   afterAll(async () => {
     if (database) {

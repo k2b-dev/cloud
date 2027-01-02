@@ -18,7 +18,7 @@ import {
   validateEventSensitive,
   validateResourceIdentity,
 } from "../telemetry-contract";
-import { type AccessScope, authorizeBase, baseIdFor, requireBaseWritable } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor, requireBaseWritable, signInMaySend } from "./access-control";
 import {
   type IngestStore,
   type PlannedStates,
@@ -32,7 +32,7 @@ import {
 import { type IngestQuota, ingestQuota, type QuotaError } from "./ingest-quota";
 import { MetricSeriesLimitError } from "./metric-cardinality";
 import { type OwnedIngestIdentity, requireOwnedIngestSource } from "./owned-ingest";
-import { PULSE_INGEST_SCOPE, resolveIngestSource } from "./source-management";
+import { resolveIngestSource } from "./source-management";
 import { recordStoreOutage } from "./store-health";
 
 const log = logger("pulse:ingest");
@@ -473,8 +473,7 @@ export const ingestByApiKey = async (params: {
   requestBytes?: number;
   locale?: string;
 }): Promise<IngestResult> => {
-  if (!params.authority.scopes.some((s) => [PULSE_INGEST_SCOPE, "write", "admin"].includes(s)))
-    return fail(err.forbidden("API key cannot ingest Pulse data"));
+  if (!signInMaySend(params.authority)) return fail(err.forbidden("API key cannot ingest Pulse data"));
   const source = await resolveIngestSource(params.authority);
   if (!source.ok) return source;
   return ingestBatch({

@@ -24,11 +24,11 @@ test.each(failures)("#6/#8 POST /api/pulse/ingest carries Retry-After for $code"
       status: "active",
       delegatedUserId: null,
       appId: "pulse",
-      resourceType: "pulse_source",
+      resourceType: "source",
       resourceId: "Src001",
       createdBy: null,
       createdAt,
-      ...accountOf("pulse.pulse_source", "Src001"),
+      ...accountOf("pulse.source", "Src001"),
     },
     credential: {
       id: accountId,
