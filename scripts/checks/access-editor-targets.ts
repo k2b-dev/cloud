@@ -41,6 +41,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
       }
     }
   };
+  /** A text is the same with either quotes, in braces or without them. */
+  const written = (value: ts.Node) => (ts.isStringLiteralLike(value) ? JSON.stringify(value.text) : value.getText(tree));
   // Last write wins: an opaque later spread may erase even an explicit target.
   type Fields = { values: Map<string, string>; unknown: boolean };
   const fields = (expression: ts.Expression | undefined, seen = new Set<ts.Node>()): Fields => {
@@ -69,7 +71,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
         for (const [key, value] of spread.values) result.set(key, value);
       } else if (prop.name) {
         const name = prop.name.getText(tree).replaceAll(/['"]/g, "");
-        const value = ts.isPropertyAssignment(prop) ? prop.initializer.getText(tree) : name;
+        const value = ts.isPropertyAssignment(prop) ? written(prop.initializer) : name;
         result.set(name, value);
       }
     }
@@ -97,11 +99,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
             if (spread.unknown) props.clear();
             for (const [key, value] of spread.values) props.set(key, value);
           } else {
-            const value = prop.initializer;
-            props.set(
-              prop.name.getText(tree),
-              value && ts.isJsxExpression(value) ? (value.expression?.getText(tree) ?? "true") : (value?.getText(tree) ?? "true"),
-            );
+            const value = prop.initializer && ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer;
+            props.set(prop.name.getText(tree), value ? written(value) : "true");
           }
         }
         const disabled =
