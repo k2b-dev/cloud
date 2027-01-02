@@ -27,6 +27,18 @@ test("rules storage quota refusal resolves to localized storage guidance", async
   }
 });
 
+test("only a changed schema says that the table changed; another change in the way says to try again", async () => {
+  const fetch = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ code: "CONFLICT" }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ code: "CONFLICT", retryable: true }, { status: 409 }));
+  try {
+    expect(await rulesApi.save("base", "entries", 7, {})).toEqual({ ok: false, reason: "changedMeanwhile" });
+    expect(await rulesApi.save("base", "entries", 7, {})).toEqual({ ok: false, reason: "failed" });
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 test("rules capacity refusal resolves to administrator guidance in both locales", async () => {
   const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));
   try {

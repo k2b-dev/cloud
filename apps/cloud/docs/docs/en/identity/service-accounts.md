@@ -1127,6 +1127,11 @@ Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
 for an account with all rights of this person, and to the account itself for every
 other one.
 
+People who manage a Grids base
+[create its accounts in its settings](/en/apps/grids/guide#give-a-program-access-to-a-base).
+While the base is in the trash, its accounts do not reach it. Deleting it permanently
+deletes them with their API keys.
+
 ### What belongs to a person in Dashboard, Weather, Tools and Accounts
 
 These things belong to a person:

@@ -5,7 +5,7 @@ section: Work
 order: 141
 description: Create a sample base, share tables, save records, and recover changes safely.
 tags: [grids, guide, records, tables]
-updated: 2026-12-24
+updated: 2027-01-01
 ---
 
 # Work with Grids bases
@@ -47,7 +47,7 @@ query into the editor. Run it explicitly to get fresh results.
 ## Give people access
 
 Open the base's **Settings → Access → Edit access**. Add the person, group, or
-account and save. Everyone listed can read every table; a filtered view does
+account and save. Whoever has access can read every table; a filtered view does
 not restrict that access. To show people only their own records, such as their
 bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 
@@ -62,6 +62,42 @@ belongs to a person, the list shows that person's name. Only managers change
 access. Grant another manager before removing the last one. Base-owned Code gets
 no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).
+
+The list marks an entry as **Paused** while it gives no access. A service account of a
+person is paused, for example, while that person's own entry no longer allows
+**Manage**, even if they still manage the base through a group. Only the person who
+owns such an account can add it.
+
+## Give a program access to a base
+
+A scale, a script, or an import gets a service account that belongs to the base. It
+keeps working when the person who created it leaves.
+
+1. As a manager of the base, open **Settings → Access → Service accounts**.
+2. Choose **New service account**, give it a name, and choose the lowest level that
+   works.
+3. Copy the API key and store it in the program. Grids shows the key only once.
+
+The section shows each account with its level and, if it has an API key, the end of the
+key and its last use. If the base has Code, its account is in the same list, and you can
+only read it there.
+
+The account uses views, search, queries, and records of this base as its level allows.
+It can also read and change other bases that somebody shares with it, for example to
+copy records, with at most **Edit**. It cannot create a base. With **Manage**, it can
+also change the tables and the access of its own base, but not its service accounts.
+
+While the base is in the trash, its accounts do not reach it. They work again after
+somebody restores it. Deleting the base permanently ends its accounts and their API
+keys everywhere. An imported file or a template brings no account of another base. Code
+from a template gets a new account at the new base.
+
+On the command line, use
+[`cld service-accounts`](/en/docs/identity/resource-api-keys) with the type
+`grids.base` and the ID of the base. With your personal API key you can list and change
+the accounts and create one without a key (`add --no-key`). To create an API key or
+delete an account, sign in yourself. A sign-in with scopes never gets more than they
+allow.
 
 ## Work with tables and records
 
@@ -200,7 +236,8 @@ A finalized record cannot go to trash.
 
 Deleting a base moves it with its tables and records to the installation's trash.
 An administrator can restore it, subject to retention and holds. Permanent
-removal from trash is separate from erasing historical values. Expiration alone
+removal from trash also ends the [service accounts of the base](#give-a-program-access-to-a-base).
+It is separate from erasing historical values. Expiration alone
 erases nothing. See [Grids trash](/en/docs/reference/grids-trash).
 
 ## Export and import a base

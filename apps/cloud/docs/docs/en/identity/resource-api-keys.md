@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Resource API keys
@@ -282,6 +282,10 @@ The `id` may change while the page is open. The section then shows the accounts 
 object, and an open dialog closes, because it belongs to the object it was opened at. Keep
 the chosen object in the address and change it with `navigate()` or `listenPopState()` from
 `@k2b/ssr/nav`. Then Back asks first if a new key or something typed would be lost.
+
+If something else on your page can change what the accounts may do, such as the access
+dialog, pass a new value in `revision` after the change. The section then reads its accounts
+again. An open dialog stays, also one that shows a new key.
 
 Texts, dates and times follow the language and the time zone of the person.
 

@@ -138,7 +138,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
     } catch (error) {
       const changed = error instanceof TrashError && error.status === 409;
       // one sentence; the toast's action reloads the list
-      toast(changed ? t().reviewChanged : t().destroyFailed, {
+      toast(error instanceof TrashError && error.busy ? t().busy : changed ? t().reviewChanged : t().destroyFailed, {
         status: "bad",
         action: { label: t().reloadList, onClick: () => void reload() },
       });
