@@ -145,6 +145,14 @@ const PREFS = {
   about: { name: "Mira", role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.", answerStyle: "short" as const },
   updatedAt: FIXTURE_NOW,
 };
+/** The models a person may use, as the server answers for the settings. */
+const PEOPLE_MODELS = {
+  status: "ok" as const,
+  selection: null,
+  effectiveDefault: { class: "balanced" as const },
+  classes: [{ class: "balanced" as const, variantId: "standard" }],
+  options: MODELS,
+};
 /**
  * The chat of the side panel mockup's "Normal" state: the draft's turn (`turn4`) reads the invoice and stores the
  * draft, so its work line, and the head of its result under Now, say what it did.
