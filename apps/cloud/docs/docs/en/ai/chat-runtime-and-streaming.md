@@ -119,6 +119,23 @@ one person, also in a shared chat:
 Everybody who may use the agent hears of changes in its chats at once. In a private chat only its
 person does.
 
+### When a person loses access
+
+An open window shows nothing more of a chat as soon as its person may no longer use the agent. It does
+not matter how they lose it: a grant ends, they leave a group, a group leaves another group, their
+account is locked, expires, or is deleted, their session ends, or somebody deletes the agent. Cloud asks
+the rule for chats again right after the change. Nothing of the chat reaches the window after that,
+also nothing that was written before. Two cases take longer:
+
+- A change that comes with a full sync of an account source counts within 5 seconds.
+- If the message about the change gets lost, such as during a failure of the broker, the connection
+  ends or asks the rule again after 50 seconds at the latest.
+
+The page takes away the chat, its files, and its waiting messages, and says that the person has no
+access any more. What they have not sent stays with them: they can copy the text from the input, and
+save or discard a recording. When they get the access back, the chat opens again with everything that
+was written meanwhile.
+
 ## The draft belongs to the person who writes it
 
 The text in the input belongs to a chat and to the person who writes it. The server

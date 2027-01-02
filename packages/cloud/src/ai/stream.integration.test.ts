@@ -20,6 +20,7 @@ import { aiConversations } from "./store";
 import {
   type AiLiveTopicEvent,
   aiStreamTopic,
+  createAiConversationStreamResponse,
   publishAiSuggestionSaved,
   publishAiTurnInterrupt,
   publishAiWireEvent,
@@ -443,6 +444,94 @@ suite("AI conversation stream repair", () => {
       await meter.close();
     }
   });
+
+  /** A window on the chat whose access the test decides, and that reads only when the test says so. */
+  const openWindow = (chat: AiConversation, check: () => Promise<boolean>) => {
+    let changed = () => {};
+    const abort = new AbortController();
+    const response = createAiConversationStreamResponse({
+      conversation: chat,
+      originViewer: { locale: "en" },
+      signal: abort.signal,
+      heartbeatMs: 0,
+      revalidate: check,
+      subscribeAccess: (heard) => {
+        changed = heard;
+        return () => {};
+      },
+    });
+    cleanup.push(async () => abort.abort());
+    const reader = response.body!.getReader();
+    /** The next piece, or how the stream ended. */
+    const read = async () => {
+      try {
+        const { done, value } = await reader.read();
+        return done ? "closed" : new TextDecoder().decode(value);
+      } catch {
+        return "cut";
+      }
+    };
+    return { read, changed: () => changed() };
+  };
+
+  test("a window that loses the chat gets nothing anymore that was written before and not read yet", async () => {
+    const chat = await createChat();
+    const { event } = await startTurn(chat);
+    let may = true;
+    const ben = openWindow(chat, async () => may);
+    const anna = openWindow(chat, async () => true);
+    expect(await ben.read()).toContain("event: state");
+    expect(await anna.read()).toContain("event: state");
+
+    const written = spyOn(ReadableStreamDefaultController.prototype, "enqueue");
+    cleanup.push(async () => written.mockRestore());
+    await publishAiWireEvent(event(1, { type: "block_delta", blockId: "text", blockKind: "text", delta: "for both" }));
+    await publishAiWireEvent(event(2, { type: "block_delta", blockId: "text", blockKind: "text", delta: "for Anna" }));
+    // Each of the two events lies in both streams, and neither window has read one.
+    const lying = () => written.mock.calls.filter(([chunk]) => new TextDecoder().decode(chunk as Uint8Array).includes("for ")).length;
+    for (const deadline = Date.now() + 10_000; lying() < 4; await Bun.sleep(5)) if (Date.now() > deadline) throw new Error("Not written");
+    expect(await ben.read()).toContain("for both");
+
+    may = false;
+    ben.changed();
+    await Bun.sleep(0);
+    expect(await ben.read()).toBe("cut");
+    expect(await anna.read()).toContain("for both");
+    expect(await anna.read()).toContain("for Anna");
+  }, 20_000);
+
+  test("an event waits for the answer to the last change, not for the one before it", async () => {
+    const chat = await createChat();
+    const { event } = await startTurn(chat);
+    const answers: PromiseWithResolvers<boolean>[] = [];
+    let asked = 0;
+    const ben = openWindow(chat, () => {
+      if (++asked === 1) return Promise.resolve(true);
+      const answer = Promise.withResolvers<boolean>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    expect(await ben.read()).toContain("event: state");
+
+    ben.changed();
+    const next = ben.read();
+    const written = spyOn(ReadableStreamDefaultController.prototype, "enqueue");
+    cleanup.push(async () => written.mockRestore());
+    const reached = openWindow(chat, async () => true);
+    expect(await reached.read()).toContain("event: state");
+    await publishAiWireEvent(event(1, { type: "block_delta", blockId: "text", blockKind: "text", delta: "held" }));
+    expect(await reached.read()).toContain("held");
+    await Bun.sleep(50);
+    // The second change comes while the first is still being asked about.
+    ben.changed();
+    expect(answers).toHaveLength(1);
+    answers[0]!.resolve(true);
+    await Bun.sleep(50);
+    expect(answers).toHaveLength(2);
+    expect(written.mock.calls.filter(([chunk]) => new TextDecoder().decode(chunk as Uint8Array).includes("held"))).toHaveLength(1);
+    answers[1]!.resolve(false);
+    expect(await next).toBe("cut");
+  }, 20_000);
 
   test("a lost live event: the stream sends the saved state once it holds the next event, then continues without a hole", async () => {
     const chat = await createChat();

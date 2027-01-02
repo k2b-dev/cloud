@@ -1,12 +1,13 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { usesOwnerRights } from "../../access/service-account-facts";
+import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { createAccess, deleteAccess, type Principal, type ResourceAccess, renewAccess, updateAccess } from "../../server/services/access";
 import { resolveDisplayNames } from "../../server/services/access-display";
 import { accessRevision } from "../../server/services/access-revision";
 import { type AiAccessEntry, linkAccess, linkedAccessId, listAccessEntries } from "../access-entries";
-import { type AgentCaller, changeAgent, lockManagedAgent, orRefuse, refuse } from "./agent-changes";
+import { type AgentCaller, type AgentChange, changeAgent, lockManagedAgent, orRefuse, refuse } from "./agent-changes";
 import type { Agent, AgentAccessLevel } from "./contracts";
 import { AGENT_KINDS, agentKindOf } from "./kinds";
 
@@ -50,6 +51,13 @@ const checkRevision = async (agentId: string, expected: string | undefined, db: 
 const accessIdOf = ({ shortId, id }: { shortId: string; id: string }) => sql`(SELECT entry.access_id FROM ai.agent_access entry
   JOIN ai.agents agent ON agent.id = entry.agent_id WHERE agent.short_id = ${shortId} AND entry.short_id = ${id})`;
 
+/** Changes who may use the agent. Open windows hear it right after the commit, so whoever lost the agent sees nothing more. */
+const changeAccess = async <T>(run: AgentChange<T>, caller: AgentCaller): Promise<Result<T>> => {
+  const changed = await changeAgent(run, caller.locale);
+  if (changed.ok) wakeIdentityAccessChanged();
+  return changed;
+};
+
 /** Writes an entry without asking who may do it. The caller has locked the agent. */
 export const addAgentGrant = async (
   tx: SQL,
@@ -75,7 +83,7 @@ export const grantAgentAccess = async (
   caller: AgentCaller,
 ): Promise<Result<AgentGrant>> => {
   const { principal, permission } = params;
-  const granted = await changeAgent(async (tx) => {
+  const granted = await changeAccess(async (tx) => {
     const agent = await lockManagedAgent(tx, caller, params.shortId, { principal });
     if (!AGENT_KINDS[agentKindOf(agent)].shareable) return refuse(err.badInput("The agent of a person cannot be shared"));
     await checkRevision(agent.id, params.expectedRevision, tx);
@@ -91,7 +99,7 @@ export const grantAgentAccess = async (
     } else id = await addAgentGrant(tx, agent.id, { principal, permission });
     const entry = (await entriesOf(agent.id, tx)).find((item) => item.id === id);
     return entry ? ok(entry) : fail(err.internal("Failed to read the new entry"));
-  }, caller.locale);
+  }, caller);
   if (!granted.ok) return granted;
   const [entry] = await resolveDisplayNames([granted.data], { canManageTarget: true, locale: caller.locale });
   return entry ? ok(entry) : granted;
@@ -102,7 +110,7 @@ export const updateAgentAccess = (
   params: GrantChange & { id: string; permission: AgentAccessLevel },
   caller: AgentCaller,
 ): Promise<Result<void>> =>
-  changeAgent<void>(async (tx) => {
+  changeAccess<void>(async (tx) => {
     const agent = await lockManagedAgent(tx, caller, params.shortId, { accessId: accessIdOf(params) });
     await checkRevision(agent.id, params.expectedRevision, tx);
     const entry = (await entriesOf(agent.id, tx)).find((item) => item.id === params.id);
@@ -111,14 +119,14 @@ export const updateAgentAccess = (
     const refusal = await refusalFor(agent, entry.principal, params.permission, tx);
     if (refusal) return refuse(refusal);
     return ok(orRefuse(await updateAccess({ id: accessId, permission: params.permission }, tx)));
-  }, caller.locale);
+  }, caller);
 
 /** Takes an entry away. `id` is the one from the list. */
 export const revokeAgentAccess = (params: GrantChange & { id: string }, caller: AgentCaller): Promise<Result<void>> =>
-  changeAgent<void>(async (tx) => {
+  changeAccess<void>(async (tx) => {
     const agent = await lockManagedAgent(tx, caller, params.shortId, { accessId: accessIdOf(params) });
     await checkRevision(agent.id, params.expectedRevision, tx);
     const accessId = await linkedAccessId("agent", agent.id, params.id, tx);
     if (!accessId) return refuse(err.notFound("Access entry"));
     return ok(orRefuse(await deleteAccess({ id: accessId }, tx)));
-  }, caller.locale);
+  }, caller);

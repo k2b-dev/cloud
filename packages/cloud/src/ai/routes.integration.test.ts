@@ -1308,18 +1308,19 @@ const readFirstEvent = async (reader: StreamReader): Promise<AiStreamEvent> => {
   return JSON.parse(data!.slice(5)) as AiStreamEvent;
 };
 
-/** Drains the stream until the server ends it or the deadline passes. */
+/** Drains the stream until the server ends it, in whatever way, or the deadline passes. */
 const readUntilClosed = async (reader: StreamReader, deadlineMs: number): Promise<{ closed: boolean; bytes: number }> => {
   const deadline = Date.now() + deadlineMs;
   let bytes = 0;
   while (true) {
     const remaining = deadline - Date.now();
-    const next = remaining > 0 ? await Promise.race([reader.read(), Bun.sleep(remaining).then(() => null)]) : null;
+    const next =
+      remaining > 0 ? await Promise.race([reader.read().catch(() => "cut" as const), Bun.sleep(remaining).then(() => null)]) : null;
     if (!next) {
       await reader.cancel().catch(() => undefined);
       return { closed: false, bytes };
     }
-    if (next.done) return { closed: true, bytes };
+    if (next === "cut" || next.done) return { closed: true, bytes };
     bytes += next.value.byteLength;
   }
 };
