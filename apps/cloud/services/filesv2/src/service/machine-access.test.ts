@@ -108,6 +108,9 @@ test.each<[string, RequestActor, object]>([
 ])("a link of %s stores this sign-in and its end", (_name, caller, stored) => {
   expect(linkCredential(filesActor(caller))).toEqual({ scopes: ["read"], ...stored } as ReturnType<typeof linkCredential>);
 });
+test("a link of Code stores the limit of its account, because nobody signed in", () => {
+  expect(linkCredential(filesActor(callers.Code)).scopes).toEqual(["read", "write"]);
+});
 test("a link of a key without a limit stores an empty list, which the key itself explains later", () => {
   expect(linkCredential(filesActor({ ...program, scopes: [], unscoped: true })).scopes).toEqual([]);
 });

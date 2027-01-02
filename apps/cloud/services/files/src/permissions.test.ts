@@ -48,7 +48,10 @@ const program = (facts: Facts): RequestAuthority => {
   };
 };
 const signedIn = (sessionKind?: "app"): RequestAuthority => {
-  const actor: RequestActor = { kind: "user", user: person, ...(sessionKind ? { sessionKind } : {}) };
+  // The Cloud app on a phone never brings the role of an administrator.
+  const actor: RequestActor = sessionKind
+    ? { kind: "user", user: { ...person, roles: ["user"] }, sessionKind }
+    : { kind: "user", user: person };
   return { actor, accessSubject: { type: "user", userId: person.id }, credentialKind: "session", scopes: [] };
 };
 
@@ -61,8 +64,7 @@ const asAccount = { type: "service_account", id: ACCOUNT, name: "technical-name"
 /** The caller, whether Files lets them in, whether the role of an administrator counts, and the name in the history. */
 test.each<[string, RequestAuthority, boolean, boolean, object]>([
   ["a person in the browser", signedIn(), true, true, asPerson],
-  // Sign-in takes the role away from the phone already.
-  ["the Cloud app on a phone", signedIn("app"), true, true, asPerson],
+  ["the Cloud app on a phone", signedIn("app"), true, false, asPerson],
   [
     "a program with all rights of a person",
     program({ kind: "user_delegated", owner: personal, access: "owner", managedBy: null }),

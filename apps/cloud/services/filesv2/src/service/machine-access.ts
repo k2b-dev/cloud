@@ -574,7 +574,8 @@ export const linkCredential = (actor: FilesActor): Required<LinkCredential> => {
   const { credential } = requestCaller(actor.authority);
   const callEnd = ("credentialExpiresAt" in actor && actor.credentialExpiresAt) || null;
   return {
-    scopes: credential?.scopes ?? [],
+    // Nobody signed in for Code, whose link stores the limit of its account.
+    scopes: credential?.scopes ?? (actor.kind === "service_account" ? actor.scopes : []),
     credentialId: credential?.kind === "api_key" ? credential.id : null,
     oauthClientId: credential?.kind === "oauth" ? credential.id : null,
     credentialExpiresAt: credential?.expiresAt ?? (credential?.kind === "api_key" ? null : callEnd),
