@@ -856,7 +856,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (submissionChecking()) return;
     setSubmissionChecking(true);
     try {
-      for (const id of Object.keys(chat.uncertainSubmissions())) {
+      // Only the chats that the notice names. What the person wrote in a chat that they lost and left goes nowhere unseen.
+      for (const id of Object.keys(uncertainSends())) {
         if ((await (retry ? chat.retrySubmission(id) : chat.reconcileSubmission(id))) !== "accepted") continue;
         setAcceptedSubmissions((ids) => [...ids, id]);
       }

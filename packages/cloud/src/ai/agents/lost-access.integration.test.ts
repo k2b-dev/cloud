@@ -63,6 +63,10 @@ type Told = { changeId: string; at: number }[];
 const UNTOLD = Number.POSITIVE_INFINITY;
 /** How long an open window may still show what is new after the change that takes the access away, as the documentation says. */
 const RIGHT_AFTER_MS = 1_000;
+/** What the live updates say about their own connection, and nothing about a chat. */
+const ABOUT_THE_CONNECTION = ["ready", "progress", "resync"];
+/** The chat in the news by which a test knows that everything before it has passed a window. */
+const PASSED = { shortId: "Passed" };
 const done = async <T extends { ok: boolean }>(run: Promise<T>) => {
   const result = await run;
   if (!result.ok) throw new Error(JSON.stringify(result));
@@ -182,7 +186,7 @@ suiteFor(
   const openWindow = async (who: Person, chat?: Chat) => {
     const abort = new AbortController();
     const socket = new BunWebSocket(`${server.url.href.replace("http", "ws")}api/ai/live`, { headers: who.headers });
-    const frames: { t: string; at: number; news: { changeId: string; conversationId: string } | null }[] = [];
+    const frames: { t: string; at: number; data: unknown; news: { changeId: string; conversationId: string } | null }[] = [];
     const seen = { answer: "", answerEnded: 0, socketEnded: 0 };
     /** When each piece of the answer came. */
     const arrived: number[] = [];
@@ -192,7 +196,7 @@ suiteFor(
       const { t, data } = JSON.parse(String(message.data)) as { t: string; data?: unknown };
       const parsed = t === "event" ? AiInvalidationSchema.safeParse(data) : null;
       const { changeId, conversationId } = parsed?.data ?? { changeId: "", conversationId: undefined };
-      frames.push({ t, at, news: conversationId ? { changeId, conversationId } : null });
+      frames.push({ t, at, data, news: conversationId ? { changeId, conversationId } : null });
     };
     socket.onclose = () => {
       seen.socketEnded = performance.now();
@@ -222,22 +226,27 @@ suiteFor(
       await until("the answer so far", () => seen.answer.includes("event: state"));
     }
     await until("the live updates", () => frames.some(({ t }) => t === "ready"));
+    const news = () => frames.flatMap(({ news }) => (news ? [news.conversationId] : []));
     return {
       seen,
       close,
-      news: () => frames.flatMap(({ news }) => (news ? [news.conversationId] : [])),
+      news,
+      /** Tells this person something of their own and waits for it. Everything that was told before has passed the window then. */
+      passed: async () => {
+        await tell(`u:${who.id}`, PASSED);
+        await until("the own news", () => news().includes(PASSED.shortId));
+      },
       /** How often the page was told to read everything again. */
       reloads: () => frames.filter(({ t }) => t === "resync").length,
       /** The pieces of the answer in the order in which they came. */
       pieces,
-      /** What came after this moment: pieces of the answer, and news of these changes. */
-      after: (moment: number, told: Told) => {
-        const changes = new Set(told.map(({ changeId }) => changeId));
-        return {
-          pieces: pieces().filter((_, position) => arrived[position]! > moment),
-          news: frames.filter(({ at, news }) => at > moment && news !== null && changes.has(news.changeId)).length,
-        };
-      },
+      /** What came after this moment: pieces of the answer, and every live update, whoever wrote it and whatever it says. */
+      after: (moment: number) => ({
+        pieces: pieces().filter((_, position) => arrived[position]! > moment),
+        told: frames
+          .filter(({ t, at, news }) => at > moment && !ABOUT_THE_CONNECTION.includes(t) && news?.conversationId !== PASSED.shortId)
+          .map(({ t, data }) => data ?? t),
+      }),
       /**
        * Goes through the news of these changes as they came, and fails when one comes twice or out of order. A change can be
        * missing only when the page was told to read everything again once it was published. `last` is the last one that came,
@@ -404,21 +413,23 @@ suiteFor(
           expect(window.seen.answerEnded).toBe(0);
         }
         if (loss.ofTheAgent) for (const window of open.values()) await until("the end for everybody", () => window.seen.answerEnded > 0);
-        // David hears of his own chat, so everything before it has passed his window.
-        await tell(`u:${david.id}`, { shortId: "Davids" });
-        await until("the own news of David", () => davids.news().includes("Davids"));
+        await davids.passed();
+        if (!loss.ofTheAccount) await bens.passed();
         /** What a window heard of the chats here. Everybody also hears of their own main chat, which is new. */
         const newsHere = (window: typeof bens) => window.news().filter((id) => [...chats.values()].some(({ shortId }) => shortId === id));
         expect(newsHere(davids)).toEqual([]);
         // What Ben got before the end has no hole, and nothing follows from after it.
         expect(bens.pieces()).toEqual(upTo(bens.pieces().length));
-        const late = bens.after(over, told);
+        const late = bens.after(over);
         expect(late.pieces).toEqual([]);
-        // His own channel still says that something changed in a private chat of his, and no more. Reading it answers 404.
-        if (common || loss.ofTheAccount) expect(late.news).toBe(0);
+        // His own channel still says that something changed in the private chat that was his, and no more. Reading it answers 404.
+        const changed = { type: "ai.invalidated", conversationId: chat.shortId, domains: ["conversation-detail"] };
+        const may =
+          common || loss.ofTheAccount ? [] : late.told.map(() => ({ ...changed, changeId: expect.any(String), at: expect.any(String) }));
+        expect(late.told).toEqual(may);
         expect(bens.seen.answerEnded).toBeLessThan(over);
         // The same look at Anna's window finds what came then, so it would also find it in his.
-        if (others.length && !loss.ofTheAgent) expect(open.get(anna)!.after(over, told).pieces.length).toBeGreaterThan(0);
+        if (others.length && !loss.ofTheAgent) expect(open.get(anna)!.after(over).pieces.length).toBeGreaterThan(0);
 
         const again = await openStream(ben, chat);
         expect([401, 404]).toContain(again.status);
@@ -455,17 +466,21 @@ suiteFor(
           WHERE app_id = 'core' AND kind = 'live' AND (payload::text LIKE ${`%${ben.id}%`} OR payload::text LIKE ${`%${agent.id}%`}) RETURNING id`;
         expect(held.length).toBeGreaterThanOrEqual(2);
       });
-      await until("the end of the connections", () => bens.seen.answerEnded > 0 && bens.reloads() > reloads);
       await until("what comes after the loss", () => written.filter((at) => at > over).length > 20);
+      // Told before the test looks at Ben's window, so live updates that end too late show it to him.
       const change = { changeId: crypto.randomUUID(), at: UNTOLD };
       await tell(`ai.agent:${agent.id}`, chat, change.changeId);
       await until("the last news for Anna", () => annas.follow([change]).last === 0);
+      await bens.passed();
       await stop();
       await until("the whole answer for Anna", () => annas.pieces().length === written.length);
       expect(annas.pieces()).toEqual(upTo(written.length));
       expect(annas.seen.answerEnded).toBe(0);
       expect(bens.pieces()).toEqual(upTo(bens.pieces().length));
-      expect(bens.after(over, [change])).toEqual({ pieces: [], news: 0 });
+      expect(bens.after(over)).toEqual({ pieces: [], told: [] });
+      expect(bens.reloads()).toBeGreaterThan(reloads);
+      expect(bens.seen.answerEnded).toBeGreaterThan(0);
+      expect(bens.seen.answerEnded).toBeLessThan(over);
     } finally {
       await stop();
       setIdentitySilenceForTest();
@@ -562,7 +577,8 @@ suiteFor(
       await until("the end for Ben", () => bens.seen.answerEnded > 0 && bens.reloads() > reloads);
       await until("lines without Ben", () => told.filter(({ at }) => at !== UNTOLD && at > over).length > 5);
       expect((await read(ben)).status).toBe(404);
-      expect(bens.after(over, told).news).toBe(0);
+      await bens.passed();
+      expect(bens.after(over).told).toEqual([]);
       await give(ben);
       const back = told.length;
       await until("the next lines for Ben", () => bens.follow(told).last > back + 2);

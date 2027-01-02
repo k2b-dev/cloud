@@ -135,8 +135,11 @@ window after that, also nothing that was written before. Two cases take longer:
 
 - A change from an account source counts within 5 seconds after Cloud has read it. Cloud reads FreeIPA
   every five minutes by default.
-- If the message about the change gets lost, such as during a failure of the broker, the connection
-  ends or asks the rule again after 50 seconds at the latest.
+- Cloud keeps the message about the change until it is delivered. If a delivery fails, such as during a
+  failure of the broker, Cloud tries again after 2 seconds, and waits longer before each further try, up
+  to about 4 minutes. An open connection that has heard nothing at all from Core for 50 seconds asks the
+  rule again by itself. Any other message from Core starts these 50 seconds again, so they are not a
+  limit for one message that is late.
 
 In an agent with private chats, the window can still hear that something changed in the person's own
 chat, but not what.

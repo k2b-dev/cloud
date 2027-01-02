@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { layoutProblems, open, panelViews, phone, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
-import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
+import { FIXTURE_OPEN_ID, fixtureConversations } from "./assistant-v2.fixture";
 
 const NOTICE = "Du hast keinen Zugriff mehr auf diesen Chat.";
 const TEXT = "Bitte auch die Anfahrt prüfen.";
@@ -49,6 +49,9 @@ const refuseFromNowOn = async (page: Page, options: { stream: boolean }) => {
       gone = true;
       lost.resolve();
     },
+    giveBack: () => {
+      gone = false;
+    },
     uploading: () => until(() => uploading),
   };
 };
@@ -59,6 +62,8 @@ const attach = (page: Page) =>
     .locator("input[type=file]")
     .last()
     .setInputFiles([{ name: "Anfahrt.txt", mimeType: "text/plain", buffer: Buffer.from("Text") }]);
+/** The field for the next message, in a chat as well as on the start of a new one. */
+const fieldOf = (page: Page) => page.locator('textarea:not([aria-hidden="true"])').first();
 /** What the page around the side panel asks before it closes the panel. */
 const mayClose = () => {
   const detail = { allowed: true };
@@ -143,7 +148,7 @@ describe("a person who loses the agent while the chat is open", () => {
     const core = await refuseFromNowOn(page, { stream: true });
     try {
       await page.reload();
-      const field = page.locator(".assistant-chat-composer__column textarea").first();
+      const field = fieldOf(page);
       await field.fill(TEXT);
       await attach(page);
       await core.uploading();
@@ -160,6 +165,65 @@ describe("a person who loses the agent while the chat is open", () => {
       await page.waitForFunction(mayClose);
       await settled(page);
       expect(await page.getByText("Entwurf noch nicht gespeichert").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      core.lose();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("in the side panel, asking about a message or sending it again leaves out the chat that they lost and left", async () => {
+    const { context, page, errors } = await open(panelViews[0]!, "/app/assistant/panel");
+    const core = await refuseFromNowOn(page, { stream: true });
+    const asked: string[] = [];
+    let arrives = false;
+    // The connection breaks with every message, and Core does not know it when the page asks.
+    await page.route(/\/conversations\/\w+\/(turns|sends\/[\w-]+)$/, (route) => {
+      const [chat, kind] = new URL(route.request().url()).pathname.split("/").slice(4);
+      asked.push(`${kind} ${chat}`);
+      if (kind === "sends") return route.fulfill({ json: { sent: null } });
+      return arrives ? route.fallback() : route.abort("failed");
+    });
+    const [other] = fixtureConversations("usual");
+    await page.route("**/api/ai/conversations/New001", (route) =>
+      route.fulfill({
+        json: {
+          conversation: { ...other, id: "New001", shortId: "New001", title: "Neuer Chat", pinnedAt: null },
+          messages: [],
+          hasMoreMessages: false,
+          activeTurn: null,
+          timeline: [],
+        },
+      }),
+    );
+    try {
+      await page.reload();
+      const field = fieldOf(page);
+      const check = page.getByRole("button", { name: "Sendestatus prüfen", exact: true });
+      await field.fill(TEXT);
+      await field.press("Enter");
+      await check.waitFor();
+      expect(asked).toContain(`turns ${FIXTURE_OPEN_ID}`);
+
+      core.lose();
+      await page.getByRole("alert").filter({ hasText: NOTICE }).waitFor();
+      await page.getByRole("button", { name: "Meinen Agenten öffnen" }).click();
+      await field.waitFor();
+      await settled(page);
+      expect(await check.count()).toBe(0);
+
+      // They get the access back and do not open the chat again.
+      core.giveBack();
+      const before = asked.length;
+      await field.fill("Wann kommt das Holz?");
+      await field.press("Enter");
+      await check.click();
+      await until(() => asked.slice(before).includes("sends New001"));
+      arrives = true;
+      await page.getByRole("button", { name: "Dieselbe Nachricht erneut versuchen", exact: true }).click();
+      await check.waitFor({ state: "detached" });
+      expect(asked.slice(before).filter((request) => request.startsWith("turns "))).toEqual(["turns New001", "turns New001"]);
+      expect(asked.slice(before).filter((request) => request.endsWith(FIXTURE_OPEN_ID))).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       core.lose();
