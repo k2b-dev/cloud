@@ -1,11 +1,13 @@
 import { Hono } from "hono";
 import { type AuthContext, auth, err, fail, ok, respond } from "../../server";
 import { isInPerson } from "../../server/in-person";
+import { agentAccessRoutes } from "./agent-access-routes";
 import { resumeAgentMandates } from "./agent-mandates";
 import { ensureDefaultAgent } from "./personal-agents";
 
 /** Under `/api/ai/agents`. Only Core has these routes, because only Core creates the account of an agent. */
 export const agentRoutes = new Hono<AuthContext>()
+  .route("/", agentAccessRoutes)
   // Gives the person who asks a default agent if they have none, and lets their stopped agents go on. Nobody can do this for
   // them: no program, no agent and no administrator.
   .post("/default", async (c) => {
