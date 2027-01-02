@@ -66,9 +66,7 @@ export function BrowsersSection(props: { userId: string; browsers: BrowsersProps
           {t().signOutHere}
         </Button>
         <Show when={props.browsers.listed}>
-          <Button busy={props.signOutOthers.busy()} onClick={props.signOutOthers.ask}>
-            {words().signOutOthers}
-          </Button>
+          <Button onClick={props.signOutOthers.ask}>{words().signOutOthers}</Button>
         </Show>
         <Show when={props.browsers.attribution}>
           {(source) => (

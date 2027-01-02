@@ -306,7 +306,8 @@ describe("account deeds on v2", () => {
       await fields.nth(1).fill("A-new-and-long-secret-42");
       await fields.nth(2).fill("A-new-and-long-secret-42");
       await dialog(tab).getByRole("button", { name: "Change" }).click();
-      await tab.getByRole("alertdialog").waitFor();
+      await dialog(tab).getByRole("button", { name: "Try again" }).waitFor();
+      expect(await dialog(tab).count()).toBe(1);
       expect(new URL(tab.url()).searchParams.get("signOutOthers")).toBe("retry");
       expect(seen[0]).toEqual({
         method: "POST",
@@ -314,7 +315,7 @@ describe("account deeds on v2", () => {
         body: { currentPassword: "old-secret-1", newPassword: "A-new-and-long-secret-42", confirmPassword: "A-new-and-long-secret-42" },
       });
       // closing the question leaves the password changed and takes the retry out of the address
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Close" }).click();
+      await dialog(tab).locator('[data-slot="foot"]').getByRole("button", { name: "Close" }).click();
       await tab.waitForURL((url) => !url.searchParams.has("signOutOthers"));
       expect(errors).toEqual([]);
     } finally {
@@ -324,7 +325,8 @@ describe("account deeds on v2", () => {
 
   const signOutPath = "POST /api/me/sign-ins/sign-out-others";
   const others = (tab: Page) => tab.getByRole("button", { name: "Sign out everywhere else" });
-  const question = (tab: Page) => tab.getByRole("alertdialog");
+  const question = (tab: Page) => tab.getByRole("dialog");
+  const foot = (tab: Page) => question(tab).locator('[data-slot="foot"]');
   const retryInAddress = (tab: Page) => new URL(tab.url()).searchParams.get("signOutOthers");
 
   test("signing out everywhere else says what ends and what stays, asks the server once, and keeps the list", async () => {
@@ -361,35 +363,61 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
-  test("while the other sign-ins end, the button takes no second press", async () => {
-    const { context, tab, errors } = await open("security", "/me/security", {});
-    try {
-      const answer = Promise.withResolvers<void>();
-      let asked = 0;
-      await tab.route(`${origin}/api/me/sign-ins/sign-out-others`, async (route) => {
-        asked++;
-        await answer.promise;
-        await route.fulfill({ json: { message: "", signInAgain: false } });
-      });
-      await others(tab).dblclick();
-      await question(tab).getByRole("button", { name: "Sign out" }).click();
-      await eventually(() => asked === 1);
-      await question(tab).waitFor({ state: "detached" });
-      // a reload now would lose the answer, so the address already asks again
-      expect(retryInAddress(tab)).toBe("retry");
-      await others(tab).click({ force: true });
-      await others(tab).focus();
-      await tab.keyboard.press("Enter");
-      await settled(tab);
-      expect(await question(tab).count()).toBe(0);
-      answer.resolve();
-      await toasts(tab).getByText("You are signed out everywhere else.").waitFor();
-      expect(asked).toBe(1);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 30_000);
+  for (const width of [1280, 390])
+    for (const { name, answer, says, next } of [
+      {
+        name: "a failure",
+        answer: { status: 500, json: { code: "SIGN_OUT_OTHERS_FAILED" } },
+        says: "did not work",
+        next: "Try again",
+      },
+      {
+        name: "the need to sign in again",
+        answer: { status: 200, json: { message: "", signInAgain: true } },
+        says: "including this browser",
+        next: "Sign in again",
+      },
+    ])
+      test(`${width} px: while the other sign-ins end no other window opens, so ${name} shows in the only one`, async () => {
+        const { context, tab, errors } = await open("security", "/me/security", {}, undefined, { width });
+        try {
+          const answered = Promise.withResolvers<void>();
+          let asked = 0;
+          await tab.route(`${origin}/api/me/sign-ins/sign-out-others`, async (route) => {
+            asked++;
+            await answered.promise;
+            await route.fulfill(answer);
+          });
+          const passkey = tab.getByRole("button", { name: "Add passkey" }).filter({ visible: true }).first();
+          const place = await passkey.boundingBox();
+          if (!place) throw new Error("The page offers no passkey");
+          await others(tab).dblclick();
+          await foot(tab).getByRole("button", { name: "Sign out" }).dblclick();
+          await eventually(() => asked === 1);
+          // a reload now would lose the answer, so the address already asks again
+          expect(retryInAddress(tab)).toBe("retry");
+          // neither the page behind, nor Escape, nor a second press gets past the window that waits for the answer
+          await tab.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+          await tab.keyboard.press("Escape");
+          await foot(tab).getByRole("button", { name: "Sign out" }).press("Enter");
+          await settled(tab);
+          expect(await dialog(tab).count()).toBe(1);
+          expect(await question(tab).innerText()).toContain("Sign out everywhere else?");
+          expect(asked).toBe(1);
+          answered.resolve();
+          await question(tab).getByRole("alert").getByText(says).waitFor();
+          expect(await dialog(tab).count()).toBe(1);
+          // the keys go on from the same button
+          expect(
+            await foot(tab)
+              .getByRole("button", { name: next })
+              .evaluate((button) => button === document.activeElement),
+          ).toBe(true);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
 
   test("a failure and a lost answer are told apart, and the person can try again until it worked", async () => {
     const { context, tab, seen } = await open("security", "/me/security", {
@@ -427,7 +455,7 @@ describe("account deeds on v2", () => {
       await question(tab).getByText("not confirmed yet").waitFor();
       // the address does not know what began it, so the question names no password
       expect(await question(tab).innerText()).not.toContain("assword");
-      await question(tab).getByRole("button", { name: "Close" }).click();
+      await foot(tab).getByRole("button", { name: "Close" }).click();
       await tab.waitForURL((url) => !url.searchParams.has("signOutOthers"));
       expect(seen).toEqual([]);
       expect(errors).toEqual([]);
