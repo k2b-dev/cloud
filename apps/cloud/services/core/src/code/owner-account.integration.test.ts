@@ -103,7 +103,7 @@ suiteFor(
       VALUES(${codeId},'resource',${owner.type},${owner.id},'Owner Code',${account.id}::uuid,${manager.id}::uuid,'draft')`;
     return { codeId, owner, accountId: account.id };
   }
-  const execute = (owner: { type: string; id: string }, ctx = context()) => {
+  const query = (localId: "code.owner.account" | "code.resource.read", input: unknown, ctx = context()) => {
     const execution: CapabilityExecutionContext = {
       authority: ctx.authority,
       actor: ctx.authority.actor,
@@ -118,12 +118,13 @@ suiteFor(
     return invokeCompiledCapability({
       compiled,
       kind: "query",
-      localId: "code.owner.account",
-      input: { owner },
-      expectedSchemaHash: compiled.queries.get("code.owner.account")!.manifest.schemaHash,
+      localId,
+      input,
+      expectedSchemaHash: compiled.queries.get(localId)!.manifest.schemaHash,
       context: execution,
     });
   };
+  const execute = (owner: { type: string; id: string }, ctx = context()) => query("code.owner.account", { owner }, ctx);
 
   test("draft, active and paused Code resolve the same identity; account status stays separate from grants", async () => {
     const f = await fixture();
@@ -211,9 +212,15 @@ suiteFor(
   });
   test("owner outages are visible", async () => {
     const f = await fixture();
+    expect(await query("code.resource.read", { id: f.codeId })).toMatchObject({
+      ok: true,
+      data: { data: { view: { title: "Owner Code" } } },
+    });
     unavailable = true;
     try {
-      expect(await execute(f.owner)).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+      const failure = { ok: false, error: { code: "code_owner_unavailable", status: 503 } };
+      expect(await execute(f.owner)).toMatchObject(failure);
+      expect(await query("code.resource.read", { id: f.codeId })).toMatchObject(failure);
     } finally {
       unavailable = false;
     }
@@ -292,7 +299,10 @@ suiteFor(
       await expect(readAccount(f.owner, { cookie: "session=fixture" })).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });
       manage = true;
       unavailable = true;
-      await expect(readAccount(f.owner, { cookie: "session=fixture" })).rejects.toMatchObject({ code: "INTERNAL" });
+      await expect(readAccount(f.owner, { cookie: "session=fixture" })).rejects.toMatchObject({
+        code: "code_owner_unavailable",
+        status: 503,
+      });
     } finally {
       manage = true;
       unavailable = false;
