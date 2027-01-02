@@ -85,7 +85,7 @@ export default function AccountWorkspace(props: {
   const results = createMemo(() =>
     [
       ...areas(),
-      { icon: "users-group", label: t().groups, href: "/me?groups=all#groups", terms: "" },
+      { icon: "users-group", label: t().groups, href: "/me#groups", terms: "" },
       {
         icon: "device-desktop",
         label: t().screenTitle,

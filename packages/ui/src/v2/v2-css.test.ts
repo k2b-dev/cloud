@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { listedClasses } from "../../test/listed-classes";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { bottomBars } from "./selection-pin";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
@@ -189,6 +190,43 @@ test("no rule counts the rows of a window, so a scroll step styles only the rows
   });
   expect(counted.length).toBeGreaterThan(0);
   expect(problems).toEqual([]);
+});
+
+// A browser files a rule under a class of its last part and tries it only on elements with that class. It cannot do so
+// for a list in `:is()` and tries the rule on every element: 169 such selectors made a scroll step of a long table 7 %
+// longer (#6986). Lists whose members weigh differently, name a tag or `[popover]`, or hold a path stay: written out,
+// they would weigh or match something else.
+test("no selector ends in an :is() of classes that weigh the same: it names each in a selector of its own", () => {
+  expect(listedClasses(root)).toEqual([]);
+});
+
+test("the guard for class lists names each one and the way to write it, and leaves the lists that must stay", () => {
+  const found = (selector: string) => listedClasses(postcss.parse(`${selector} {}`));
+  expect(found(".k2-ui :is(.k2-a, .k2-b)")).toEqual(["line 1: .k2-ui :is(.k2-a, .k2-b) → write .k2-ui .k2-a, .k2-ui .k2-b"]);
+  for (const [selector, written] of [
+    [":is(.k2-a, .k2-b)", ".k2-a, .k2-b"],
+    [".k2-ui .k2-x, .k2-ui > :IS( .k2-a,\n .k2-b )::before", ".k2-ui > .k2-a::before, .k2-ui > .k2-b::before"],
+    [".k2-ui :is(.k2-a, /* and */ .k2-b):not(.k2-c, .k2-d)", ".k2-ui .k2-a:not(.k2-c, .k2-d), .k2-ui .k2-b:not(.k2-c, .k2-d)"],
+    [".k2-ui :is(.k2-a, .k2-b) + :is(.k2-c, .k2-d)", ".k2-ui :is(.k2-a, .k2-b) + .k2-c, .k2-ui :is(.k2-a, .k2-b) + .k2-d"],
+    [".k2-ui :is(.k2-a:where(#x), .k2-b)", ".k2-ui .k2-a:where(#x), .k2-ui .k2-b"],
+    [".k2-ui :is(.k2-a:not(.k2-c), .k2-b[data-x], .k2-c:hover)", ".k2-ui .k2-a:not(.k2-c), .k2-ui .k2-b[data-x], .k2-ui .k2-c:hover"],
+    [".k2-ui :is(.k2-a:nth-child(2n), .k2-b:is(.k2-c, i))", ".k2-ui .k2-a:nth-child(2n), .k2-ui .k2-b:is(.k2-c, i)"],
+  ] as const)
+    expect(found(selector).map((each) => each.split(" → write ")[1])).toEqual([written]);
+  expect(listedClasses(postcss.parse("@media print { .k2-ui { :is(.k2-a, .k2-b) {} } }"))).toHaveLength(1);
+  for (const selector of [
+    ".k2-ui .k2-a, .k2-ui .k2-b",
+    ".k2-ui :is(.k2-a)",
+    ".k2-ui :is(.k2-a, .k2-b) > .k2-c",
+    ".k2-ui .k2-c:is(.k2-a, .k2-b)",
+    ".k2-ui :where(.k2-a, .k2-b)",
+    ".k2-ui :is(.k2-a, .k2-b[data-x])",
+    ".k2-ui :is(.k2-a:nth-child(1 of .k2-c), .k2-b:hover)",
+    ".k2-ui :is(.k2-a, [popover])",
+    ".k2-ui :is(.k2-a, button)",
+    ".k2-ui :is(.k2-a, .k2-c > .k2-b)",
+  ])
+    expect(found(selector)).toEqual([]);
 });
 
 /**
