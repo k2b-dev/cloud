@@ -48,6 +48,22 @@ type ForkMessageHandler = (entry: AiStoredMessage, input?: AiForkMessageInput) =
 type RetryMessageHandler = (entry: AiStoredMessage, input?: AiRetryMessageInput) => void | Promise<void>;
 type RetrySteerHandler = (block: Extract<AiTurnBlock, { kind: "steer_message" }>) => void | Promise<void>;
 
+/**
+ * Asks before a retry of `entry` deletes later messages; `onAsk` runs before the question opens. Resolves `true` when
+ * the retry may go on, `false` when the person cancelled or a question is already open, and `null` when Cloud could not ask.
+ */
+export type AiConfirmRetry = (entry: AiStoredMessage, onAsk?: () => void | Promise<void>) => Promise<boolean | null>;
+
+/** The words a person had changed in "Edit and try again" when its dialog gave way to the question. */
+export type AiRetryDraft = {
+  text: string;
+  /** The person agreed to the question: the dialog sends at once. */
+  send: boolean;
+};
+
+/** "Edit and try again" sending: the words in its field, and how the dialog makes way for a question. */
+export type AiRetrySend = (input: AiRetryMessageInput, dialog?: { text: string; leave: () => void | Promise<void> }) => Promise<void>;
+
 /** The negative feedback the person gives on an answer. */
 export type AiNegativeFeedback = { reasons: AiMessageFeedbackReason[]; comment: string | null };
 
@@ -61,8 +77,12 @@ export type AiChatMessageDialogs = {
   feedback: (input: { locale: string; send: (feedback: AiNegativeFeedback) => Promise<void> }) => void;
   /** "Response details" of the answer that `entries` make up. */
   messageInfo: (input: { locale: string; entries: AiStoredMessage[] }) => void;
-  /** "Edit and try again" for the person's message `entry`. */
-  editAndRetry: (input: { locale: string; entry: AiStoredMessage; send: (input: AiRetryMessageInput) => Promise<void> }) => void;
+  /**
+   * "Edit and try again" for the person's message `entry`. Give `send` the words in the field and a `leave` that closes
+   * the dialog: Cloud then asks a question in its place and opens the dialog again with `draft`. Without them, the
+   * question opens above the dialog.
+   */
+  editAndRetry: (input: { locale: string; entry: AiStoredMessage; draft?: AiRetryDraft; send: AiRetrySend }) => void;
   /** "Continue in a new chat": a proposed name the person may change. */
   fork: (input: { locale: string; title: string; create: (title: string) => Promise<void> }) => void;
 };
@@ -269,12 +289,17 @@ export function createAssistantMessageActions(props: {
   copyText: string;
   actions: AiChatActions;
   prompt?: AiStoredMessage | null;
+  confirmRetry: AiConfirmRetry;
 }): ChatAction[] {
   const locale = useLocale();
   const t = aiChatMessages(locale());
   const actions = props.actions;
   const prompt = props.prompt && !props.prompt.compactedAt && actions.onRetryMessage ? props.prompt : null;
-  const retry = (mode: "retry" | "details" | "concise") => () => actions.onRetryMessage?.(prompt!, { mode });
+  const retry = (mode: "retry" | "details" | "concise") => async () => {
+    // Rejected, so the button shows no check mark for an answer that was not made anew; the chat ignores it.
+    if (!(await props.confirmRetry(prompt!))) throw new Error("Answer not made anew");
+    await actions.onRetryMessage?.(prompt!, { mode });
+  };
   const result: ChatAction[] = [];
   if (props.copyText) result.push({ id: "copy", label: t.actionCopy, icon: "ti ti-copy", copyText: props.copyText });
   if (prompt) result.push({ id: "retry", label: t.actionAnswerAgain, icon: "ti ti-refresh", onSelect: retry("retry") });
