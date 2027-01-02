@@ -324,8 +324,8 @@ const mayGive = (authority: MandateMutationAuthority, mandate: Pick<Mandate, "su
   authority.kind !== "workload" && (authority.userId === mandate.personId || (authority.kind === "admin" && !isAccountOfPerson(mandate)));
 
 /**
- * The mandate of an agent, and not a registration of this type with a list, from before the type belonged to agents. Such a
- * registration is never confirmed and never goes on, but its person can still end it.
+ * The mandate of an agent, and not one of this type with a list, from before the type belonged to agents. Nobody confirms or
+ * resumes that one, but its person can still end it.
  */
 const isMandateOfAgent = (mandate: Mandate): boolean => isAgentWorkload(mandate) && mandate.policy === null;
 

@@ -12,6 +12,8 @@ export const AGENT_ACCOUNT_ENDED_CONSTRAINT = "service_account_agent_ended";
 export const AGENT_ENDED_CONSTRAINT = "ai_agents_ended";
 export const AGENT_LAST_MANAGER_CONSTRAINT = "ai_agent_access_last_manager";
 export const AGENT_RECIPIENT_CONSTRAINT = "ai_agent_access_recipient";
+/** `owner-mandate-rules.ts` in Core names it. */
+export const AGENT_STAYS_STOPPED_CONSTRAINT = "ai_agent_stays_stopped";
 
 /** The levels of a grant at a shared agent: "Use" and "Manage". The database refuses every other level. */
 export const AGENT_ACCESS_LEVELS = ["read", "admin"] as const;

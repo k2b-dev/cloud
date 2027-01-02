@@ -27,6 +27,7 @@ import {
   requireInvocation,
 } from "../../server";
 import { authorizeResourceEvent, subscribeResourceEvent } from "../../services/app-events/resources";
+import { issueInvocationToken } from "../../services/identity/issue-invocation";
 import { type Mandate, mandates } from "../../services/mandates";
 import { resumeAgentMandates } from "./agent-mandates";
 import { mandateOf, prepareAgents } from "./agents.test-fixture";
@@ -178,15 +179,18 @@ suiteFor(
     );
   /** Runs after Core has signed a call and before it arrives. */
   let onTheWay: (() => Promise<unknown>) | undefined;
-  /** How many calls Core has signed. */
-  let signed = 0;
   const deliver = async (request: Request): Promise<Response> => {
-    signed++;
     await onTheWay?.();
     return application.fetch(request);
   };
+  /** How many calls Core has signed, also if it never sent them. */
+  let signed = 0;
   const dependencies: CapabilityDispatchParams["dependencies"] = {
     getCapability: provider,
+    signInvocation: (...params) => {
+      signed++;
+      return issueInvocationToken(...params);
+    },
     fetch: (url, init) => deliver(new Request(url, init)),
   };
 
