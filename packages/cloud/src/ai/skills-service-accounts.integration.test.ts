@@ -350,8 +350,18 @@ databaseSuite()("Skills and service accounts", () => {
         await expect(aiSkills.create({ subject: caller, name, description: "No.", instructions: "No." }, caller)).rejects.toBeInstanceOf(
           AiResourceCredentialError,
         );
-      // It only reads the Skill that an app brings along for everybody who is signed in, as the account of an app does.
+      // An entry of its own counts as little at the Skill of an app. It only reads the one that an app brings along for
+      // everybody who is signed in, as the account of an app does.
       const ofApp = await addSkill(anna.authority, true);
+      for (const shared of [object, account])
+        await aiSkills.admin.grantAccess(ofApp.id, { principal: toAccount(shared), permission: "write" });
+      expect(await level(ofApp.id, signIn(object, anna.authority, null))).toBe("read");
+      for (const caller of callers) {
+        expect(await level(ofApp.id, caller)).toBe("none");
+        expect(await aiSkills.list(caller, { name: ofApp.name, authority: caller })).toEqual([]);
+        expect((await aiSkills.search(caller, ofApp.name, 30, { authority: caller })).skills).toEqual([]);
+        expect(await aiSkills.getByName(ofApp.name, caller, "read", caller)).toBeNull();
+      }
       await aiSkills.admin.grantAccess(ofApp.id, { principal: { type: "authenticated" }, permission: "read" });
       expect(await level(ofApp.id, signIn(account, anna.authority, null))).toBe("read");
       await expect(change(ofApp, signIn(account, anna.authority, null))).rejects.toBeInstanceOf(AiSkillAppForbiddenError);

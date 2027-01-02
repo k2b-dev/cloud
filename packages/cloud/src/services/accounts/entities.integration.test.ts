@@ -349,7 +349,7 @@ suite("the account with which an app signs in", () => {
       expect(await found(person, { search: suffix, signInAccountsOfApps: true })).toEqual(others);
       expect(await found(admin, { search: suffix, signInAccountsOfApps: true })).toEqual(all);
       expect(await found(admin, { serviceAccountIds: [signIn], signInAccountsOfApps: true })).toEqual([signIn]);
-      // The log names every account, so its search needs no other choice.
+      // The search of the audit log finds them without another choice.
       expect(await found(person, { search: suffix, forAuditLog: true })).toEqual(others);
       expect(await found(admin, { search: suffix, forAuditLog: true })).toEqual(all);
     } finally {

@@ -1479,8 +1479,9 @@ export const accountsAppService = {
       /** Only for a list in which people choose who gets access: it then offers them the agents that they manage. */
       agentsManagedBy?: RequestAuthority;
       /**
-       * For the audit log, which names every account: an administrator also finds the accounts of personal API keys, every shared
-       * agent, and the accounts with which apps sign in. Anybody else finds nothing more with it.
+       * For the audit log: an administrator also finds the accounts of personal API keys, every shared agent, and the accounts
+       * with which apps sign in. It still leaves out the accounts of Code and of personal agents, and those with rights
+       * of their own that belong to another person. Anybody else finds nothing more with it.
        */
       forAuditLog?: boolean;
       locale?: string;

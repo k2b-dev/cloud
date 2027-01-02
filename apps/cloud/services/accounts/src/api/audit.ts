@@ -195,7 +195,7 @@ const app = new Hono<AuthContext>()
       tags: ["Audit"],
       summary: "Find the service account whose events to list",
       description:
-        "Search service accounts by name, or name them by ID, for the filter `serviceAccountId`. Includes the accounts of personal API keys, of every shared agent and with which apps sign in, because their names stand in the log. Accounts of Code and of personal agents are left out.",
+        "Search service accounts by name, or name them by ID, for the filter `serviceAccountId`. Includes the accounts of personal API keys, of every shared agent and with which apps sign in, because their names stand in the log. Left out are the accounts of Code and of personal agents, and accounts with rights of their own that belong to another person.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(LogAccountsSchema, "Service accounts by name"),
