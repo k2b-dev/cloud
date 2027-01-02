@@ -129,6 +129,10 @@ const catalog = compileCapabilityManifest("example", {
     "item.send": { ...action, destructive: false, idempotency: "required", policy: { ask: "sends" } },
   },
 });
+const ssrRoot = mkdtempSync(join(tmpdir(), "code-revoked-page-"));
+registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
+process.once("exit", () => rmSync(ssrRoot, { recursive: true, force: true }));
+
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const authorId = "11111111-1111-4111-8111-111111111111";
 const reviewerId = "22222222-2222-4222-8222-222222222222";
@@ -1564,16 +1568,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     await sql`UPDATE code.codes SET state='active' WHERE id=${code.id}`;
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
-    const renderRoot = mkdtempSync(join(tmpdir(), "code-revoked-page-"));
-    try {
-      registerSsrTestPlugin({ dev: true, rootDir: renderRoot });
-      const { createCodeHostingRoutes } = await import("./hosting");
-      const page = await createCodeHostingRoutes().request(`/code/${code.id}/`);
-      expect(page.status).toBe(404);
-      expect(await page.json()).toEqual({ code: "code_route_not_found" });
-    } finally {
-      rmSync(renderRoot, { recursive: true, force: true });
-    }
+    const { createCodeHostingRoutes } = await import("./hosting");
+    const page = await createCodeHostingRoutes().request(`/code/${code.id}/`);
+    expect(page.status).toBe(404);
+    expect(await page.json()).toEqual({ code: "code_route_not_found" });
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
     await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     // Relaxing policy cannot restore a revoked immutable version's authority.

@@ -14,6 +14,13 @@ export class AiTurnFailure extends Error {
   }
 }
 
+/** A Skill the person selected for the message is no longer available to them; the names are those the message shows. */
+export class AiSelectedSkillGone extends AiTurnFailure {
+  constructor(readonly skills: readonly string[]) {
+    super("skill_unavailable", "A selected Skill is unavailable or access was revoked.");
+  }
+}
+
 /** Shared provider admission reached its allocation, including attributed tool calls. */
 export class AiTurnInferenceLimit extends AiTurnFailure {
   constructor(readonly reason: "model_calls" | "input_tokens" | "output_tokens") {
@@ -41,6 +48,8 @@ const isSettingsError = (error: unknown): boolean =>
 
 /** The reason behind an error that Cloud threw while it prepared or drove a turn. */
 export const aiTurnReasonFromThrown = (error: unknown): AiTurnFailureReason => {
+  if (error instanceof AiSelectedSkillGone)
+    return { error: { code: error.code, ...(error.skills.length ? { skills: [...error.skills] } : {}) } };
   if (error instanceof AiTurnFailure)
     return { error: { code: error.code, ...(error.code.startsWith("host_") && error.userMessage ? { message: error.userMessage } : {}) } };
   const code = error instanceof Error && "code" in error ? error.code : null;

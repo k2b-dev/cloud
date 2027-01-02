@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as cloud from "@k2b/cloud";
 import { sql } from "@k2b/cloud";
 import * as catalogProvider from "@k2b/cloud/capabilities/server";
@@ -14,6 +17,7 @@ import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { Runner } from "../../../runner/src/runner";
@@ -80,6 +84,10 @@ import { CODE_SETTINGS, codeSettings } from "./settings";
 import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
 import { simulateCode, testCode } from "./testing";
 import { setCodePaused } from "./versions";
+
+const ssrRoot = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
+registerSsrTestPlugin({ dev: true, rootDir: ssrRoot });
+process.once("exit", () => rmSync(ssrRoot, { recursive: true, force: true }));
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
@@ -891,14 +899,8 @@ suiteFor(
     }, 15_000);
   for (const mode of ["complete", "limit", "cancel", "unclaimed"] as const)
     test(`file stream: ${mode}, through SDK, Runner and hosting`, async () => {
-      const { mkdtempSync, rmSync } = await import("node:fs");
-      const { tmpdir } = await import("node:os");
-      const { join } = await import("node:path");
       const { Hono } = await import("hono");
       const server = await import("@k2b/cloud/server");
-      const { registerSsrTestPlugin } = await import("../../../../../../packages/ui/test/ssr-test-plugin");
-      const root = mkdtempSync(join(tmpdir(), "code-file-hosting-"));
-      registerSsrTestPlugin({ dev: true, rootDir: root });
       const { createCodeHostingRoutes } = await import("./hosting");
       const sdk = generateCodeSdk([], { mode: "personal" });
       const bundle =
@@ -1039,7 +1041,6 @@ export const count = () => produced;
         await publisher.stop();
         rate.mockRestore();
         registry.mockRestore();
-        rmSync(root, { recursive: true, force: true });
         setSystemTime(slot);
       }
     }, 30000);
