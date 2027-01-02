@@ -105,6 +105,8 @@ const TOGETHER = {
   "a section, a copy and a tag": Object.values(OTHERS).slice(0, 3),
   "the source of a block": Object.values(OTHERS).slice(3, 4),
   "a comment": Object.values(OTHERS).slice(4, 5),
+  "a tag": Object.values(OTHERS).slice(6, 7),
+  "a tag in a table": Object.values(OTHERS).slice(7, 8),
 };
 for (const width of [1440, 390])
   for (const [moment, [what, pressed]] of MOMENTS.flatMap((moment) => Object.entries(TOGETHER).map((group) => [moment, group] as const)))
@@ -213,66 +215,83 @@ const ORDERS = ["# Bestellungen", "", "## Teil", "", "| Sache | Stand |", "| ---
 const NOTICE = ["# Hinweis", "", "## Teil", "", ":::info", "Erstens #offen", "Zweitens #offen", "Drittens #offen", ":::", "", "Ende."].join(
   "\n",
 );
-/** Equal tags in one block, the one whose x is pressed, and the note as someone else has saved it by the time it opens. */
-const EQUALS: Record<string, { note: string; nth: number; pressed: string; saved: (note: string) => string; there: boolean }> = {
-  "nobody changed the table": { note: ORDERS, nth: 2, pressed: "| Lampe |", saved: (note) => note, there: true },
+/** Equal tags in one block, the one that is pressed, and the note as someone else has saved it by the time it opens. */
+const EQUALS: Record<
+  string,
+  { note: string; nth: number; saved: (note: string) => string; after: [before: string, after: string] | null }
+> = {
+  "nobody changed the table": { note: ORDERS, nth: 2, saved: (note) => note, after: ["| Lampe | #offen |", "| Lampe | |"] },
   "a row above it is new": {
     note: ORDERS,
     nth: 2,
-    pressed: "| Lampe |",
     saved: (note) => note.replace("| Stuhl", "| Sofa | #offen |\n| Stuhl"),
-    there: true,
+    after: ["| Lampe | #offen |", "| Lampe | |"],
   },
   "a row above it is gone": {
     note: ORDERS,
     nth: 2,
-    pressed: "| Lampe |",
     saved: (note) => note.replace(`${ROWS[0]}\n`, ""),
-    there: true,
+    after: ["| Lampe | #offen |", "| Lampe | |"],
   },
-  "its row is gone": { note: ORDERS, nth: 2, pressed: "| Lampe |", saved: (note) => note.replace(`${ROWS[2]}\n`, ""), there: false },
-  "its row says something else": {
-    note: ORDERS,
-    nth: 2,
-    pressed: "| Lampe |",
-    saved: (note) => note.replace("| Lampe", "| Leuchte"),
-    there: false,
-  },
-  "all rows are equal and one is new": {
-    note: ORDERS.replace(/Stuhl|Tisch|Lampe|Regal/g, "Stuhl"),
-    nth: 2,
-    pressed: "| Stuhl |",
-    saved: (note) => note.replace(ROWS[0]!, `${ROWS[0]}\n${ROWS[0]}`),
-    there: false,
-  },
+  // The menu goes with its tag.
+  "its row is gone": { note: ORDERS, nth: 2, saved: (note) => note.replace(`${ROWS[2]}\n`, ""), after: null },
   "a line above it in a notice is new": {
     note: NOTICE,
     nth: 1,
-    pressed: "Zweitens",
     saved: (note) => note.replace("Erstens", "Vorab #offen\nErstens"),
-    there: true,
+    after: ["Zweitens #offen", "Zweitens"],
   },
 };
-for (const [what, { note, nth, pressed, saved, there }] of Object.entries(EQUALS))
+for (const [what, { note, nth, saved, after }] of Object.entries(EQUALS))
   for (const moment of ["in the early view", "while the document opens"] as const)
-    test(`the x of a tag never takes another tag that says the same: ${what}, pressed ${moment}`, async () => {
+    test(`"Remove tag" never takes another tag that says the same: ${what}, pressed ${moment}`, async () => {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
       page.setDefaultTimeout(10_000);
       try {
         const { view, open, takeOver } = await openGiven(page, note, moment);
-        await view.locator(".cm-tag-remove").nth(nth).click();
+        await view.locator(".cm-tag").nth(nth).click();
         serverState.snapshot = snapshot(saved(note));
         await takeOver();
         open();
         await writable(page);
-        if (!there) await page.getByText(CHANGED).first().waitFor();
         await settle(page);
-        const text = saved(note);
-        const after = there ? text.replace(new RegExp(`(${pressed.replaceAll("|", "\\|")}) #offen`), "$1") : text;
-        expect(plain(await savedText(page)).replace(/ +\n/g, "\n")).toBe(plain(after).replace(/ +\n/g, "\n"));
-        expect((await page.getByText("Not carried out").count()) > 0).toBe(!there);
+        const remove = page.getByRole("menuitem", { name: "Remove tag" });
+        if (after) await remove.click();
+        else expect(await remove.count()).toBe(0);
+        await settle(page);
+        const text = after ? saved(note).replace(...after) : saved(note);
+        expect(plain(await savedText(page)).replace(/ +\n/g, "\n")).toBe(plain(text).replace(/ +\n/g, "\n"));
+        expect(await page.getByText("Not carried out").count()).toBe(0);
       } finally {
         await page.close();
+      }
+    }, 30_000);
+
+for (const what of ["a tag", "a tag in a table"] as const)
+  for (const width of [1440, 390])
+    test(`the menu of a tag opens also when the person goes into its line or cell before the editor is there: ${what}, ${width}px`, async () => {
+      const context = await openPage(browser, width);
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      const errors = collectErrors(page);
+      let open = () => {};
+      try {
+        open = await holdDocument(page);
+        const { preview, takeOver } = await openEarly(page, "press&page");
+        const press = (element: Locator) => (width === 390 ? element.tap() : element.click());
+        await press(OTHERS[what]!.element(preview));
+        const line = preview.locator('[data-line]:has-text("Ein Satz")');
+        await press(what === "a tag" ? line : preview.locator(".k2b-ste-cell", { hasText: "Halle" }));
+        await takeOver();
+        open();
+        await writable(page);
+        await OTHERS[what]!.done(page);
+        await expectDocument(page, []);
+        expect(await page.getByText("Not carried out").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        open();
+        await context.close();
       }
     }, 30_000);
 
@@ -320,8 +339,6 @@ const SECTION = [
 ].join("\n");
 const IN_SECTION: Record<string, [press: string, before: string, after: string]> = {
   "a task": ['input[type="checkbox"]', "- [ ] Zelt", "- [x] Zelt"],
-  "the x of a tag": ["[data-line]:not(:has(table)) .cm-tag-remove, .cm-line .cm-tag-remove", "mit #lager darin", "mit darin"],
-  "the x of a tag in a table": ["table .cm-tag-remove", "| Halle #tor | 1 |", "| Halle | 1 |"],
   "+ Row": [".k2b-ste-addRow", "| Halle #tor | 1 |", "| Halle #tor | 1 |\n| | |"],
 };
 /** Keeps each element of `selector` that a click reaches: first the person's press, then what the program presses for it. */

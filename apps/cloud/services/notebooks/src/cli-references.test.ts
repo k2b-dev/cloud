@@ -2,11 +2,11 @@ import { expect, setSystemTime, test } from "bun:test";
 import { evaluateFormula, markdown as sharedMarkdown } from "@k2b/cloud/shared";
 import { parseNotebookChartBlocks } from "@k2b/editor/markdown/lib/chart-blocks";
 import { extractNamedDataProperties } from "@k2b/editor/markdown/lib/named-blocks";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import { renderSafeMarkdown } from "@k2b/ui";
 import { renderNotebookBook } from "./lib/book-renderer";
 import { notebookChartOptions } from "./lib/chart-options";
 import { parseNotebookQueryBlocks, parseNotebookTocBlocks } from "./lib/query-blocks";
-import { extractTags } from "./service/tags";
 
 const sanitizedMarkdown = (source: string) => sharedMarkdown.renderSync(source);
 
@@ -65,7 +65,7 @@ test("a callout title is the visible heading, as in every Cloud Markdown view", 
 
 test("tags are extracted as the Markdown reference describes, also around code", () => {
   const markdown = "`#inline` #kept\n\n```\n#fenced\n```\n\n~~~\n#tilde\n~~~\n\n    #indented\n\n#prüfung";
-  expect(extractTags(markdown)).toEqual(["kept", "tilde", "indented", "pr"]);
+  expect(noteTags(markdown)).toEqual(["kept", "prüfung"]);
 });
 
 test("a note link with a heading slug opens that heading", () => {

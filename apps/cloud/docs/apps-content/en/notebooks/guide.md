@@ -239,11 +239,22 @@ callouts. Select text first to use it as the label of a link. To preview
 a note link, hover over it or place the caret in the link and press **F2**.
 Press **Esc** to close the preview.
 
-Choose a tag such as `#delivery` to see notes with that tag. If you can edit
-the note, **×** removes just that occurrence. A line with two or more tags
-offers **+ Tag**. Choose a suggestion or enter a new name and press **Enter**.
-Press **Esc** to cancel. Tags also work in callouts and table cells. An open
-cell shows its Markdown. Code examples keep their literal text.
+To write a tag, type `#` at the start of a word. A list of the notebook's tags
+opens at once, and each letter narrows it. Press **Enter** or **Tab** to take a
+tag, or **Esc** to close the list. A space or a punctuation mark ends the tag.
+`#` and a space at the start of a line still make a heading.
+
+A tag starts with a letter, including letters such as `ä`, `ß`, and `é`. Digits,
+`-`, and `_` can follow, and `/` nests tags, as in `#house/garden`. Upper and
+lower case make no difference. `#1`, a `#` inside a word or a link, and code are
+not tags.
+
+Choose a tag such as `#delivery` to see the notes that have it and that you may
+open. If you can edit the note, the same menu offers **Remove tag** for this
+one place. **Backspace** right behind a tag also removes all of it. A line with
+two or more tags offers **+ Tag**. Choose a suggestion or enter a new name and
+press **Enter**. Press **Esc** to cancel. Tags also work in callouts and table
+cells. An open cell shows its Markdown.
 
 To write a callout yourself, start a quote with a word in brackets:
 

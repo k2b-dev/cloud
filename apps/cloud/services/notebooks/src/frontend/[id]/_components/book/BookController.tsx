@@ -1,5 +1,6 @@
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import {
   navigate as commitHistory,
   getFormUrl,
@@ -19,6 +20,7 @@ import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../.
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { stayOnNotebookPage } from "../../../lib/soft-navigation";
+import { openTagMenu } from "../../../lib/tag-menu";
 import { headState, noteHeadHtml, withNoteHead } from "../head/note-head";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { followBookReadingPosition, keepBookRow, restoreBookPosition } from "./book-reading-position";
@@ -337,6 +339,19 @@ export default function BookController(props: Props) {
       if (!anchor?.closest("[data-k2-workspace]")) return;
       if (anchor.getAttribute("href")?.startsWith("#")) {
         saveScroll();
+        return;
+      }
+      if (article?.contains(anchor) && anchor.matches(".nb-tag")) {
+        event.preventDefault();
+        event.stopPropagation();
+        openTagMenu({
+          notebookId: props.notebookId,
+          tag: normalizeTag(anchor.textContent ?? ""),
+          anchor,
+          page: anchor,
+          mode: "book",
+          returnFocus: () => (anchor.isConnected ? anchor : undefined),
+        });
         return;
       }
       // An attachment, also an image of one, opens its preview in the Lightbox. The previews load on the first use, so

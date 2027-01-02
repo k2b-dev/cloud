@@ -159,7 +159,7 @@ for (const width of [1440, 390]) {
       const add = page.getByRole("button", { name: "+ Tag", exact: true });
       await add.waitFor();
       const chips = await page.locator(".nb-chips > *").allTextContents();
-      expect(chips.map((chip) => chip.trim())).toEqual(["wareneingang", "rampe", "+ Tag"]);
+      expect(chips.map((chip) => chip.trim())).toEqual(["#wareneingang", "#rampe", "+ Tag"]);
       // the editor takes the focus when it is asked to start a tag
       await page.evaluate(() => {
         const editor = document.body.appendChild(document.createElement("textarea"));
@@ -182,7 +182,7 @@ for (const state of ["readonly", "locked"]) {
   test(`a ${state} note offers no "+ Tag"`, async () => {
     const page = await open(1440, state);
     try {
-      await page.locator(".nb-chips .nb-chip").first().waitFor();
+      await page.locator(".nb-chips .nb-tag").first().waitFor();
       expect(await page.locator(".nb-chip-add").count()).toBe(0);
     } finally {
       await page.close();

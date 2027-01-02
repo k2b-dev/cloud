@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern } from "@k2b/cloud/services";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import type { SQL } from "bun";
 import { buildPreview } from "./tags";
 
@@ -69,7 +70,7 @@ const readPage = async (params: PageListParams) => {
     ${params.favorite === true ? sql`AND f.user_id = ${params.userId}::uuid AND f.notebook_id = n.notebook_id` : sql``}
     ${
       params.tag
-        ? sql`AND EXISTS (SELECT 1 FROM notebooks.note_tags t WHERE t.note_id = n.id AND t.tag = ${params.tag.toLowerCase()})`
+        ? sql`AND EXISTS (SELECT 1 FROM notebooks.note_tags t WHERE t.note_id = n.id AND t.tag = ${normalizeTag(params.tag)})`
         : sql``
     }
     ${

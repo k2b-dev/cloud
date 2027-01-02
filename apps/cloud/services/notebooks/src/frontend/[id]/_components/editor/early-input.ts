@@ -13,11 +13,20 @@ type Row = { note: string; line: number; block: boolean };
 /** A node of a row, by the way to it. */
 type Place = Row & { path: number[] };
 /**
- * `changes`: the press changes the note, as a task or the remove button of a tag does. `kind` is the selector that the
+ * `changes`: the press changes the note, as a task does. `tag`: it opens the menu of a tag in the text. `kind` is the selector that the
  * pressed element matches, `name` its label, its address or the comment it stands for, and `nth` tells it from the others
  * of this kind and name in its row. `text` is what the row says, unless a drawn block stands there.
  */
-type Press = Row & { changes: boolean; comment: boolean; kind: string; name: string; nth: number; text: string; head?: HeadPress };
+type Press = Row & {
+  changes: boolean;
+  comment: boolean;
+  tag: boolean;
+  kind: string;
+  name: string;
+  nth: number;
+  text: string;
+  head?: HeadPress;
+};
 /** What was pressed under the title (`noteHeadHtml`), by its attribute and the value of it. The page answers it, not the editor. */
 type HeadPress = { name: string; value: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
@@ -74,7 +83,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     pressable:
       "a[href], button, summary, input[type=checkbox], [role=button], .k2b-reference, .cm-link-icon, .cm-link-label[title], .cm-image-widget",
     passages: ".cm-annotation",
-    writes: "input[type=checkbox], .cm-tag-remove, .cm-tag-add, .k2b-ste-table-add button",
+    writes: "input[type=checkbox], .cm-tag-add, .k2b-ste-table-add button",
     pressOf: (row, place, element) => {
       const kind = [...input.pressable.split(", "), input.passages].find((kind) => element.matches(kind)) ?? "";
       const name = nameOf(element);
@@ -82,6 +91,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         ...place,
         changes: element.matches(input.writes),
         comment: element.hasAttribute("data-annotation"),
+        tag: element.matches(".cm-tag"),
         kind,
         name,
         nth: input.equals(row, { kind, name }).indexOf(element as HTMLElement),
@@ -126,7 +136,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     return attribute ? { name: attribute.name, value: attribute.value } : null;
   };
   /** What a press here does: nothing, something at once, or something that waits for the editor. */
-  const actionOf = (target: EventTarget | null) => {
+  const actionOf = (target: EventTarget | null, event: MouseEvent | KeyboardEvent) => {
     const row = target instanceof Node ? rowOf(target) : null;
     if (!row || !(target instanceof Element)) return null;
     const element = [target.closest(input.pressable), target.closest(input.passages)].find((element) => row.contains(element));
@@ -139,8 +149,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     if (readOnly && changes) return { element, now: () => {} };
     const link = element.getAttribute("href");
     // The browser follows a link itself, and the page is not drawn anew while one is pressed. A heading of this note
-    // opens in the editor.
-    if (link !== null && !link.startsWith("#")) return null;
+    // opens in the editor, and so does the menu of a tag in the list of a query, unless a key asks for a new tab.
+    const tag = element.matches("a.nb-tag") && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+    if (link !== null && !link.startsWith("#") && !tag) return null;
     const note = element.getAttribute("data-note-href");
     if (note) return { element, now: () => follow(note) };
     if (element.matches(".cm-link-icon, .cm-link-label")) {
@@ -221,7 +232,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       limit = setTimeout(giveUp, 10_000);
       input.selected = null;
       // The browser may move a tap to an element near the finger; what stands exactly under it comes first.
-      const action = actionOf(document.elementFromPoint(event.clientX, event.clientY)) ?? actionOf(event.target);
+      const action = actionOf(document.elementFromPoint(event.clientX, event.clientY), event) ?? actionOf(event.target, event);
       if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, mouse: event.pointerType === "mouse" };
     },
     true,
@@ -231,7 +242,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       // A click from the keyboard or from code has no detail and belongs to no press.
       const again = acted && event.detail > 0;
-      const pressed = again ? null : actionOf(event.target);
+      const pressed = again ? null : actionOf(event.target, event);
       // A click that ends a selection in a commented passage selects, as in the editor.
       const selects = !!pressed?.element.matches(input.passages) && document.getSelection()?.isCollapsed === false;
       const action = selects ? null : pressed;
@@ -275,13 +286,13 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       if (![" ", "Enter"].includes(event.key) || event.repeat || !(event.target instanceof Element)) return;
       // An image and the result of a formula are no buttons of the browser. The editor presses them as the key goes down.
-      const own = event.target.matches(".cm-image-widget, [role=button]") ? actionOf(event.target) : null;
+      const own = event.target.matches(".cm-image-widget, [role=button]") ? actionOf(event.target, event) : null;
       if (own) {
         event.preventDefault();
         return act(own);
       }
       if (event.key !== " ") return;
-      const action = event.target.matches("button, summary, input") ? actionOf(event.target) : null;
+      const action = event.target.matches("button, summary, input") ? actionOf(event.target, event) : null;
       if (!action) return;
       giveUp();
       input.held = true;
@@ -502,7 +513,7 @@ type Kept = {
   /** Its place among all elements of the row. */
   order: number;
   heading: boolean;
-  /** The choice of one more tag opens beside the row and takes the focus, so it waits until the person sees the row. */
+  /** The menu of a tag and the choice of one more open beside the row and take the focus, so they wait until the person sees the row. */
   opens: boolean;
   addsRow: boolean;
   lost: boolean;
@@ -567,6 +578,8 @@ export const followEarlyPresses = (options: {
   tableLine: (view: EditorView, from: number, row: number) => number | null;
   /** Opens a comment, or says that it is gone. */
   openComment: (id: string) => boolean;
+  /** Opens the menu of the `nth` tag with this name in the line at `from`, also where its source shows by now. */
+  openTag: (view: EditorView, from: number, name: string, nth: number) => boolean;
   /** Runs `act` while the editor draws the row at this position, and shows again what the person was reading. */
   drawnAt: <T>(view: EditorView, pos: number, act: () => T) => T;
   /** The text at the place of the press has changed, or the press could not be done for another reason. */
@@ -645,7 +658,7 @@ export const followEarlyPresses = (options: {
         alone: !!inside && equals.length === 1,
         nth: equals.indexOf(element),
         order: [...row.querySelectorAll("*")].indexOf(element),
-        opens: element.matches(".cm-tag-add"),
+        opens: element.matches(".cm-tag, .cm-tag-add"),
         addsRow: element.matches(".k2b-ste-addRow"),
       });
     });
@@ -732,6 +745,9 @@ export const followEarlyPresses = (options: {
       openHeading(view, place);
       return "done";
     }
+    // Whoever went into the cell or the line of the tag since sees its source there. Its menu opens all the same.
+    if (press.tag && rowNow(view, press, place.from) && !look(view, press) && options.openTag(view, place.from, press.name, place.nth))
+      return "done";
     if (!press.changes || place.opens) {
       const there = await onceThere(view, press, place);
       if (typeof there === "string") return there;

@@ -1,4 +1,5 @@
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
@@ -8,7 +9,6 @@ import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from
 import { notebooksService } from "./index";
 import { loadNoteHead, type NoteHeadData } from "./note-head";
 import type { Note } from "./notes";
-import { extractTags } from "./tags";
 
 /** What the note's first screen shows beside its text, so the next note stands complete at once. */
 export type NoteFirstView = {
@@ -110,7 +110,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
     note: await toSelectedNote(note),
     readonlyMode: !params.canWrite || !!note.lockedAt,
     namedBlocks: extractNamedBlockSummaries(note.contentMd),
-    tags: extractTags(note.contentMd),
+    tags: noteTags(note.contentMd),
     head: await loadNoteHead({ ...params, note }),
   };
 };

@@ -1,25 +1,19 @@
 /**
- * Inline `#tag` pill widget — renders body-level tag references as
- * coloured pills in rich-mode. Click navigates to the tag-overview
- * page filtered to that tag.
- *
- * Disambiguation from headings: `# Title` (with space) is a heading;
- * `#tag` (no space, must start with letter) is a tag. Code blocks /
- * inline code / heading marks are excluded via the Lezer syntax tree
- * so neither documentation about the tag syntax nor `#define` macros
- * inside fenced code accidentally render as pills.
+ * The tags of a note in its text. A drawn tag is one sign: the caret steps over it, Backspace behind it takes it away
+ * whole, and a press opens its menu (`tag-press.ts`). While a person writes a tag, it shows as the text it is.
  */
+import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
-import { RangeSet } from "@codemirror/state";
+import { EditorState, type Extension, type Range, RangeSet, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import { type CursorZoneState, cursorZoneStateField, HtmlWidget, revealedSelection, selectionIntersectsRange } from "@k2b/editor/markdown";
-import { connectAddTag, connectInlineTag, inlineTagHtml, tagGroupEndHtml, tagOccurrences } from "./tag-inline";
+import { type CursorZoneState, cursorZoneStateField, HtmlWidget, revealedSelection } from "@k2b/editor/markdown";
+import { hashWords } from "@k2b/editor/markdown/lib/tags";
+import { addTagHtml, inlineTagHtml, tagOccurrences } from "./tag-inline";
 import { tagPicker } from "./tag-picker";
+import { tagPresses } from "./tag-press";
 
 class TagWidget extends HtmlWidget {
   constructor(
-    private notebookId: string,
     private tag: string,
     private locale: string,
   ) {
@@ -27,26 +21,21 @@ class TagWidget extends HtmlWidget {
   }
 
   override html() {
-    return inlineTagHtml(this.notebookId, this.tag, this.locale);
-  }
-
-  protected override connect(span: HTMLElement, view: EditorView) {
-    connectInlineTag(span, this.notebookId, this.tag, view);
+    return inlineTagHtml(this.tag, this.locale);
   }
 
   override eq(other: WidgetType) {
-    return other instanceof TagWidget && other.tag === this.tag && other.notebookId === this.notebookId && other.locale === this.locale;
+    return other instanceof TagWidget && other.tag === this.tag && other.locale === this.locale;
   }
 
+  // A drag that begins on a tag selects text.
   override ignoreEvent(event: Event) {
     return event.type !== "mousedown";
   }
 }
 
-/** Keep the action in place when the last tag reveals its source for typing. */
 class GroupEnd extends HtmlWidget {
   constructor(
-    private notebookId: string,
     private names: string[],
     private locale: string,
   ) {
@@ -54,88 +43,86 @@ class GroupEnd extends HtmlWidget {
   }
 
   override html() {
-    return tagGroupEndHtml(this.locale);
-  }
-
-  protected override connect(span: HTMLElement, view: EditorView) {
-    connectAddTag(span, this.notebookId, this.names, () => {
-      if (!span.isConnected) return;
-      return { view, to: view.posAtDOM(span) };
-    });
+    return addTagHtml(this.locale, this.names);
   }
 
   override eq(other: WidgetType) {
-    return (
-      other instanceof GroupEnd &&
-      this.notebookId === other.notebookId &&
-      this.names.join(" ") === other.names.join(" ") &&
-      this.locale === other.locale
-    );
+    return other instanceof GroupEnd && this.names.join(" ") === other.names.join(" ") && this.locale === other.locale;
   }
 }
 
-/** Walk the syntax tree once, collect ranges where tag-decoration must be
- *  skipped (any code, any heading marker). Used as the exclusion set when
- *  scanning the doc text for tag matches. */
-const collectExcludedRanges = (state: EditorState): { from: number; to: number }[] => {
-  const ranges: { from: number; to: number }[] = [];
-  syntaxTree(state).iterate({
-    enter: (node) => {
-      const name = node.type.name;
-      if (name === "FencedCode" || name === "InlineCode" || name === "CodeBlock" || name === "HeaderMark") {
-        ranges.push({ from: node.from, to: node.to });
-      }
-    },
-  });
-  return ranges;
+/** The tag that the caret stands in or beside, by its text alone. */
+const tagAtCaret = (state: EditorState) => {
+  const { head, empty } = state.selection.main;
+  if (!empty) return null;
+  const line = state.doc.lineAt(head);
+  const word = line.text.includes("#")
+    ? hashWords(line.text).find(({ from, to, starts }) => starts && line.from + from < head && head <= line.from + to)
+    : undefined;
+  return word ? line.from + word.from : null;
 };
 
-const isInsideExcluded = (excluded: { from: number; to: number }[], from: number, to: number): boolean =>
-  excluded.some((r) => from >= r.from && to <= r.to);
+/**
+ * Where the tag begins that the person is writing. It begins with a typed sign and ends with a space, with a sign that
+ * belongs to no tag, or as the caret leaves.
+ */
+const writtenTag = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    if (!tr.docChanged && !tr.selection) return value;
+    if (value === null && !tr.isUserEvent("input.type")) return null;
+    const at = tagAtCaret(tr.state);
+    if (at === null || tr.isUserEvent("input.type")) return at;
+    return value !== null && tr.changes.mapPos(value, 1) === at ? at : null;
+  },
+});
 
-/** Source ranges of every `#tag` occurrence drive the cursor-zone
- *  rebuild gate — cursor moves through plain prose skip the full
- *  doc.toString() + matchAll() rescan because the key doesn't change.
- *  Doc changes are gated by `changesMightAffectTags` below — typing
- *  plain prose without `#` chars skips the rescan entirely. */
-const findTags = (state: EditorState, notebookId: string, locale: string): CursorZoneState => {
-  const decorations: Range<Decoration>[] = [];
-  const ranges: { from: number; to: number }[] = [];
-  const cursor = revealedSelection(state)?.main;
-  const excluded = collectExcludedRanges(state);
+const findTags = (state: EditorState, locale: string): CursorZoneState => {
   const text = state.doc.toString();
-  const tags = tagOccurrences(text, (from, to) => isInsideExcluded(excluded, from, to));
+  const tags = tagOccurrences(text, syntaxTree(state));
+  if (!tags.length) return { decorations: Decoration.none, atomicDecorations: Decoration.none, ranges: [], hasSyntax: false };
+  const caret = revealedSelection(state)?.main;
+  const written = state.field(writtenTag);
+  const drawn: Range<Decoration>[] = [];
+  const all: Range<Decoration>[] = [];
   for (const { from, to, name, group } of tags) {
-    ranges.push({ from, to });
-    if (!selectionIntersectsRange(cursor, from, to)) {
-      decorations.push(Decoration.replace({ widget: new TagWidget(notebookId, name, locale) }).range(from, to));
+    const inside = caret && [caret.from, caret.to].some((pos) => from < pos && pos < to);
+    if (!inside && !(caret && written === from)) {
+      const tag = Decoration.replace({ widget: new TagWidget(name, locale) }).range(from, to);
+      drawn.push(tag);
+      all.push(tag);
     }
-    if (group) decorations.push(Decoration.widget({ widget: new GroupEnd(notebookId, group, locale), side: 1 }).range(to));
+    if (group) all.push(Decoration.widget({ widget: new GroupEnd(group, locale), side: 1 }).range(to));
   }
   return {
-    decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    ranges,
-    hasSyntax: tags.length > 0,
+    decorations: RangeSet.of(all, true),
+    atomicDecorations: RangeSet.of(drawn, true),
+    ranges: tags.map(({ from, to }) => ({ from, to })),
+    hasSyntax: true,
   };
 };
+
+/** Signs that begin or end a tag, code, a link, HTML or a block. */
+const SIGNS = /[#`~()[\]<>:|=]/;
 
 /** Keep edits away from code, tag markers and gaps between tags on the incremental path. */
 const changesMightAffectTags = (tr: Transaction): boolean => {
   let might = false;
   tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
     if (might) return;
-    if (/[#`~]/.test(inserted.toString()) || /[#`~]/.test(tr.startState.doc.sliceString(fromA, toA))) {
+    if (SIGNS.test(inserted.toString()) || SIGNS.test(tr.startState.doc.sliceString(fromA, toA))) {
       might = true;
       return;
     }
-    // Joining or splitting a run through whitespace can change its add button.
+    // Joining or splitting a run through whitespace can change its add button, and a deeper line can become code.
     for (const [doc, pos] of [
       [tr.startState.doc, fromA],
       [tr.state.doc, fromB],
     ] as const) {
       const line = doc.lineAt(pos);
       const offset = pos - line.from;
-      if (line.text.lastIndexOf("#", offset) >= 0 && line.text.indexOf("#", offset) >= 0) {
+      const before = line.text.slice(0, offset);
+      if (line.text.includes("#", offset) && (before.includes("#") || !before.trim())) {
         might = true;
         return;
       }
@@ -149,13 +136,25 @@ const changesMightAffectTags = (tr: Transaction): boolean => {
 
 /** `settling` keeps the look of an editable note while its document opens: the tags' buttons wait, and nothing moves. */
 export const tagPillExtension = (notebookId: string, locale: string, settling: () => boolean = () => false): Extension => {
-  const stateField = cursorZoneStateField((state) => findTags(state, notebookId, locale), {
-    changesMightAffectSyntax: changesMightAffectTags,
-  });
+  const drawnTags = cursorZoneStateField((state) => findTags(state, locale), { changesMightAffectSyntax: changesMightAffectTags });
 
   return [
-    stateField,
+    writtenTag,
+    drawnTags,
+    // Taking a tag away is one step for undo, whatever was written before and after it.
+    EditorState.transactionExtender.of((tr) => {
+      if (!tr.docChanged || !tr.isUserEvent("delete")) return null;
+      let whole = false;
+      const drawn = tr.startState.field(drawnTags, false)?.atomicDecorations;
+      tr.changes.iterChangedRanges((from, to) => {
+        drawn?.between(from, to, (start, end) => {
+          if (start === from && end === to) whole = true;
+        });
+      });
+      return whole ? { annotations: isolateHistory.of("full") } : null;
+    }),
     tagPicker,
+    tagPresses(notebookId, locale),
     EditorView.editorAttributes.of((view) => (view.state.readOnly && !settling() ? { "data-tags-readonly": "" } : null)),
   ];
 };

@@ -1012,7 +1012,7 @@ function notebooksCommands(locale?: string) {
               withQuery("/api/notebooks/search", {
                 q: args.query.join(" ").trim(),
                 notebook: notebook?.id,
-                tags: flags.tags?.replace(/#/g, ""),
+                tags: flags.tags,
                 created_after: flags.createdAfter,
                 created_before: flags.createdBefore,
                 updated_after: flags.updatedAfter,

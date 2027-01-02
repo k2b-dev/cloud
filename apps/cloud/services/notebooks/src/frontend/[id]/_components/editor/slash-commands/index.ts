@@ -8,7 +8,7 @@ import {
 } from "@k2b/editor/markdown";
 import { buildAttachmentCompletionSource } from "../../../../lib/editor/attachment-autocomplete";
 import { buildNoteLinkCompletionSource, noteLinkSuggestionsAfterDelete } from "../../../../lib/editor/note-link-autocomplete";
-import { buildTagCompletionSource } from "../../../../lib/editor/tag-autocomplete";
+import { buildTagCompletionSource, tagListAtOnce } from "../../../../lib/editor/tag-autocomplete";
 import { slashCommands } from "./commands";
 import { slashCommandMessages } from "./messages";
 import type { SlashCommandContext } from "./types";
@@ -50,8 +50,9 @@ export const slashCommandsExtension = (ctx: SlashCommandContext): Extension => [
       { name: "table-columns", source: tableColumnCompletionSource },
       { name: "attachment", source: buildAttachmentCompletionSource(ctx.notebookId) },
       { name: "note-link", source: buildNoteLinkCompletionSource(ctx.notebookId, ctx.locale) },
-      { name: "tag", source: buildTagCompletionSource(ctx.notebookId) },
+      { name: "tag", source: buildTagCompletionSource(ctx.notebookId, ctx.locale) },
     ],
   }),
   noteLinkSuggestionsAfterDelete,
+  tagListAtOnce,
 ];

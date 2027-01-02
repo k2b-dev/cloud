@@ -10,8 +10,8 @@ import {
   listIndentAvailability,
   listKindAt,
   MARK_REGEX,
-  TAG_REGEX,
 } from "@k2b/editor/markdown";
+import { findTags, tagMayStart } from "@k2b/editor/markdown/lib/tags";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
 import { whileUnsent } from "../../../lib/unsent-words";
@@ -50,12 +50,7 @@ const delimiterMarks = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]
 /** True when `pos` sits inside a `#tag` or right before its `#`, where a mark would break the tag. */
 const breaksTag = (state: EditorState, pos: number, opening: boolean) => {
   const line = state.doc.lineAt(pos);
-  for (const match of line.text.matchAll(TAG_REGEX)) {
-    const start = line.from + match.index + match[1]!.length;
-    const end = start + 1 + match[2]!.length;
-    if ((opening ? start <= pos : start < pos) && pos < end) return true;
-  }
-  return false;
+  return findTags(line.text).some(({ from, to }) => (opening ? line.from + from <= pos : line.from + from < pos) && pos < line.from + to);
 };
 
 const trimmedRange = (state: EditorState) => {
@@ -378,7 +373,10 @@ export const insertAtCursor = (view: EditorView, text: string): void => {
 };
 
 /** A line of tags and nothing else. */
-const TAG_LINE = /^\s*#[a-zA-Z][\w/-]*(?:\s+#[a-zA-Z][\w/-]*)*\s*$/;
+const isTagLine = (text: string) => {
+  const tags = findTags(text);
+  return tags.length > 0 && !tags.reduceRight((rest, { from, to }) => rest.slice(0, from) + rest.slice(to), text).trim();
+};
 
 /**
  * Start a tag at the end of the note and open the list of tags: on its last line when that line holds only tags, else
@@ -391,8 +389,8 @@ export const startTagAtEnd = (view: EditorView): void => {
   while (line.number > 1 && !line.text.trim()) line = state.doc.line(line.number - 1);
   const text = line.text.trimEnd();
   const from = line.from + text.length;
-  const started = /(?:^|\s)#$/.test(text);
-  const insert = started ? "" : !text ? "#" : TAG_LINE.test(text) ? " #" : "\n\n#";
+  const started = text.endsWith("#") && tagMayStart(text, text.length - 1);
+  const insert = started ? "" : !text ? "#" : isTagLine(text) ? " #" : "\n\n#";
   view.dispatch({
     changes: { from, to: line.to, insert },
     selection: { anchor: from + insert.length },

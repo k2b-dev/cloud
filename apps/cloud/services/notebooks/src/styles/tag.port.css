@@ -1,0 +1,97 @@
+/* A tag, the same wherever it stands (lib/tag-label.ts): as high and round as a choice in a table, its "#" paler, its
+   colour from its name. The note's PDF has the same look with fixed colours (service/note-pdf.ts). */
+:is(.nb-tag, .nb-tag-row .k2b-dropdown__copy > span:first-child) {
+  --nb-tag-ink: var(--k2-ok);
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: 20px;
+  margin: 0;
+  padding: 0 7px 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  /* see-through, so a selection shows below it */
+  background: color-mix(in srgb, var(--nb-tag-ink) 10%, transparent);
+  color: var(--nb-tag-ink);
+  font: 500 13px / 20px var(--k2-font);
+  text-align: start;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  vertical-align: -5px;
+  white-space: nowrap;
+}
+:is(.nb-tag[data-tone="1"], .nb-tag-tone-1 .k2b-dropdown__copy > span:first-child) {
+  --nb-tag-ink: var(--k2-blue-ink);
+}
+:is(.nb-tag[data-tone="2"], .nb-tag-tone-2 .k2b-dropdown__copy > span:first-child) {
+  --nb-tag-ink: var(--k2-ai);
+}
+:is(.nb-tag[data-tone="3"], .nb-tag-tone-3 .k2b-dropdown__copy > span:first-child) {
+  --nb-tag-ink: var(--k2-warn);
+}
+.nb-tag-row .k2b-dropdown__copy {
+  justify-items: start;
+}
+.nb-tag-row .k2b-dropdown__copy > span:first-child::before {
+  content: "#";
+  margin-inline-end: 1px;
+  opacity: 0.6;
+}
+.nb-tag > i {
+  margin-inline-end: 1px;
+  font-style: normal;
+  opacity: 0.6;
+}
+:is(a, button).nb-tag {
+  min-height: 0;
+  cursor: pointer;
+}
+:is(a, button).nb-tag:is(:hover, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--nb-tag-ink) 18%, transparent);
+  text-decoration: none;
+}
+:is(a, button).nb-tag:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+/* In running text, in the editor, its early view and Book. A table, and a row with other words, keep the small one. */
+:is(.cm-editor, .notebook-note-preview, .notebook-book-content) .nb-tag:not(table *, .cm-tooltip *) {
+  height: 23px;
+  margin-inline: 1px;
+  font-size: 14px;
+  line-height: 23px;
+  vertical-align: -6px;
+}
+/* One more tag, behind a run of them: it shows with the run. */
+.cm-tag-add {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  margin-inline-start: 4px;
+  padding: 0 3px;
+  gap: 2px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--k2-subtle);
+  font: 500 12px / 20px var(--k2-font);
+  cursor: pointer;
+}
+.cm-tag-add:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.cm-tag-add:focus-visible {
+  outline: 2px solid var(--k2-blue);
+}
+:is(.cm-editor[data-tags-readonly], .notebook-note-preview[data-readonly]) .cm-tag-add {
+  display: none;
+}
+/* A finger needs more room than the label shows. */
+@media (any-pointer: coarse) {
+  :is(.cm-editor, .notebook-note-preview, .notebook-book-content) :is(a, button):is(.nb-tag, .cm-tag-add) {
+    margin-block: 4px;
+  }
+}

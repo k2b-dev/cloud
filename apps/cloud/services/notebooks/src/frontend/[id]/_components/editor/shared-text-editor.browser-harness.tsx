@@ -251,7 +251,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
-  const decorateNotice = tagBody("Book01", () => locale);
+  const decorateNotice = tagBody(() => locale);
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -624,7 +624,7 @@ function Harness() {
               groupUndo: () => actions.groupUndo(),
               withoutUndo: (change) => withoutUndoStep(undoManager, change),
               structure,
-              renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
+              renderCell: taggedCells(() => locale, presentation).renderCell,
               formulas: presentation.formulas,
             }}
             onDroppedImages={(count, files) => files.length >= count}

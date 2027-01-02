@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
 import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import type { Note } from "./notes";
@@ -95,7 +96,7 @@ export const isBm25CapabilityError = (error: unknown): boolean => {
 
 export const normalizeFilters = (filters: SearchFilters) => ({
   query: filters.query?.trim() ?? "",
-  tags: [...new Set((filters.tags ?? []).map((tag) => tag.replace(/^#/, "").trim().toLowerCase()).filter(Boolean))],
+  tags: [...new Set((filters.tags ?? []).map(normalizeTag).filter(Boolean))],
   createdAfter: filters.createdAfter ?? null,
   createdBefore: filters.createdBefore ?? null,
   updatedAfter: filters.updatedAfter ?? null,

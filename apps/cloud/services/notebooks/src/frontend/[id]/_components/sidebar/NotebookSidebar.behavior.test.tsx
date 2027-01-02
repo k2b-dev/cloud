@@ -236,7 +236,7 @@ describe("notebook sidebar", () => {
       );
       expect(descriptions).toHaveLength(2);
       // At most two tags follow the date.
-      expect(descriptions[0]).toMatch(/ · #garden #roses$/);
+      expect(descriptions[0]).toMatch(/\d#garden#roses$/);
       expect(view.dom.root.querySelector('[role="tree"]')?.getAttribute("aria-label")).toBe("Favorites");
       // A listed note keeps the filter in its address, so the list stays when it opens.
       expect(view.dom.root.querySelector('[data-k2b-nav-tree-id="Zeta01"] a')?.getAttribute("href")).toBe(

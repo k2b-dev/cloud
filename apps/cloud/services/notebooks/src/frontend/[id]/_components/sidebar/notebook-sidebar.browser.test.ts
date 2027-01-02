@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
-import { extractTags } from "../../../lib/tag-extract";
 import type { NotebookContext } from "./types";
 
 /** A note of the fake notebook: a sidebar row plus the Markdown its tags come from. */
@@ -207,7 +207,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
         view === "favorites"
           ? api.favoriteNoteIds.includes(node.id)
           : view === "tag"
-            ? extractTags(node.contentMd).includes(query.get("tag")!)
+            ? noteTags(node.contentMd).includes(query.get("tag")!)
             : true,
       )
       .sort(byDate("updatedAt"))
@@ -215,7 +215,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     return Response.json({
       total: notes.length,
       offset: 0,
-      items: notes.map((node) => ({ ...row(node), favorite: api.favoriteNoteIds.includes(node.id), tags: extractTags(node.contentMd) })),
+      items: notes.map((node) => ({ ...row(node), favorite: api.favoriteNoteIds.includes(node.id), tags: noteTags(node.contentMd) })),
     });
   }
   const body = (await request.json()) as { before?: string; after?: string; parentId?: string | null; favorite?: boolean };

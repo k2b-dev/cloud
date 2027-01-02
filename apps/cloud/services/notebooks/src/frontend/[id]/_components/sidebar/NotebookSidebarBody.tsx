@@ -1,6 +1,8 @@
 import { AppWorkspace, Dropdown, type DropdownAnchor, type DropdownReturnFocus, IconButton, SelectChip, Tooltip, useLocale } from "@k2b/ui";
 import { For, Show } from "solid-js";
 import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
+import { tagRowClass } from "../../../../lib/tag-label";
+import { TagLabel } from "../../../lib/TagLabel";
 import { openNoteSearchPrompt } from "../search/openNoteSearchPrompt";
 import NewNoteMenu from "./NewNoteMenu";
 import NoteTree, { focusTreeRow, placementForMove } from "./NoteTree";
@@ -119,7 +121,7 @@ export default function NotebookSidebarBody(props: {
                 {
                   sectionLabel: t().tags,
                   items: tags().map((tag) => ({
-                    icon: "ti ti-hash",
+                    class: tagRowClass(tag.tag),
                     label: tag.tag,
                     description: t().noteCount({ count: tag.count }),
                     choice: "radio" as const,
@@ -220,7 +222,12 @@ export default function NotebookSidebarBody(props: {
                         id={note.id}
                         class="notebook-note-row"
                         label={<NoteRowLabel note={note} title={titleOf(note)} emoji={isHomepage(note) ? null : noteEmoji(note.icon)} />}
-                        description={<span class="notebook-note-date">{listMeta(note)}</span>}
+                        description={
+                          <span class="notebook-note-date">
+                            {listMeta(note)}
+                            <For each={note.tags.slice(0, 2)}>{(tag) => <TagLabel tag={tag} />}</For>
+                          </span>
+                        }
                         icon={
                           isHomepage(note) ? "ti ti-home" : noteEmoji(note.icon) ? undefined : noteSignClass(note.icon, "ti ti-file-text")
                         }

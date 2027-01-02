@@ -142,40 +142,6 @@
   content: "> >";
   content: "> >" / "";
 }
-/* A tag as the editor's pill (`.nb-inline-tag` in note.port.css), as high, so it never makes its line higher, and as
-   wide: without the "×" its word stands in the middle, and the words after it stand at the same place. */
-.nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *) {
-  --nb-tag-ink: var(--k2-ok);
-  align-items: center;
-  height: 20px;
-  padding: 0 12px;
-  border-radius: 5px;
-  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
-  color: var(--nb-tag-ink);
-  font: 500 12px / 20px var(--k2-font);
-  text-transform: lowercase;
-  white-space: nowrap;
-}
-.nb-book .notebook-book-content a.notebook-book-tag[data-tone="1"]:not(.notebook-book-query *) {
-  --nb-tag-ink: var(--k2-blue-ink);
-}
-.nb-book .notebook-book-content a.notebook-book-tag[data-tone="2"]:not(.notebook-book-query *) {
-  --nb-tag-ink: var(--k2-ai);
-}
-.nb-book .notebook-book-content a.notebook-book-tag[data-tone="3"]:not(.notebook-book-query *) {
-  --nb-tag-ink: var(--k2-warn);
-}
-.nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *):is(:hover, :focus-visible) {
-  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-@media (any-pointer: coarse) {
-  .nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *) {
-    margin-block: 4px;
-    margin-inline-end: 4px;
-  }
-}
 .nb-book .notebook-book-content hr {
   margin-block: 24px;
   border: 0;

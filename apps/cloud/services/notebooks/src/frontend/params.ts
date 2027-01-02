@@ -12,6 +12,7 @@
  * would multiply the route registrations without UX gain.
  */
 
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import type { PresentationMode } from "../lib/presentation-mode";
 import { withPresentationMode } from "../lib/presentation-url";
 
@@ -59,6 +60,6 @@ export const buildNotesUrl = (notebookShortId: string, mode?: PresentationMode):
 
 /** Build URL for the notes with one tag: the notes list with the tag filter (it replaced the tag page). */
 export const buildTagPageUrl = (notebookShortId: string, tag: string, mode?: PresentationMode): string => {
-  const href = `/app/notebooks/${notebookShortId}/notes?${new URLSearchParams({ tag: tag.toLowerCase() })}`;
+  const href = `/app/notebooks/${notebookShortId}/notes?${new URLSearchParams({ tag: normalizeTag(tag) })}`;
   return mode ? withPresentationMode(href, mode) : href;
 };

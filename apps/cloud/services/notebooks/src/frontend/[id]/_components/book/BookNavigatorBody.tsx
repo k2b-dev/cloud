@@ -5,6 +5,7 @@ import { bookPager, previousBookLevels } from "../../../../lib/book-pager";
 import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarLevel, SidebarTreeState } from "../../../../lib/sidebar-tree";
+import { TagLabel } from "../../../lib/TagLabel";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { focusTreeRow } from "../sidebar/NoteTree";
@@ -291,12 +292,8 @@ export function useBookNavigator(props: BookNavigatorProps) {
         <AppWorkspace.SidebarSection title={t().tags}>
           <For each={state().tags}>
             {(item) => (
-              <AppWorkspace.SidebarItem
-                href={withPresentationMode(buildTagPageUrl(props.notebookId, item.tag), "book")}
-                icon="ti ti-hash"
-                meta={item.count}
-              >
-                {item.tag}
+              <AppWorkspace.SidebarItem href={withPresentationMode(buildTagPageUrl(props.notebookId, item.tag), "book")} meta={item.count}>
+                <TagLabel tag={item.tag} />
               </AppWorkspace.SidebarItem>
             )}
           </For>

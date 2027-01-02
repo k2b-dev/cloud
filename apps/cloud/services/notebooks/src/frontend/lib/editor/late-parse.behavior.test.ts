@@ -92,7 +92,7 @@ describe("editor decorations in a long note", () => {
       expect(text).toContain("Some soft and loud words");
       expect(dom.root.querySelector(".cm-md-code")?.textContent).toContain("inline code");
       expect(text).not.toContain("](https://example.com)");
-      expect(Array.from(dom.root.querySelectorAll(".cm-tag-pill")).map((pill) => pill.textContent)).toEqual(["#latetag"]);
+      expect(Array.from(dom.root.querySelectorAll(".cm-tag")).map((pill) => pill.textContent)).toEqual(["#latetag"]);
       expect(text).toContain("#notatag");
       expect(dom.root.querySelector(".cm-table-widget")).not.toBeNull();
     } finally {

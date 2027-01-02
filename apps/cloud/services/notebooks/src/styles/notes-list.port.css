@@ -169,25 +169,10 @@
   min-width: 0;
   overflow: hidden;
 }
-.nb-notes .nb-chip {
+.nb-notes .nb-chips .nb-tag {
   position: relative;
   z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 6px;
   flex: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: var(--k2-n100);
-  color: var(--k2-n600);
-  font: var(--k2-t-meta);
-}
-.nb-notes .nb-chip:hover {
-  background: var(--k2-n200);
 }
 
 /* who changed it last: face and name */

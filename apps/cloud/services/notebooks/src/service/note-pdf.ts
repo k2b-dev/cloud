@@ -71,7 +71,12 @@ ol ol ol ol ol ol { list-style-type: lower-roman; }
 .notebook-book-toc li[data-depth="2"] { padding-left: 1.2em; }
 .notebook-book-toc li[data-depth="3"] { padding-left: 2.4em; }
 .notebook-book-toc li[data-depth="4"], .notebook-book-toc li[data-depth="5"], .notebook-book-toc li[data-depth="6"] { padding-left: 3.6em; }
-a.notebook-book-tag { color: #047857; text-decoration: none; }
+/* A tag as on the screen (styles/tag.port.css), with the light colours of the theme. */
+.nb-tag { --nb-tag-ink: #047857; display: inline-block; padding: 0 .5em 0 .43em; border-radius: 3px; background: color-mix(in srgb, var(--nb-tag-ink) 10%, white); color: var(--nb-tag-ink); font-size: .875em; font-weight: 500; line-height: 1.6; text-decoration: none; }
+.nb-tag[data-tone="1"] { --nb-tag-ink: #1d4ed8; }
+.nb-tag[data-tone="2"] { --nb-tag-ink: #8e1b6f; }
+.nb-tag[data-tone="3"] { --nb-tag-ink: #92400e; }
+.nb-tag > i { margin-right: 1px; font-style: normal; opacity: .6; }
 i.ti { display: none; }
 .notebook-book-diagnostic { padding: .5em .8em; border-radius: 4px; background: #f1f5f9; color: #475569; }
 .notebook-book-empty, .notebook-book-mermaid figcaption { color: #64748b; }

@@ -1,3 +1,4 @@
+import { normalizeTag } from "@k2b/editor/markdown/lib/tags";
 import { searchParams } from "@k2b/stdlib";
 
 /**
@@ -17,10 +18,7 @@ export const parseSidebarFilter = (params: URLSearchParams, notesList = false): 
   const view = params.get(notesList ? "sidebarView" : "view");
   if (view === "favorites" || view === "recents") return { view };
   if (view === "tag") {
-    const tag = params
-      .get(notesList ? "sidebarTag" : "tag")
-      ?.trim()
-      .toLowerCase();
+    const tag = normalizeTag(params.get(notesList ? "sidebarTag" : "tag") ?? "");
     if (tag) return { view, tag };
   }
   return {};

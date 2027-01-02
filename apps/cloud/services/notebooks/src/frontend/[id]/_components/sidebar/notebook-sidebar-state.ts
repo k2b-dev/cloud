@@ -180,17 +180,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     month: "2-digit",
     year: "numeric",
   });
-  /** Date and the first two tags under a listed note's title. */
-  const listMeta = (note: SidebarListNote) =>
-    [
-      listDate.format(new Date(note.updatedAt)),
-      note.tags
-        .slice(0, 2)
-        .map((tag) => `#${tag}`)
-        .join(" "),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  /** The date under a listed note's title; its first tags stand behind it. */
+  const listMeta = (note: SidebarListNote) => listDate.format(new Date(note.updatedAt));
 
   // --- Note menu ----------------------------------------------------------------------------------------------------
 
@@ -419,7 +410,21 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
                     },
                   ]
                 : []),
-              ...listedNotes().map((note) => noteEntry(note, null, listMeta(note))),
+              ...listedNotes().map((note) =>
+                noteEntry(
+                  note,
+                  null,
+                  [
+                    listMeta(note),
+                    note.tags
+                      .slice(0, 2)
+                      .map((tag) => `#${tag}`)
+                      .join(" "),
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                ),
+              ),
               ...(list.hasMore()
                 ? [
                     {

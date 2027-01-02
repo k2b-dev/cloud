@@ -305,19 +305,19 @@ describe("Notebook attachment and recovery surface integration", () => {
       ),
       panel,
     );
-    const chips = () => [...panel.querySelectorAll(".nb-chip")].map((chip) => chip.textContent?.trim());
+    const chips = () => [...panel.querySelectorAll(".nb-chips > *")].map((chip) => chip.textContent?.trim());
     const until = async (expected: string[]) => {
       while (chips().join() !== expected.join()) await Bun.sleep(10);
     };
     try {
-      expect(chips()).toEqual(["ware", "+ Tag"]);
-      [...panel.querySelectorAll<HTMLButtonElement>(".nb-chip")].at(-1)!.click();
+      expect(chips()).toEqual(["#ware", "+ Tag"]);
+      [...panel.querySelectorAll<HTMLButtonElement>(".nb-chip-add")].at(-1)!.click();
       const end = app.view.state.selection.main.head;
       app.view.dispatch({ changes: { from: end, insert: "rampe" }, userEvent: "input.type" });
       expect(app.view.state.doc.toString()).toBe("Intro\n\n#ware #rampe");
-      await until(["ware", "rampe", "+ Tag"]);
+      await until(["#ware", "#rampe", "+ Tag"]);
       app.provider().undoManager!.undo();
-      await until(["ware", "+ Tag"]);
+      await until(["#ware", "+ Tag"]);
     } finally {
       dispose();
       panel.remove();

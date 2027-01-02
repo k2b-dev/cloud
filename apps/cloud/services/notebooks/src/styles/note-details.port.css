@@ -214,7 +214,7 @@
   font: inherit;
   color: inherit;
 }
-:is(.nb-details, .nb-dhead) :is(.nb-lnk, .nb-chip, .nb-face):focus-visible {
+:is(.nb-details, .nb-dhead) :is(.nb-lnk, .nb-chip-add, .nb-face):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
   border-radius: 7px;
@@ -244,24 +244,10 @@
   gap: 6px;
   min-width: 0;
 }
-.nb-details .nb-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  height: 20px;
-  padding: 0 7px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--k2-n100);
-  color: var(--k2-text-2);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nb-details .nb-chip:hover {
-  background: var(--k2-n200);
-}
 .nb-details .nb-chip-add {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
   border: 1px dashed var(--k2-n300);
   background: none;
   color: var(--k2-n600);

@@ -18,6 +18,7 @@ import {
 } from "@k2b/editor/markdown";
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
+import { noteTags as tagsOfNote } from "@k2b/editor/markdown/lib/note-tags";
 import {
   linkClick,
   listenPopState,
@@ -57,13 +58,13 @@ import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/
 import { openSectionsAt } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { taggedCells } from "../../../lib/editor/tag-inline";
+import { openTagAt } from "../../../lib/editor/tag-press";
 import {
   consumeInitialTitleSelection,
   handleSoftNoteNavigationRequests,
   type SoftNavigationResult,
   stayOnNotebookPage,
 } from "../../../lib/soft-navigation";
-import { extractTags } from "../../../lib/tag-extract";
 import { holdsUnsent, whileUnsent } from "../../../lib/unsent-words";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { readDocumentAhead } from "../../../lib/yjs/document-read";
@@ -1409,7 +1410,7 @@ function EditorInstance(
         },
       }),
     );
-    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
+    window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: tagsOfNote(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
   };
 
@@ -1680,6 +1681,7 @@ function EditorInstance(
         return line ? view.state.doc.lineAt(line.from).number : null;
       },
       openComment: comments.open,
+      openTag: openTagAt,
       drawnAt: (view, pos, act) => {
         if (!scrollPort) return act();
         const done = drawnAt(view, scrollPort, pos, act);
@@ -1972,7 +1974,7 @@ function EditorInstance(
               withoutUndo: (change) => (undoManager ? withoutUndoStep(undoManager, change) : change()),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
+              renderCell: taggedCells(locale, tablePresentation).renderCell,
               settling,
               formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,

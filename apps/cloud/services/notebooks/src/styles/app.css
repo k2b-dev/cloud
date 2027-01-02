@@ -9,6 +9,7 @@
 @import "./notes-list.port.css";
 @import "./note-details.port.css";
 @import "./note.port.css";
+@import "./tag.port.css";
 @import "./note-look.port.css";
 @import "./note-head.port.css";
 @import "./versions.port.css";
@@ -129,7 +130,14 @@
   --k2b-truncate-fade-lines: 1;
 }
 .notebook-note-date {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  max-width: 100%;
   color: var(--k2b-text-muted);
+}
+.notebook-note-date .nb-tag {
+  flex: 0 1 auto;
 }
 .k2b-ui .notebook-sidebar-frame .k2b-icon-button[aria-pressed="true"] {
   color: var(--k2b-app-workspace-active);
@@ -457,9 +465,6 @@
      column to one character (see .md-table-cell). */
   overflow-wrap: break-word;
 }
-.notebook-book-content :is(th, td) a.notebook-book-tag {
-  overflow-wrap: break-word;
-}
 /* A table that stands in the note itself looks as in the editor, in Book, on the public page, in a version and on paper. All
    values are those of the editor's grid (`--k2b-ste-*`, text-editor.css in @k2b/ui). The tables that queries and charts
    draw keep their own look. */
@@ -541,32 +546,6 @@
 .notebook-book-content th {
   font-weight: 600;
 }
-.notebook-book-content a.notebook-book-tag {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.25rem;
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.375rem;
-  font-weight: 500;
-  text-decoration: none;
-  vertical-align: baseline;
-  overflow-wrap: anywhere;
-}
-.notebook-book-content a.notebook-book-tag {
-  color: var(--color-emerald-700);
-  background: var(--color-emerald-50);
-}
-.notebook-book-content a.notebook-book-tag:hover {
-  background: var(--color-emerald-100);
-}
-.dark .notebook-book-content a.notebook-book-tag {
-  color: var(--color-emerald-300);
-  background: color-mix(in srgb, var(--color-emerald-950) 40%, transparent);
-}
-.dark .notebook-book-content a.notebook-book-tag:hover {
-  background: color-mix(in srgb, var(--color-emerald-900) 50%, transparent);
-}
-
 .notebook-book-empty {
   color: var(--color-zinc-600);
 }

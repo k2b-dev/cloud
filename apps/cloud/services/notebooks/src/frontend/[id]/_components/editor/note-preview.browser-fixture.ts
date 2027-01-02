@@ -363,6 +363,18 @@ const headDataOf = (text: string, noteId = "note01") =>
   });
 const headOf = (text: string) =>
   noteHeadHtml(headState(headDataOf(text)), { now: "2026-10-16T17:30:00.000Z", timeZone: "Europe/Berlin", locale: "en" });
+/** The note that the server names for every tag. */
+const taggedNote = (tag: string) => ({
+  id: "note02",
+  title: `Note about ${tag}`,
+  parentId: null,
+  position: 0,
+  icon: null,
+  lockedAt: null,
+  hasChildren: false,
+  updatedAt: "2026-10-01T00:00:00.000Z",
+  tags: [tag],
+});
 /** What the server hands out next. Tests change it. */
 export const serverState = {
   /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
@@ -535,6 +547,9 @@ export const startNoteServer = async () => {
         nextCursor: null,
       };
       if (url.pathname.endsWith("/annotations")) return Response.json(annotations);
+      // What the menu of a tag asks for: the notes with this tag.
+      if (url.pathname.endsWith("/tree/list"))
+        return Response.json({ items: [taggedNote(url.searchParams.get("tag") ?? "")], total: 1, offset: 0 });
       const props = {
         early,
         noteId,

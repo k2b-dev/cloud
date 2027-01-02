@@ -103,8 +103,7 @@ const spotOn = (page: Page, kind: string, block: number, place: "left" | "middle
       const y = box.top + box.height / 2;
       const target = document.elementFromPoint(x, y);
       // A link leaves the note, a picture opens its large view and a button does its own work.
-      return target?.closest("a, button, input, [data-tag], .cm-tag-pill, .cm-image-widget, .cm-link-widget, .k2b-reference") ||
-        !element.contains(target)
+      return target?.closest("a, button, input, [data-tag], .cm-image-widget, .cm-link-widget, .k2b-reference") || !element.contains(target)
         ? null
         : { x, y };
     },

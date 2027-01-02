@@ -70,7 +70,7 @@ describe("note PDF HTML", () => {
     expect(html).toContain('class="katex"');
     expect(html).toContain(".katex{");
     expect(html).not.toContain("@font-face");
-    expect(html).toContain('class="notebook-book-tag"');
+    expect(html).toContain('class="k2-ui nb-tag"');
     expect(html.match(/IMAGE\d+END/g)).toHaveLength(2);
     expect(html).not.toContain("<img");
     expect(html).toContain('type="checkbox"');

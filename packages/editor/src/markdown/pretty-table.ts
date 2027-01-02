@@ -31,7 +31,6 @@ export type PrettyTableData = {
 /** Marked words begin with "=" as well and are no formula. */
 const isTypedText = (raw: string): boolean => !isFormula(raw) || /^==[^\n]+==$/.test(raw);
 
-const TAG_RE = /(^|\s)#([a-zA-Z][\w-]*(?:\/[\w-]+)*)/g;
 const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export { escapeHtml };
@@ -106,14 +105,7 @@ const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?:
   const withProtectedLinks = protectPieces(raw, referenceUrls(options, locale), placeholders, true);
 
   const escaped = escapeHtml(withProtectedLinks);
-  const formatted = renderInlineFormatting(escaped);
-  const withTags = formatted.replace(TAG_RE, (_match, prefix: string, tag: string) => {
-    const href = options.resolveUrl?.("tag", tag.toLowerCase()) ?? "#";
-    const title = prettyTableMessages.resolve(locale ? [locale] : []).t.showNotesWithTag({ tag: tag.toLowerCase() });
-    return `${prefix}<a href="${escapeHtml(href)}" class="cm-tag-pill inline-flex items-center px-1.5 py-0.5 rounded not-dark:bg-emerald-50 dark:bg-emerald-950/40 not-dark:text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 no-underline align-baseline font-medium" title="${escapeHtml(title)}">#${escapeHtml(tag)}</a>`;
-  });
-
-  return restoreHtml(withTags, placeholders);
+  return restoreHtml(renderInlineFormatting(escaped), placeholders);
 };
 
 const renderProgressCell = (progress: ProgressValue, label: string, alignCls: string, title: string): string => {
@@ -226,7 +218,7 @@ export type PrettyTableOptions = {
   /** The text a person reads in the HTML of `renderInline`, when that HTML is not finished yet. */
   textOf?: (html: string) => string;
   /** Note references, files and lower-case tags belong to the host's routing. Without an address a file stays source. */
-  resolveUrl?: (kind: "note" | "tag" | "file", ref: string) => string;
+  resolveUrl?: (kind: "note" | "file", ref: string) => string;
   /** The address that a link names by a word, as in `[the plan][p]`. It stands elsewhere in the note, never in a table. */
   named?: NamedAddress;
 };

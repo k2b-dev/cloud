@@ -21,6 +21,7 @@ import { isScheduleConfigurationError, logger, get as settingsGet } from "@k2b/c
 import type { Worker } from "@k2b/sync";
 import { sweepNoteUpdates } from "../app-events";
 import { reindexAll } from "./note-refs";
+import { tagIndexRebuild } from "./tag-index-rebuild";
 import { migrateLegacyYjsTopics } from "./yjs-legacy-migration";
 import { yjsSnapshotWorker } from "./yjs-snapshot-worker";
 
@@ -223,12 +224,13 @@ export const reindexRuntime = {
       started = true;
     }
     await ensureRegistered();
+    tagIndexRebuild.start();
   },
 
   stop: async (): Promise<void> => {
     scheduleWorker?.stop();
     jobWorker?.stop();
-    await Promise.all([scheduleWorker?.drain(), jobWorker?.drain()]);
+    await Promise.all([scheduleWorker?.drain(), jobWorker?.drain(), tagIndexRebuild.stop()]);
     scheduleWorker = undefined;
     jobWorker = undefined;
     started = false;

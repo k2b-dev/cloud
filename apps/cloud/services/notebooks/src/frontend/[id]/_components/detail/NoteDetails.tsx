@@ -13,6 +13,7 @@ import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount,
 import { notebookCommandMessages } from "../../../../commands";
 import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
+import { TagLabel } from "../../../lib/TagLabel";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import type { Attachment } from "../editor/attachments-client";
@@ -640,14 +641,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
               >
                 <span class="nb-chips">
                   <For each={tags()}>
-                    {(tag) => (
-                      <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                        {tag}
-                      </a>
-                    )}
+                    {(tag) => <TagLabel tag={tag} href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)} />}
                   </For>
                   <Show when={canEditText()}>
-                    <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
+                    <button type="button" class="nb-chip-add" onClick={addTag}>
                       {t().addTag}
                     </button>
                   </Show>

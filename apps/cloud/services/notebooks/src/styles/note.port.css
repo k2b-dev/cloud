@@ -507,68 +507,6 @@
   outline-offset: 2px;
 }
 
-/* CodeMirror renders the same small tag in a line, a notice and the grid. */
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag {
-  --tag-ink: var(--k2-ok);
-  display: inline-flex;
-  vertical-align: baseline;
-  align-items: center;
-  font: 500 12px/20px var(--k2-font);
-  white-space: nowrap;
-}
-.nb-inline-tag[data-tone="1"] { --tag-ink: var(--k2-blue-ink); }
-.nb-inline-tag[data-tone="2"] { --tag-ink: var(--k2-ai); }
-.nb-inline-tag[data-tone="3"] { --tag-ink: var(--k2-warn); }
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag :is(.cm-tag-pill, .cm-tag-remove, .cm-tag-add) {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--tag-ink);
-  height: 20px;
-  min-height: 0;
-  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
-  font: inherit;
-  margin: 0;
-  padding: 0;
-  border: none;
-  cursor: pointer;
-  text-decoration: none;
-}
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag .cm-tag-pill {
-  padding-inline: 6px 1px;
-  border-radius: 5px 0 0 5px;
-}
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag .cm-tag-remove {
-  border-radius: 0 5px 5px 0;
-  width: 17px;
-  padding-right: 2px;
-}
-.nb-inline-tag .cm-tag-remove i { opacity: 0.65; }
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag .cm-tag-add {
-  color: var(--k2-subtle);
-  background: transparent;
-  border-radius: 5px;
-  margin-inline-start: 4px;
-  padding-inline: 3px;
-  gap: 2px;
-}
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag :is(button,a):is(:hover,:focus-visible) {
-  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
-}
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag a:is(:hover,:focus-visible) {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-:is(.cm-editor, .notebook-note-preview) .nb-inline-tag :focus-visible { outline: 2px solid var(--k2-blue); }
-:is(.cm-editor[data-tags-readonly], .notebook-note-preview[data-readonly]) .nb-inline-tag button { display: none; }
-:is(.cm-editor[data-tags-readonly], .notebook-note-preview[data-readonly]) .nb-inline-tag .cm-tag-pill { border-radius: 5px; padding-inline: 6px; }
-.nb-inline-tag :is(button, a)::after { content: ""; position: absolute; inset: -2px 0; }
-@media (any-pointer: coarse) {
-  :is(.cm-editor, .notebook-note-preview) .nb-inline-tag { margin-block: 4px; margin-right: 4px; }
-  .nb-inline-tag :is(button, a)::after { inset-block: -6px; }
-  .nb-inline-tag .cm-tag-remove::after { right: -4px; }
-}
 .cm-editor .cm-tooltip.nb-tag-picker {
   width: min(268px, calc(100vw - 24px));
   max-height: min(276px, 42dvh);

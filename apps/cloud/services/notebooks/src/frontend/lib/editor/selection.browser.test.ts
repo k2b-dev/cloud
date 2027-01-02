@@ -256,7 +256,7 @@ describe("rich editor selection", () => {
   );
 
   test.each([
-    ["tag", "#a .cm-tag-pill", "#mytag"],
+    ["tag", "#a .cm-tag", "#mytag"],
     ["note reference", "#a .k2b-reference", "[Other note]"],
     ["mail link", "#a .cm-link-label.cm-link-open", "[mail me]"],
   ])(
@@ -310,11 +310,15 @@ describe("rich editor selection", () => {
     30_000,
   );
 
-  test("a click on a tag opens the tag's notes", async () => {
+  test("a click on a tag opens its menu and keeps the editor's cursor", async () => {
     const page = await open();
     try {
-      await select(page, "a", await find(page, "words to select"));
-      await Promise.all([page.waitForURL("**/app/notebooks/n1/tags/mytag"), page.locator("#a .cm-tag-pill").click()]);
+      const caret = await find(page, "words to select");
+      await select(page, "a", caret);
+      await page.locator("#a .cm-tag").click();
+      await page.getByRole("menuitem", { name: "Show in the list of notes" }).waitFor();
+      expect((await selection(page)).head).toBe(caret);
+      expect(await page.locator("#a .cm-tag").count()).toBe(1);
     } finally {
       await page.context().close();
     }

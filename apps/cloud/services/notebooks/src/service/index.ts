@@ -311,8 +311,6 @@ export const notebooksService = {
     listForNotebook: tags.listForNotebook,
     listNotesForTag: tags.listNotesForTag,
     count: tags.count,
-    extractTags: tags.extractTags,
-    transformHtml: tags.transformTags,
   },
   noteRefs: {
     reindexNoteRefs: noteRefs.reindexNoteRefs,

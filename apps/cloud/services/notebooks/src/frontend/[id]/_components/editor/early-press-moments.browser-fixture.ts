@@ -13,16 +13,6 @@ export const CHANGES: Record<string, { element: (view: Locator) => Locator; befo
     before: "- [ ] Erste Aufgabe",
     after: "- [x] Erste Aufgabe",
   },
-  "the x of a tag": {
-    element: (view) => view.locator('[data-line]:has-text("Ein Satz"), .cm-line:has-text("Ein Satz")').locator(".cm-tag-remove"),
-    before: "Ein Satz mit #lager darin.",
-    after: "Ein Satz mit darin.",
-  },
-  "the x of a tag in a table": {
-    element: (view) => view.locator(".k2b-ste-table .cm-tag-remove"),
-    before: "| Halle #tor | 1 |",
-    after: "| Halle | 1 |",
-  },
   "+ Row": {
     element: (view) => view.locator(".k2b-ste-addRow"),
     before: "| Rampe | 2 | |\n\n",
@@ -111,6 +101,9 @@ export const openPage = (browser: Browser, width: number) =>
       : { viewport: { width, height: 1000 }, reducedMotion: "reduce" },
   );
 
+/** The menu of a tag, once it shows the notes with it. */
+export const tagMenu = (page: Page, tag: string) => page.getByRole("menuitem", { name: `Note about ${tag}` });
+
 /** What a person can press besides, and what stands there once it was done exactly once. */
 export const OTHERS: Record<string, { element: (view: Locator) => Locator; done: (page: Page) => Promise<unknown> }> = {
   // Pressed twice, the section would be open again.
@@ -138,6 +131,14 @@ export const OTHERS: Record<string, { element: (view: Locator) => Locator; done:
   "the dot of a comment": {
     element: (view) => view.locator(".cm-annotation-orphan"),
     done: (page) => page.locator(`[data-annotation-card="${comments.dot}"][data-active]`).waitFor(),
+  },
+  "a tag": {
+    element: (view) => view.locator('[data-line]:has-text("Ein Satz"), .cm-line:has-text("Ein Satz")').locator(".cm-tag"),
+    done: (page) => tagMenu(page, "lager").waitFor(),
+  },
+  "a tag in a table": {
+    element: (view) => view.locator(".k2b-ste-table .cm-tag"),
+    done: (page) => tagMenu(page, "tor").waitFor(),
   },
 };
 export const recordCopies = (page: Page) =>
