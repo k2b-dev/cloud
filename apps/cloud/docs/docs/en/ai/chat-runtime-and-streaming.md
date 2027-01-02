@@ -97,11 +97,12 @@ one person, also in a shared chat:
 - **A running answer** takes more text only from the person who started it. Others send a message of
   their own, and it waits until the answer is there. Everybody can stop the answer.
 - **An answer begins and goes on** only while the person for whom it runs may use the agent. This is the
-  person who wrote the message, or who asked for another answer or a summary. Cloud asks again when the
-  answer begins, before each further step of the model, before each tool that Cloud runs, and when the
-  answer goes on after a card or a restart, also when a program wrote for the person. If they may not,
-  the answer ends with the reason `not_allowed`. A tool that already runs is finished, and no further
-  one starts. What is in the chat stays.
+  person who wrote the message, who set the alarm, or who asked for another answer or a summary. Cloud
+  asks again when the answer begins, before each further step of the model, before each tool that Cloud
+  runs, and when the answer goes on after a card or a restart, also when a program wrote for the person.
+  If they may not, the answer ends with the reason `not_allowed`, and no further tool starts. A tool that
+  already runs is finished, but Code that runs is stopped. A card that is already open waits until
+  somebody stops the answer or its time is over. What is in the chat stays.
 - **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
   it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
   message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can
