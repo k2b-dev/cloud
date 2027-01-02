@@ -68,6 +68,7 @@ describe("editor toolbar phone viewport and menus", () => {
             format={caretFormat(view.state)}
             onUndo={() => {}}
             onRedo={() => {}}
+            insert={{ notebookId: "Book01", notebookName: "Budget", openTablePicker: () => {} }}
           />
         </LocaleProvider>
       ),
@@ -290,6 +291,7 @@ describe("editor toolbar pointer and keyboard focus", () => {
             }}
             onUndo={() => {}}
             onRedo={() => {}}
+            insert={{ notebookId: "Book01", notebookName: "Budget", openTablePicker: () => {} }}
           />
         </LocaleProvider>
       ),
@@ -363,6 +365,7 @@ describe("editor toolbar formats and shortcuts", () => {
             format={format()}
             onUndo={() => {}}
             onRedo={() => {}}
+            insert={{ notebookId: "Book01", notebookName: "Budget", openTablePicker: () => {} }}
           />
         </LocaleProvider>
       ),

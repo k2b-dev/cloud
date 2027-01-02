@@ -53,6 +53,7 @@ import {
 } from "./editor-work.browser-harness";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
+import type { SlashCommandContext } from "./slash-commands/types";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
 
 type ServerMode = "apply" | "reject" | "unknown" | "accepted-failure";
@@ -301,9 +302,15 @@ function Harness() {
   extensions.use(() => remoteCursors(ytext, awareness));
   extensions.use(tableCellPresence(ytext, awareness));
   extensions.use(editor.basicExtensions());
-  extensions.use(
-    slashCommandsExtension({ notebookId: "Book01", notebookName: "Budget", locale, openTablePicker: () => openTablePicker() }),
-  );
+  const insertContext: SlashCommandContext = {
+    notebookId: "Book01",
+    notebookName: "Budget",
+    locale,
+    openTablePicker: () => openTablePicker(),
+    inCell: () => untrack(controls)?.tableActive() ?? false,
+    linkInCell: () => untrack(controls)?.formatCell("link") ?? false,
+  };
+  extensions.use(slashCommandsExtension(insertContext));
   extensions.use(() => formattingKeymap({ notebookId: "Book01" }));
   extensions.use(editor.markdownExtension());
   extensions.use(editor.searchTheme());
@@ -651,6 +658,7 @@ function Harness() {
           onTablePickerReady={(open) => {
             openTablePicker = open;
           }}
+          insert={insertContext}
           table={controls()}
         />
       </div>

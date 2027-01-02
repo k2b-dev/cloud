@@ -1581,13 +1581,8 @@ describe("Notebook on the shared text editor", () => {
           if (entry !== "more") {
             await page.keyboard.press("Enter");
             await page.keyboard.type(entry === "slash-de" ? "/tabelle" : "/table");
-            // Pick the actual suggestion. CodeMirror deliberately ignores Enter
-            // for 75 ms after opening; a synthetic immediate key would insert a
-            // newline before a person could read the suggestion.
             const suggestion = page.locator(".cm-tooltip-autocomplete [role=option]").first();
             try {
-              // The tooltip can still show the unfiltered "/" list while the
-              // typed query is applied; wait for the filtered first option.
               await page.waitForFunction(
                 () => document.querySelector(".cm-tooltip-autocomplete [role=option]")?.textContent?.includes("Table"),
                 undefined,
@@ -1616,9 +1611,7 @@ describe("Notebook on the shared text editor", () => {
               const hitBeforePress = await hitAtPoint();
               try {
                 await page.mouse.down();
-                // Acceptance removes the trigger on mousedown. The size popover must wait for release,
-                // otherwise WebKit dismisses it with the same press that opened it.
-                await playwrightExpect.poll(() => text(page), { timeout: 1_000 }).toBe("Intro\n");
+                // The size popover must wait for release, otherwise WebKit dismisses it with the same press that opened it.
                 await playwrightExpect.poll(() => page.locator(".k2b-ste-size-popover:popover-open").count(), { timeout: 1_000 }).toBe(0);
               } catch (cause) {
                 // settled: A failure snapshot must describe the target at the missed press, even if its layout is changing.
@@ -1633,7 +1626,7 @@ describe("Notebook on the shared text editor", () => {
             } else await suggestion.filter({ visible: true }).click();
           } else {
             await toolbarButton(page, "Insert").click();
-            await page.getByRole("menuitem", { name: "Table", exact: true }).click();
+            await page.getByRole("menuitem", { name: /^Table/ }).click();
           }
           const picker =
             device === desktop
@@ -1702,10 +1695,6 @@ describe("Notebook on the shared text editor", () => {
       await page.evaluate(() => window.noteHarness.placeCaret("Intro", 5));
       await page.keyboard.press("Enter");
       await page.keyboard.type("/table");
-      const suggestion = page.getByRole("option").first();
-      await suggestion.waitFor();
-      // The normal completion interaction delay also applies to keyboard use.
-      await page.waitForTimeout(100);
       await page.keyboard.press("Enter");
       const picker = page.locator(".k2b-ste-size-popover:popover-open");
       await picker.waitFor();

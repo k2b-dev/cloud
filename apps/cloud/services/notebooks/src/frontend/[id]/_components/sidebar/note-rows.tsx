@@ -1,4 +1,4 @@
-import { AppWorkspace, ContextMenu, Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
+import { AppWorkspace, ContextMenu, Dropdown, type DropdownItem, IconButton, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -39,13 +39,38 @@ export function NoteRowLabel(props: { note: SidebarNote; title?: string; emoji?:
   );
 }
 
-/** The ⋯ button of a sidebar note row; with a mouse it shows on hover, focus, and the open note, and always on touch. */
-export function NoteRowMenu(props: { note: SidebarNote; items: DropdownItem[] }) {
+/**
+ * The buttons of a sidebar note row: "+" for a note below it, where the reader may write in the tree, and ⋯. With a mouse
+ * they show on hover, focus, and the open note, in a place that the title always leaves free. Without one only ⋯ shows,
+ * and its menu has the same entry.
+ */
+export function NoteRowMenu(props: { note: SidebarNote; title?: string; items: DropdownItem[]; onAddSubnote?: () => void }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
-  const label = () => t().noteActions({ title: props.note.title || t().untitled });
+  const title = () => (props.title ?? props.note.title) || t().untitled;
+  const label = () => t().noteActions({ title: title() });
   return (
     <AppWorkspace.SidebarItemActions visibility="hover">
+      <Show when={props.onAddSubnote}>
+        <IconButton
+          size="xs"
+          class="notebook-row-add"
+          label={t().addSubnoteTo({ title: title() })}
+          tooltip={t().addSubnote}
+          // The row can be dragged. A press that moves a little is still a click on the button.
+          draggable={true}
+          onDragStart={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          // The second click of a double click belongs to the note that the first one created.
+          onClick={(event) => {
+            if (event.detail <= 1) props.onAddSubnote?.();
+          }}
+        >
+          <i class="ti ti-plus text-xs" />
+        </IconButton>
+      </Show>
       <Dropdown.Root position="bottom-right" width="12rem" items={props.items} lazy>
         <Dropdown.Trigger iconOnly label={label()} tooltip={label()} size="xs">
           <i class="ti ti-dots text-xs" />

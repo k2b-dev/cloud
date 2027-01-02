@@ -5,7 +5,7 @@ export { Editor, type EditorProps } from "./Editor";
 export { asUndoStep, createEditor, type EditorAction, type EditorHandle } from "./editor-state";
 export { editorMessages } from "./messages";
 export { SlashMenu, type SlashMenuProps } from "./SlashMenu";
-export { type SlashAction, type SlashMenuOptions, slashCompletionSource, slashMenu } from "./slash-menu";
+export { type SlashAction, type SlashEntry, type SlashMenuOptions, type SlashStep, slashCompletionSource, slashMenu } from "./slash-menu";
 export {
   Toolbar,
   ToolbarButton,

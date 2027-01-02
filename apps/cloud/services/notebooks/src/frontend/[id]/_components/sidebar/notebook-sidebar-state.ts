@@ -113,7 +113,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       dateConfig: props.ctx.dateConfig,
     });
   const chooseNewNote = (choice: NewNoteMenuChoice) => {
-    if (choice.type === "blank") actions.handleCreateNote();
+    if (choice.type === "blank") void actions.handleCreateNote();
     else if (choice.type === "template") actions.handleCreateFromTemplate(choice.template.id);
     else void openSettings("templates");
   };
@@ -194,7 +194,15 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
 
   // --- Note menu ----------------------------------------------------------------------------------------------------
 
-  const actions = useNoteActions(notebook().id, { onOrderChanged: () => void refreshWorkspace(), findNote: tree.findNote });
+  const actions = useNoteActions(notebook().id, {
+    onOrderChanged: () => void refreshWorkspace(),
+    findNote: tree.findNote,
+    onSubnoteCreated: (parentId) => {
+      tree.setOpen(parentId, true);
+      // The row above learns that it has a branch now.
+      void refreshWorkspace();
+    },
+  });
   const cloudId = useCloudIdCopy();
   /** Everyone keeps favorites and the Cloud ID; writers also get the note's actions, with arranging where the notebook order shows. */
   const noteMenu = (node: SidebarNote, level: SidebarNote[] | null): DropdownItem[] => {
@@ -480,7 +488,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     },
     onAction: async (action) => {
       if (action === "new") {
-        actions.handleCreateNote();
+        void actions.handleCreateNote();
         return;
       }
       if (action.startsWith("template:")) {

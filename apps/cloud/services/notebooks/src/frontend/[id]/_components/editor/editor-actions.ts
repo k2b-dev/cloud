@@ -408,6 +408,23 @@ export const startTagAtEnd = (view: EditorView): void => {
 // ==========================
 
 /**
+ * Insert a whole block below the caret's line, apart from the text above it, and place the caret on the line after it,
+ * where a person goes on.
+ */
+export const insertBlock = (view: EditorView, block: string): void => {
+  const { state } = view;
+  const line = state.doc.lineAt(state.selection.main.head);
+  const above = line.number > 1 && state.doc.line(line.number - 1).text.trim();
+  const insert = `${line.text.trim() ? "\n\n" : above ? "\n" : ""}${block}\n`;
+  view.dispatch({
+    changes: { from: line.to, insert },
+    selection: { anchor: line.to + insert.length },
+    scrollIntoView: true,
+  });
+  view.focus();
+};
+
+/**
  * Insert a fenced code block at the current line and place the cursor on
  * the empty line between the fences, ready for typing.
  */

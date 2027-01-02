@@ -92,6 +92,7 @@ describe("Yjs undo boundaries", () => {
               onUndo={() => {
                 manager.undo();
               }}
+              insert={{ notebookId: "Book01", notebookName: "Budget", openTablePicker: () => {} }}
               onRedo={() => {
                 manager.redo();
               }}

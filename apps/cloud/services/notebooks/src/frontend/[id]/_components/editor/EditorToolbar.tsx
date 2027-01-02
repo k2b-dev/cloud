@@ -1,21 +1,18 @@
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom } from "@k2b/editor";
+import { asUndoStep, type EditorAction, type EditorHandle, type SlashEntry, Toolbar, type ToolbarCustom } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
 import { type DictationSource, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
-import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { editBlock } from "../../../lib/editor/writing";
 import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 
-import { openAttachmentPicker } from "./AttachmentPicker";
 import {
   type CaretFormat,
-  insertCallout,
-  insertCodeBlock,
   insertLink,
   insertNoteLink,
   insertTable,
@@ -25,6 +22,8 @@ import {
   toggleQuote,
 } from "./editor-actions";
 import { InsertMenu, TextStyleMenu } from "./editor-controls";
+import { insertEntries } from "./slash-commands";
+import type { SlashCommandContext } from "./slash-commands/types";
 
 type Props = {
   connected: boolean;
@@ -41,6 +40,8 @@ type Props = {
   canUndo?: boolean;
   canRedo?: boolean;
   onTablePickerReady?: (open: () => void) => void;
+  /** What the entries of the plus work with: the same as in the menu after "/". */
+  insert: SlashCommandContext;
   /** The shared editor's table controls: inline formats apply to a focused cell, and its menu edits the table. */
   table?: TextEditorControls;
   /** The note's open comments: the button shows their number and opens them. */
@@ -122,7 +123,6 @@ export default function EditorToolbar(props: Props) {
       clearTimeout(timer);
     });
   });
-  let openTablePicker = () => {};
   const action = (
     id: string,
     icon: string,
@@ -243,10 +243,7 @@ export default function EditorToolbar(props: Props) {
           <TableSizePicker
             class="text-dimmed nb-picker-anchor"
             size="xs"
-            onReady={(open) => {
-              openTablePicker = open;
-              props.onTablePickerReady?.(open);
-            }}
+            onReady={(open) => props.onTablePickerReady?.(open)}
             maxRows={50}
             maxColumns={20}
             disabled={view()?.state.readOnly}
@@ -265,25 +262,12 @@ export default function EditorToolbar(props: Props) {
     ),
   };
   const outsideCell = { isEnabled: () => !inCell() };
-  const callout = (kind: Parameters<typeof insertCallout>[1], icon: string, label: string) =>
-    action(`callout-${kind}`, icon, label, (view) => insertCallout(view, kind), outsideCell);
   const undo = () =>
     action("undo", "ti-arrow-back-up", t().undo, props.onUndo, { shortcut: "Mod-z", isEnabled: () => props.canUndo !== false });
   const redo = () =>
     action("redo", "ti-arrow-forward-up", t().redo, props.onRedo, { shortcut: "Mod-Shift-z", isEnabled: () => props.canRedo !== false });
   const bold = () => mark("bold", "bold", "ti-bold", t().bold, "Mod-b", () => props.format.bold);
   const italic = () => mark("italic", "italic", "ti-italic", t().italic, "Mod-i", () => props.format.italic);
-  const link = () =>
-    action(
-      "link",
-      "ti-link",
-      t().link,
-      (view) => {
-        if (!props.table?.formatCell("link")) return insertLink(view, locale());
-      },
-      { shortcut: "Mod-k" },
-    );
-  const attach = () => action("attach", "ti-paperclip", t().attachFile, () => openAttachmentPicker(props.notebookId, locale()));
   const commentsAction = () =>
     props.comments
       ? [
@@ -295,7 +279,6 @@ export default function EditorToolbar(props: Props) {
           ),
         ]
       : [];
-  const ordered = () => list("ordered", "ti-list-numbers", t().numberedList, "Mod-Shift-7");
   const task = () => list("task", "ti-list-check", t().checklist, "Mod-Shift-9");
   const bullet = () => list("bullet", "ti-list", t().bulletList, "Mod-Shift-8");
   const quote = () => action("quote", "ti-quote", t().quote, toggleQuote, outsideCell);
@@ -337,27 +320,20 @@ export default function EditorToolbar(props: Props) {
     },
     { title: t().history, items: entries(undo(), redo()) },
   ];
+  const insertItem = (entry: SlashEntry): MenuItem => {
+    const [item] = entries("items" in entry ? { ...entry, run: () => {} } : { ...entry, run: (view) => entry.run(view) });
+    const words = { ...item!, description: entry.description };
+    return "items" in entry ? { ...words, onClick: undefined, items: entry.items.map(insertItem) } : words;
+  };
+  const insertList = createMemo(() => insertEntries(props.insert));
+  // The entries of the menu after "/", under the same headings; only what belongs to the page follows them.
   const insertActions = (): MenuEntry[] => [
-    ...entries(noteLink(), { ...link(), label: t().webLink, icon: "ti-world" }, attach()),
-    { title: t().lists, items: entries(task(), bullet(), ordered()) },
-    {
-      title: t().blocks,
-      items: entries(
-        action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
-        action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
-        quote(),
-      ),
-    },
-    {
-      title: t().callouts,
-      items: entries(
-        callout("note", "ti-chevron-right", t().note),
-        callout("info", "ti-info-circle", t().info),
-        callout("success", "ti-check", t().success),
-        callout("warning", "ti-alert-circle", t().warning),
-        callout("danger", "ti-alert-hexagon", t().danger),
-      ),
-    },
+    ...[...new Set(insertList().map((entry) => entry.group))].map((title) => ({
+      title,
+      items: insertList()
+        .filter((entry) => entry.group === title)
+        .map(insertItem),
+    })),
     ...(props.comments
       ? [
           {

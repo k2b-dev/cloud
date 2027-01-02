@@ -23,7 +23,7 @@ const locked: string[] = [];
 const placed: [string, NotePlacement | null][] = [];
 const sorted: (string | null)[] = [];
 const actions = {
-  handleCreateNote: async () => "success",
+  handleCreateNote: async () => {},
   handleCreateFromTemplate: async () => "success",
   handleSaveAsTemplate: async (target: SidebarNote) => {
     savedAsTemplate.push(target.id);

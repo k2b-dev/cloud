@@ -235,7 +235,10 @@ export const renderNotebookBook = (
         omission("not_rendered", "query", blockLabel(query.line)) +
         `<p class="notebook-book-diagnostic" role="status">${escape(t.unavailableQuery)}</p>`
       );
-    if (!result.items.length) return `<p class="notebook-book-empty">${escape(t.emptyQuery)}</p>`;
+    if (!result.items.length) {
+      const allBelow = query.scope !== "notebook" && !query.where.length;
+      return `<p class="notebook-book-empty">${escape(allBelow ? t.emptySubnotes : t.emptyQuery)}</p>`;
+    }
     const link = (item: NoteQueryResult["items"][number]) => {
       const href = resolveUrl(item.href);
       return href ? renderMarkdownLink({ href, html: escape(item.title), reference: { kind: "note" }, locale }) : escape(item.title);

@@ -150,6 +150,7 @@ import {
   scrollToReadingPosition,
 } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
+import type { SlashCommandContext } from "./slash-commands/types";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
 import { createSyncStateBridge } from "./sync-state";
 import { createTabKeyPreference } from "./tab-key-preference";
@@ -1000,18 +1001,18 @@ function EditorInstance(
   addExtension(editor.basicExtensions());
   // Custom formatting commands dispatch changes even in a read-only state.
   addExtension(() => (syncEnded.ended() ? [] : formattingKeymap({ notebookId: props.notebookId })));
+  /** What the entries of the menu after "/" and of the plus work with. */
+  const insertContext = (): SlashCommandContext => ({
+    notebookId: props.notebookId,
+    notebookName: props.notebookName,
+    locale: locale(),
+    openTablePicker: () => openTablePicker(),
+    inCell: () => untrack(tableControls)?.tableActive() ?? false,
+    linkInCell: () => untrack(tableControls)?.formatCell("link") ?? false,
+  });
   // Pending completion callbacks still read their state after sync ends.
   // Keep that state installed while removing every source from the read-only note.
-  addExtension(() =>
-    syncEnded.ended()
-      ? autocompletion({ override: [] })
-      : slashCommandsExtension({
-          notebookId: props.notebookId,
-          notebookName: props.notebookName,
-          locale: locale(),
-          openTablePicker: () => openTablePicker(),
-        }),
-  );
+  addExtension(() => (syncEnded.ended() ? autocompletion({ override: [] }) : slashCommandsExtension(insertContext())));
   addExtension(editor.markdownExtension());
   addExtension(editor.searchTheme());
   let scrollPort: HTMLDivElement | undefined;
@@ -2094,6 +2095,7 @@ function EditorInstance(
                 onTablePickerReady={(open) => {
                   openTablePicker = open;
                 }}
+                insert={insertContext()}
                 comments={{ open: comments.openCount(), onOpen: comments.ui.requestList, start: comments.startFromSelection }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
                 page={props.pagePill?.(pageComments)}

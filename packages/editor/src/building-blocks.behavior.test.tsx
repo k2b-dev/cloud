@@ -7,11 +7,11 @@ const loading = createDomTestHarness();
 const { EditorSelection } = await import("@codemirror/state");
 const { LocaleProvider } = await import("@k2b/ui");
 const { Editor, Toolbar, SlashMenu, createEditor, markdownActions, slashCompletionSource } = await import("./index");
-const { CompletionContext, currentCompletions, startCompletion } = await import("@codemirror/autocomplete");
+const { CompletionContext } = await import("@codemirror/autocomplete");
 loading.cleanup();
 
 /** One editor with a toolbar outside it, as a host places them. */
-const mount = (doc: string, slash: import("./index").SlashAction[] = []) => {
+const mount = (doc: string, slash: import("./index").SlashEntry[] = []) => {
   const dom = createDomTestHarness();
   let editor!: ReturnType<typeof createEditor>;
   const dispose = render(() => {
@@ -261,7 +261,23 @@ describe("slash menu matching", () => {
     expect((await complete("/ü"))?.options).toEqual([]);
   });
 
-  test("picking an action removes the typed name and runs it on a fresh line mid-text", async () => {
+  /** The menu as a person meets it: letters as they are typed, keys as the browser sends them. */
+  const menuOf = (page: ReturnType<typeof mount>) => {
+    const view = page.view();
+    return {
+      type: (text: string) => {
+        for (const letter of text) {
+          const { head } = view.state.selection.main;
+          view.dispatch({ changes: { from: head, insert: letter }, selection: { anchor: head + 1 }, userEvent: "input.type" });
+        }
+      },
+      key: (key: string) => view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+      rows: () => [...view.dom.querySelectorAll(".cm-slash-menu .cm-completionLabel")].map((row) => row.textContent),
+      chosen: () => view.dom.querySelector(".cm-slash-menu [aria-selected] .cm-completionLabel")?.textContent,
+    };
+  };
+
+  test("Enter right after the last letter removes the typed name and runs the action on a fresh line mid-text", async () => {
     let ran: RegExpMatchArray | undefined;
     using page = mount("text ", [
       {
@@ -273,15 +289,78 @@ describe("slash menu matching", () => {
     ]);
     await Promise.resolve();
     const view = page.view();
-    view.dispatch({ changes: { from: 5, insert: "/table2x3" }, selection: { anchor: 14 }, userEvent: "input.type" });
-    startCompletion(view);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const option = currentCompletions(view.state)[0];
-    expect(option?.displayLabel).toBe("Table");
-    if (!option || typeof option.apply !== "function") throw new Error("Missing completion");
-    option.apply(view, option, 5, 14);
-    await Promise.resolve();
+    view.dispatch({ selection: { anchor: 5 } });
+    const menu = menuOf(page);
+    // Nothing waits between the letters and the Enter.
+    menu.type("/table2x3");
+    expect(menu.chosen()).toBe("Table");
+    menu.key("Enter");
     expect(view.state.doc.toString()).toBe("text \n");
     expect(ran?.slice(1)).toEqual(["2", "3"]);
+    expect(menu.rows()).toEqual([]);
+  });
+
+  test("one undo takes back what an entry did and leaves the line as it was before the slash", async () => {
+    const { undo, undoDepth } = await import("@codemirror/commands");
+    using page = mount("text", [
+      {
+        ...actions[2]!,
+        run: (view) => view.dispatch({ changes: { from: view.state.doc.length, insert: "chart" } }),
+      },
+    ]);
+    await Promise.resolve();
+    const view = page.view();
+    view.dispatch({ changes: { from: 4, insert: "\n" }, selection: { anchor: 5 }, userEvent: "input" });
+    const menu = menuOf(page);
+    menu.type("/ch");
+    menu.key("Enter");
+    expect(view.state.doc.toString()).toBe("text\nchart");
+    const depth = undoDepth(view.state);
+    undo(view);
+    expect(view.state.doc.toString()).toBe("text\n");
+    expect(undoDepth(view.state)).toBe(depth - 1);
+  });
+
+  test("a second step opens with Enter, searches by itself, and Escape or the left arrow leads back one step", async () => {
+    const done: string[] = [];
+    const language = (name: string, label: string) => ({ id: name, name, label, icon: "ti-code", run: () => void done.push(name) });
+    using page = mount("", [
+      actions[1]!,
+      {
+        id: "code",
+        name: "code",
+        label: "Code block",
+        icon: "ti-code",
+        backLabel: "Back",
+        items: [language("python", "Python"), language("rust", "Rust")],
+      },
+    ]);
+    await Promise.resolve();
+    const view = page.view();
+    const menu = menuOf(page);
+    menu.type("/");
+    expect(menu.rows()).toEqual(["Table", "Code block"]);
+    menu.key("ArrowDown");
+    menu.key("Enter");
+    expect(menu.rows()).toEqual(["Code block", "Python", "Rust"]);
+    expect(menu.chosen()).toBe("Python");
+    for (const back of ["Escape", "ArrowLeft"]) {
+      menu.key(back);
+      expect(menu.rows()).toEqual(["Table", "Code block"]);
+      // The row that opened the step is the chosen one again, so the keys go on from there.
+      expect(menu.chosen()).toBe("Code block");
+      menu.key("ArrowRight");
+    }
+    menu.type("ru");
+    expect(menu.rows()).toEqual(["Code block", "Rust"]);
+    menu.key("Enter");
+    expect(done).toEqual(["rust"]);
+    expect(view.state.doc.toString()).toBe("");
+    // The name of an entry of the second step finds it from the first.
+    menu.type("/python");
+    expect(menu.chosen()).toBe("Python");
+    menu.key("Escape");
+    expect(menu.rows()).toEqual([]);
+    expect(view.state.doc.toString()).toBe("/python");
   });
 });

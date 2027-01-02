@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # Write with the editor package
@@ -113,9 +113,23 @@ until the command matches again brings the suggestions back. A slash action
 adds `name`, optional `aliases`, `description`, and `params`: with
 `params: /^(\d+)x(\d+)$/`, typing `/table2x4` passes the match to `run`. A
 block action typed after text starts on a new line; set `inline: true` to
-insert at the caret instead. CodeMirror shows one completion popup per editor,
-so further completion sources, such as links or tags, go into `sources`. A
-source that throws drops only its own options. Inside the cells of a table
+insert at the caret instead. Actions with a `group` stand under its heading
+until the person types; keep the actions of one group together in the list.
+
+The menu is part of the editor's state: it opens and filters in the same update
+as the key, and an Enter right after the last letter picks the match. A pointer
+picks when it is released. The typed `/name` leaves without an undo step, so one
+undo takes back exactly what the action did. An action that changes the text
+more than once should use one transaction.
+
+An entry with `items` instead of `run` is a step, such as the languages of a
+code block. It needs a `backLabel` for the button that leads back. Enter or the
+right arrow opens it, Escape or the left arrow leads back. Typing finds its
+items from the first step too.
+
+Completions for what is typed without a `/`, such as links or tags, go into
+`sources`, because CodeMirror shows one completion popup per editor. A source
+that throws drops only its own options. Inside the cells of a table
 grid, the popup and its keys work the same way; pass `isEnabled` on actions
 that would break a table row. Formula and column suggestions come from
 `tableFormulaCompletionSource` and `tableColumnCompletionSource` in

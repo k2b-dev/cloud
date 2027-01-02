@@ -1,4 +1,5 @@
 import { startCompletion } from "@codemirror/autocomplete";
+import type { EditorView } from "@codemirror/view";
 import { serializeGeoDocument } from "@k2b/cloud/geo/document";
 import { setListKind } from "@k2b/editor/markdown";
 import { crypto as stdCrypto } from "@k2b/stdlib";
@@ -7,15 +8,18 @@ import { openNoteSearchPrompt } from "../../search/openNoteSearchPrompt";
 import { openAttachmentPicker } from "../AttachmentPicker";
 import {
   insertAtCursor,
+  insertBlock,
   insertCallout,
   insertCodeBlock,
   insertDataBlock,
   insertLink,
   insertTable,
   setHeadingLevel,
+  toggleQuote,
 } from "../editor-actions";
 import { applyPageTemplateById, pickPageTemplate } from "../page-templates";
-import type { SlashCommand } from "./types";
+import { slashCommandMessages } from "./messages";
+import type { SlashCommand, SlashCommandContext, SlashCommandStep } from "./types";
 
 // =============================================================================
 // Lorem-ipsum paragraphs — used by /lorem<N>
@@ -66,533 +70,358 @@ const formatTime = (d: Date): string => `${pad(d.getHours())}:${pad(d.getMinutes
 /** Combined: `YYYY-MM-DD HH:MM`. */
 const formatDateTime = (d: Date): string => `${formatDate(d)} ${formatTime(d)}`;
 
-/**
- * Slash-command registry. Order in this array = display order in the
- * autocomplete popup (commands are filtered + grouped by `section`, but
- * within a section the array order is preserved).
- *
- * Adding a new command:
- *   1. Drop a `SlashCommand` object into the right section below.
- *   2. Pick a `name` that is unique and short — that's what the user types.
- *   3. Implement `run(view, ctx)` using helpers from `editor-actions.ts`
- *      where possible so the toolbar and slash command stay in lockstep.
- */
-export const slashCommands: SlashCommand[] = [
-  {
-    name: "map",
-    label: "Map",
-    icon: "ti-map-2",
-    section: "Insert",
-    aliases: ["karte"],
-    description: "Add linked places and a saved route",
-    run: (view, context) => {
-      if (view.state.readOnly) return;
-      const title = notebookMapMessages.resolve(context.locale ? [context.locale] : []).t.map;
-      const insert = `${serializeGeoDocument({ version: 1, title, pins: [] })}\n\n`;
-      const from = view.state.selection.main.from;
-      view.dispatch({ changes: { from, to: view.state.selection.main.to, insert }, selection: { anchor: from + insert.length } });
-    },
-  },
-  // ── Formatting ───────────────────────────────────────────
-  //
-  // Headings 1-6. Each entry is registered separately so all six
-  // show up in the autocomplete popup with their own icon. We
-  // ALSO set `params: /^[1-6]$/` on each so typos like `/h7` are
-  // rejected (matchCommand falls back to the prefix path; with
-  // `/h7` typed against name "h1" + params /^[1-6]$/, the suffix
-  // "7" doesn't match the regex, and "h1" isn't a substring of
-  // "h7" either — `/h7` correctly yields no match).
-  {
-    name: "h1",
-    label: "Heading 1",
-    icon: "ti-h-1",
-    section: "Formatting",
-    aliases: ["heading1", "title"],
-    run: (view) => setHeadingLevel(view, 1),
-  },
-  {
-    name: "h2",
-    label: "Heading 2",
-    icon: "ti-h-2",
-    section: "Formatting",
-    aliases: ["heading2", "subtitle"],
-    run: (view) => setHeadingLevel(view, 2),
-  },
-  {
-    name: "h3",
-    label: "Heading 3",
-    icon: "ti-h-3",
-    section: "Formatting",
-    aliases: ["heading3"],
-    run: (view) => setHeadingLevel(view, 3),
-  },
-  {
-    name: "h4",
-    label: "Heading 4",
-    icon: "ti-h-4",
-    section: "Formatting",
-    aliases: ["heading4"],
-    run: (view) => setHeadingLevel(view, 4),
-  },
-  {
-    name: "h5",
-    label: "Heading 5",
-    icon: "ti-h-5",
-    section: "Formatting",
-    aliases: ["heading5"],
-    run: (view) => setHeadingLevel(view, 5),
-  },
-  {
-    name: "h6",
-    label: "Heading 6",
-    icon: "ti-h-6",
-    section: "Formatting",
-    aliases: ["heading6"],
-    run: (view) => setHeadingLevel(view, 6),
-  },
-  {
-    name: "quote",
-    label: "Quote",
-    icon: "ti-quote",
-    section: "Formatting",
-    aliases: ["blockquote", "citation"],
-    run: (view) => insertAtCursor(view, "> "),
-  },
-  {
-    name: "divider",
-    label: "Divider",
-    icon: "ti-minus",
-    section: "Formatting",
-    description: "Horizontal rule",
-    aliases: ["hr", "separator", "rule"],
-    run: (view) => insertAtCursor(view, "---\n"),
-  },
+/** How many items `/list5` asks for; one for the bare name. */
+const count = (params: RegExpMatchArray | undefined, most: number) =>
+  params ? Math.max(1, Math.min(most, Number.parseInt(params[1]!, 10))) : 1;
 
-  // ── Lists ───────────────────────────────────────────────
-  // Share kind conversion with keys and the toolbar; /nameN adds empty siblings after the subtree.
+const dayFromToday = (days: number) => {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  return formatDate(day);
+};
+
+/** Puts `start` at the caret and opens the list that belongs to it, after the insertion has settled. */
+const openList = (view: EditorView, start: string) => {
+  insertAtCursor(view, start);
+  queueMicrotask(() => startCompletion(view));
+};
+
+/** A chart that works at once. Its title says that the numbers are examples. */
+const exampleChart = (ctx: SlashCommandContext) => {
+  const { t } = slashCommandMessages.resolve(ctx.locale ? [ctx.locale] : []);
+  const rows = t.chartMonths.split(", ").map((month, index) => `  - [${month}, ${[12, 18, 9, 24][index]}]`);
+  return [
+    ":::chart",
+    "type: bar",
+    // Quoted, because the words hold a colon.
+    `title: "${t.chartTitle}"`,
+    `columns: [${t.chartLabel}, ${t.chartValue}]`,
+    "rows:",
+    ...rows,
+    `x: ${t.chartLabel}`,
+    `y: ${t.chartValue}`,
+    ":::",
+  ].join("\n");
+};
+
+const heading = (level: 1 | 2 | 3 | 4 | 5 | 6, group: SlashCommand["group"], aliases: string[] = []): SlashCommand => ({
+  name: `h${level}`,
+  icon: `ti-h-${level}`,
+  group,
+  aliases: [`heading${level}`, `überschrift${level}`, ...aliases],
+  shortcut: level <= 3 ? `Mod-Shift-${level}` : undefined,
+  run: (view) => setHeadingLevel(view, level),
+});
+
+/**
+ * The entries of the menu after "/" and of the plus in the bar, in their order: the most used group first, and in each
+ * group the most used entry. A new entry also needs its words in `messages.ts`.
+ *
+ * A word that finds an entry is a promise: people type it without looking. Never take one away.
+ */
+export const slashCommands: (SlashCommand | SlashCommandStep)[] = [
+  // ── Basics ──────────────────────────────────────────────
   {
-    name: "list",
-    label: "Bullet list",
-    icon: "ti-list",
-    section: "Lists",
-    description: "Bullet list — /listN for N empty items",
-    aliases: ["bullet", "ul", "unordered"],
-    params: /^(\d+)$/,
-    run: (view, _ctx, params) => {
-      const n = params ? Math.max(1, Math.min(50, Number.parseInt(params[1]!, 10))) : 1;
-      setListKind("bullet", n)(view);
-    },
-  },
-  {
-    name: "numbered",
-    label: "Numbered list",
-    icon: "ti-list-numbers",
-    section: "Lists",
-    description: "Numbered list — /numberedN for 1.-N. items",
-    aliases: ["ol", "ordered", "enumerate"],
-    params: /^(\d+)$/,
-    run: (view, _ctx, params) => {
-      const n = params ? Math.max(1, Math.min(50, Number.parseInt(params[1]!, 10))) : 1;
-      setListKind("ordered", n)(view);
+    name: "table",
+    icon: "ti-table",
+    group: "basics",
+    aliases: ["tabelle"],
+    // `/table<R>x<C>` inserts the table at once; the bare name opens the shared size picker.
+    params: /^(\d+)x(\d+)$/,
+    run: (view, ctx, params) => {
+      if (params) return insertTable(view, { rows: Number.parseInt(params[1]!, 10), cols: Number.parseInt(params[2]!, 10) }, ctx.locale);
+      // After the menu that ran this has closed and handed back the focus.
+      if (!view.state.readOnly) queueMicrotask(() => ctx.openTablePicker());
     },
   },
   {
     name: "todo",
-    label: "Checklist",
-    icon: "ti-checkbox",
-    section: "Lists",
-    description: "Checklist — /todoN for N empty checkboxes",
-    aliases: ["checkbox", "task", "tasks"],
+    icon: "ti-checklist",
+    group: "basics",
+    aliases: ["checkbox", "task", "tasks", "checklist", "aufgabe", "aufgaben", "aufgabenliste"],
     params: /^(\d+)$/,
-    run: (view, _ctx, params) => {
-      const n = params ? Math.max(1, Math.min(50, Number.parseInt(params[1]!, 10))) : 1;
-      setListKind("task", n)(view);
-    },
+    shortcut: "Mod-Shift-9",
+    run: (view, _ctx, params) => void setListKind("task", count(params, 50))(view),
+  },
+  {
+    name: "list",
+    icon: "ti-list",
+    group: "basics",
+    aliases: ["bullet", "ul", "unordered", "liste", "aufzählung"],
+    params: /^(\d+)$/,
+    shortcut: "Mod-Shift-8",
+    run: (view, _ctx, params) => void setListKind("bullet", count(params, 50))(view),
+  },
+  {
+    name: "numbered",
+    icon: "ti-list-numbers",
+    group: "basics",
+    aliases: ["ol", "ordered", "enumerate", "nummeriert", "nummerierte"],
+    params: /^(\d+)$/,
+    shortcut: "Mod-Shift-7",
+    run: (view, _ctx, params) => void setListKind("ordered", count(params, 50))(view),
+  },
+  heading(1, "basics", ["title", "titel"]),
+  heading(2, "basics", ["subtitle", "untertitel"]),
+  heading(3, "basics"),
+  {
+    name: "quote",
+    icon: "ti-quote",
+    group: "basics",
+    aliases: ["blockquote", "citation", "zitat"],
+    run: (view) => toggleQuote(view),
+  },
+  {
+    name: "divider",
+    icon: "ti-minus",
+    group: "basics",
+    aliases: ["hr", "separator", "rule", "horizontal", "trennlinie"],
+    run: (view) => insertBlock(view, "---"),
   },
 
-  // ── Insert ───────────────────────────────────────────────
+  // ── Files and links ─────────────────────────────────────
   {
-    name: "code",
-    label: "Code block",
-    icon: "ti-code",
-    section: "Insert",
-    aliases: ["codeblock", "pre", "snippet"],
-    run: (view) => insertCodeBlock(view),
+    name: "upload",
+    icon: "ti-upload",
+    group: "links",
+    aliases: ["new-file", "new-attachment", "hochladen"],
+    inline: true,
+    run: (_view, ctx) => openAttachmentPicker(ctx.notebookId, ctx.locale),
   },
-  // Notebook-special fence shortcuts. Each inserts a fully-tagged
-  // block directly without going through the ``` language picker.
-  // Both variants include a starter template so the rendered
-  // widget shows something useful immediately (an empty mermaid
-  // block renders as a parse error chip).
   {
-    name: "mermaid",
-    label: "Mermaid diagram",
-    icon: "ti-binary-tree",
-    section: "Insert",
-    description: "Diagram block (\\`\\`\\`mermaid)",
-    aliases: ["diagram", "graph", "flowchart"],
-    run: (view) =>
-      insertCodeBlock(view, {
-        language: "mermaid",
-        body: "graph TD\n  A[Start] --> B[End]",
-      }),
+    name: "file",
+    icon: "ti-paperclip",
+    group: "links",
+    aliases: [
+      "image",
+      "photo",
+      "picture",
+      "img",
+      "pic",
+      "attach",
+      "attachment",
+      "media",
+      "ref-file",
+      "reference",
+      "referenzieren",
+      "datei",
+      "bild",
+      "foto",
+      "anhang",
+    ],
+    inline: true,
+    run: (view) => openList(view, "![["),
   },
+  {
+    name: "note",
+    icon: "ti-connection",
+    group: "links",
+    aliases: ["wikilink", "crosslink", "wiki", "ref", "link2note", "notiz", "verlinken"],
+    shortcut: "Mod-Alt-k",
+    inline: true,
+    run: (view) => openList(view, "[["),
+  },
+  {
+    name: "link",
+    icon: "ti-world",
+    group: "links",
+    aliases: ["url", "href", "hyperlink", "weblink"],
+    shortcut: "Mod-k",
+    inline: true,
+    run: (view, ctx) => {
+      if (!ctx.linkInCell?.()) return insertLink(view, ctx.locale);
+    },
+  },
+  {
+    name: "tag",
+    icon: "ti-hash",
+    group: "links",
+    aliases: ["tags", "label", "category", "hashtag", "schlagwort"],
+    inline: true,
+    run: (view) => openList(view, "#"),
+  },
+
+  // ── Overviews and numbers ───────────────────────────────
+  {
+    name: "contents",
+    icon: "ti-list-tree",
+    group: "overviews",
+    aliases: ["toc", "outline", "inhalt", "inhaltsverzeichnis", "gliederung"],
+    run: (view) => insertBlock(view, ":::toc\n:::"),
+  },
+  {
+    name: "subnotes",
+    icon: "ti-list-details",
+    group: "overviews",
+    aliases: ["notes", "notelist", "children", "unternotizen", "notizen", "notizliste"],
+    run: (view) => insertBlock(view, ":::query\nsource: notes\nscope: children\nsort:\n  field: $title\n  direction: asc\n:::"),
+  },
+  {
+    name: "chart",
+    icon: "ti-chart-bar",
+    group: "overviews",
+    aliases: ["bars", "statistics", "diagramm", "balkendiagramm", "statistik"],
+    run: (view, ctx) => insertBlock(view, exampleChart(ctx)),
+  },
+  {
+    name: "map",
+    icon: "ti-map-2",
+    group: "overviews",
+    aliases: ["karte"],
+    run: (view, ctx) => {
+      const title = notebookMapMessages.resolve(ctx.locale ? [ctx.locale] : []).t.map;
+      insertBlock(view, serializeGeoDocument({ version: 1, title, pins: [] }));
+    },
+  },
+  {
+    name: "data",
+    icon: "ti-database",
+    group: "overviews",
+    aliases: ["dataset", "properties", "kv", "attrs", "datablock", "daten", "datenblock", "eigenschaften"],
+    run: (view) => insertDataBlock(view),
+  },
+
+  // ── Callouts ────────────────────────────────────────────
+  {
+    name: "callout",
+    icon: "ti-chevron-right",
+    group: "callouts",
+    aliases: ["notice", "box", "hinweis"],
+    run: (view) => insertCallout(view, "note"),
+  },
+  {
+    name: "info",
+    icon: "ti-info-circle",
+    group: "callouts",
+    aliases: ["tip", "hint", "information", "tipp"],
+    run: (view) => insertCallout(view, "info"),
+  },
+  {
+    name: "success",
+    icon: "ti-check",
+    group: "callouts",
+    aliases: ["ok", "done", "erfolg"],
+    run: (view) => insertCallout(view, "success"),
+  },
+  {
+    name: "warning",
+    icon: "ti-alert-circle",
+    group: "callouts",
+    aliases: ["warn", "caution", "alert", "warnung"],
+    run: (view) => insertCallout(view, "warning"),
+  },
+  {
+    name: "danger",
+    icon: "ti-alert-hexagon",
+    group: "callouts",
+    aliases: ["error", "critical", "fail", "gefahr"],
+    run: (view) => insertCallout(view, "danger"),
+  },
+
+  // ── Code and formulas ───────────────────────────────────
+  { name: "code", icon: "ti-code-plus", group: "technical", aliases: ["codeblock", "pre", "snippet"], languages: true },
   {
     name: "math",
-    label: "Math block",
     icon: "ti-math-integral",
-    section: "Insert",
-    description: "Block KaTeX (\\`\\`\\`math)",
-    aliases: ["katex", "tex", "latex", "formula", "equation"],
+    group: "technical",
+    aliases: ["katex", "tex", "latex", "formula", "equation", "mathblock", "formel", "mathematikblock"],
     run: (view) => insertCodeBlock(view, { language: "math", body: "E = mc^2" }),
   },
-  // Quick language shortcuts — covers the languages that come up
-  // most often in technical notes. The ``` picker covers the rest
-  // (yaml, html, css, go, rust, etc.); these five are here purely
-  // because they're fast-typed enough to be worth a dedicated
-  // entry. Each is a block command (auto-newline mid-line).
   {
-    name: "js",
-    label: "JavaScript block",
-    icon: "ti-brand-javascript",
-    section: "Insert",
-    description: "\\`\\`\\`javascript",
-    aliases: ["javascript", "node"],
-    run: (view) => insertCodeBlock(view, { language: "javascript" }),
+    name: "mermaid",
+    icon: "ti-binary-tree",
+    group: "technical",
+    aliases: ["diagram", "graph", "flowchart", "mermaiddiagramm", "ablaufdiagramm"],
+    run: (view) => insertCodeBlock(view, { language: "mermaid", body: "graph TD\n  A[Start] --> B[End]" }),
+  },
+
+  // ── Date and time ───────────────────────────────────────
+  // Plain `YYYY-MM-DD` and `HH:MM` read the same in every viewer, search and export, in the person's own time zone.
+  {
+    name: "date",
+    icon: "ti-calendar",
+    group: "dates",
+    aliases: ["today", "heute", "heutiges", "datum"],
+    inline: true,
+    run: (view) => insertAtCursor(view, dayFromToday(0)),
   },
   {
-    name: "py",
-    label: "Python block",
-    icon: "ti-brand-python",
-    section: "Insert",
-    description: "\\`\\`\\`python",
-    aliases: ["python"],
-    run: (view) => insertCodeBlock(view, { language: "python" }),
+    name: "time",
+    icon: "ti-clock-hour-4",
+    group: "dates",
+    aliases: ["current", "aktuelle", "uhrzeit"],
+    inline: true,
+    run: (view) => insertAtCursor(view, formatTime(new Date())),
   },
   {
-    name: "sql",
-    label: "SQL block",
-    icon: "ti-database",
-    section: "Insert",
-    description: "\\`\\`\\`sql",
-    aliases: ["query"],
-    run: (view) => insertCodeBlock(view, { language: "sql" }),
+    name: "now",
+    icon: "ti-clock",
+    group: "dates",
+    aliases: ["timestamp", "datetime", "jetzt", "zeitstempel"],
+    inline: true,
+    run: (view) => insertAtCursor(view, formatDateTime(new Date())),
   },
   {
-    name: "json",
-    label: "JSON block",
-    icon: "ti-braces",
-    section: "Insert",
-    description: "\\`\\`\\`json",
-    run: (view) => insertCodeBlock(view, { language: "json" }),
+    name: "tomorrow",
+    icon: "ti-calendar-plus",
+    group: "dates",
+    aliases: ["nextday", "morgen", "morgiges"],
+    inline: true,
+    run: (view) => insertAtCursor(view, dayFromToday(1)),
   },
   {
-    name: "bash",
-    label: "Shell block",
-    icon: "ti-terminal",
-    section: "Insert",
-    description: "\\`\\`\\`bash",
-    aliases: ["sh", "shell"],
-    run: (view) => insertCodeBlock(view, { language: "bash" }),
+    name: "yesterday",
+    icon: "ti-calendar-minus",
+    group: "dates",
+    aliases: ["prevday", "gestern", "gestriges"],
+    inline: true,
+    run: (view) => insertAtCursor(view, dayFromToday(-1)),
   },
+
+  // ── More ────────────────────────────────────────────────
   {
     name: "template",
-    label: "Template",
     icon: "ti-template",
-    section: "Insert",
-    description: "Start from a template; on an empty note it becomes the whole note",
-    aliases: ["vorlage", "templates"],
+    group: "more",
+    aliases: ["vorlage", "templates", "vorlagen"],
     run: async (view, ctx) => {
       const template = await pickPageTemplate(ctx.notebookId, ctx.locale);
       if (template) await applyPageTemplateById(view, ctx.notebookId, template, ctx.locale);
     },
   },
   {
-    name: "table",
-    aliases: ["tabelle"],
-    label: "Table",
-    icon: "ti-table",
-    section: "Insert",
-    description: "Insert a markdown table — try /table2x4 for direct sizing",
-    // Power-cmd: `/table<R>x<C>` inserts an R×C table immediately,
-    // bypassing the picker. Bare `/table` opens the shared size picker.
-    params: /^(\d+)x(\d+)$/,
-    run: (view, ctx, params) => {
-      if (params) {
-        const rows = Number.parseInt(params[1]!, 10);
-        const cols = Number.parseInt(params[2]!, 10);
-        return insertTable(view, { rows, cols }, ctx.locale);
-      }
-      if (!view.state.readOnly) ctx.openTablePicker();
-    },
-  },
-  {
-    name: "data",
-    label: "Data block",
-    icon: "ti-database",
-    section: "Insert",
-    description: "Referenceable structured data block",
-    aliases: ["dataset", "properties", "kv", "attrs"],
-    run: (view) => insertDataBlock(view),
-  },
-  {
-    name: "link",
-    label: "Link",
-    icon: "ti-link",
-    section: "Insert",
-    description: "Insert a `[text](url)` template",
-    aliases: ["url", "href", "hyperlink"],
-    run: (view) => insertLink(view),
-  },
-  {
-    name: "note",
-    label: "Link to note",
-    icon: "ti-connection",
-    section: "Insert",
-    description: "Pick a note inline — type to filter, Enter to insert",
-    aliases: ["wikilink", "crosslink", "wiki", "ref", "link2note"],
-    // INLINE — note refs are inline citations, no new line needed.
+    name: "switch",
+    icon: "ti-arrows-right-left",
+    group: "more",
+    aliases: ["goto", "jump", "open", "nav", "wechseln"],
     inline: true,
-    // Insert `[[` at the cursor and programmatically open the
-    // completion popup. The note-link-autocomplete source fires on
-    // the `[[` trigger and surfaces the notebook's notes. Picking a
-    // note rewrites the `[[…]]` (or `[[…`) range with a standard
-    // markdown `[Title](note-url)` link.
-    run: (view) => {
-      insertAtCursor(view, "[[");
-      // Defer to next microtask so the `[[` dispatch settles before
-      // we kick off startCompletion — otherwise the source's
-      // matchBefore wouldn't see the brackets yet.
-      queueMicrotask(() => startCompletion(view));
-    },
+    run: (_view, ctx) => void openNoteSearchPrompt(ctx.notebookId, ctx.notebookName),
   },
+  heading(4, "more"),
+  heading(5, "more"),
+  heading(6, "more"),
   {
-    name: "file",
-    label: "Reference file",
-    icon: "ti-paperclip",
-    section: "Insert",
-    description: "Reference an existing attachment inline — type to filter",
-    aliases: ["image", "photo", "picture", "img", "pic", "attach", "attachment", "media", "ref-file"],
-    // INLINE — attachment refs are inline citations (image embed or
-    // markdown link), no new line needed.
+    name: "id",
+    icon: "ti-id-badge-2",
+    group: "more",
+    aliases: ["shortid", "readableid", "lesbare"],
     inline: true,
-    // Insert `![[` and trigger the attachment-autocomplete source.
-    // The source filters EXISTING attachments by typed prefix and
-    // picks resolve to ![filename](attach://id) for images or
-    // [filename](attach://id) for non-images. For UPLOADING new
-    // files, the user types /upload instead (see below).
-    run: (view) => {
-      insertAtCursor(view, "![[");
-      queueMicrotask(() => startCompletion(view));
-    },
+    run: (view) => insertAtCursor(view, stdCrypto.common.readableId()),
   },
-  {
-    name: "upload",
-    label: "Upload file",
-    icon: "ti-upload",
-    section: "Insert",
-    description: "Open the file picker to upload a new attachment",
-    aliases: ["new-file", "new-attachment"],
-    // The upload flow stays modal — file picking is a native browser
-    // dialog that can't be turned into an inline autocomplete. Keep
-    // the existing AttachmentPicker behavior here for users who
-    // need to add NEW files. `/file` covers referencing EXISTING ones.
-    run: (_view, ctx) => openAttachmentPicker(ctx.notebookId),
-  },
-  {
-    name: "tag",
-    label: "Tag",
-    icon: "ti-hash",
-    section: "Insert",
-    description: "Insert a #tag — picker opens inline",
-    aliases: ["tags", "label", "category", "hashtag"],
-    // INLINE — no auto-newline mid-line. /tag is for inserting a
-    // tag reference at the caret, not for starting a new block.
-    inline: true,
-    // No modal — we insert `#` at the cursor and programmatically
-    // open the autocomplete popup. The tag-autocomplete source's
-    // explicit-mode branch (matchBefore `#\w*`) surfaces the full
-    // tag list immediately; the user types to narrow.
-    run: (view) => {
-      insertAtCursor(view, "#");
-      // Defer to next microtask so the dispatch from `insertAtCursor`
-      // settles before we kick off the completion query — otherwise
-      // `startCompletion` runs against the pre-insert state and the
-      // source's matchBefore doesn't see the `#` yet.
-      queueMicrotask(() => startCompletion(view));
-    },
-  },
-
-  // ── Callouts (info blocks) ───────────────────────────────
-  {
-    name: "callout",
-    label: "Callout",
-    icon: "ti-chevron-right",
-    section: "Callouts",
-    description: ":::note",
-    aliases: ["notice", "box"],
-    run: (view) => insertCallout(view, "note"),
-  },
-  {
-    name: "info",
-    label: "Info",
-    icon: "ti-info-circle",
-    section: "Callouts",
-    description: ":::info",
-    aliases: ["tip", "hint"],
-    run: (view) => insertCallout(view, "info"),
-  },
-  {
-    name: "success",
-    label: "Success",
-    icon: "ti-check",
-    section: "Callouts",
-    description: ":::success",
-    aliases: ["ok", "done"],
-    run: (view) => insertCallout(view, "success"),
-  },
-  {
-    name: "warning",
-    label: "Warning",
-    icon: "ti-alert-circle",
-    section: "Callouts",
-    description: ":::warning",
-    aliases: ["warn", "caution", "alert"],
-    run: (view) => insertCallout(view, "warning"),
-  },
-  {
-    name: "danger",
-    label: "Danger",
-    icon: "ti-alert-hexagon",
-    section: "Callouts",
-    description: ":::danger",
-    aliases: ["error", "critical", "fail"],
-    run: (view) => insertCallout(view, "danger"),
-  },
-
-  // ── Insert: date / time inserters ────────────────────────
-  //
-  // All five are INLINE commands — they insert a string at the
-  // cursor without forcing a fresh line. Same section as the other
-  // inserters (link / note / file / tag) so they group naturally
-  // in the popup.
-  //
-  // Formatting is intentionally plain ISO-ish (`YYYY-MM-DD`,
-  // `HH:MM`) so the inserted text reads identically in any
-  // viewer / search index / export — no locale-dependent surprises.
-  // Local timezone is used (not UTC) so "today" matches what the
-  // user's wall clock says.
-  {
-    name: "now",
-    label: "Date + time",
-    icon: "ti-clock",
-    section: "Insert",
-    description: "Insert YYYY-MM-DD HH:MM",
-    aliases: ["timestamp", "datetime"],
-    inline: true,
-    run: (view) => insertAtCursor(view, formatDateTime(new Date())),
-  },
-  {
-    name: "date",
-    label: "Today's date",
-    icon: "ti-calendar",
-    section: "Insert",
-    description: "Insert YYYY-MM-DD",
-    aliases: ["today"],
-    inline: true,
-    run: (view) => insertAtCursor(view, formatDate(new Date())),
-  },
-  {
-    name: "time",
-    label: "Current time",
-    icon: "ti-clock-hour-4",
-    section: "Insert",
-    description: "Insert HH:MM",
-    inline: true,
-    run: (view) => insertAtCursor(view, formatTime(new Date())),
-  },
-  {
-    name: "tomorrow",
-    label: "Tomorrow's date",
-    icon: "ti-calendar-plus",
-    section: "Insert",
-    description: "Insert YYYY-MM-DD (today + 1 day)",
-    aliases: ["nextday"],
-    inline: true,
-    run: (view) => {
-      const d = new Date();
-      d.setDate(d.getDate() + 1);
-      insertAtCursor(view, formatDate(d));
-    },
-  },
-  {
-    name: "yesterday",
-    label: "Yesterday's date",
-    icon: "ti-calendar-minus",
-    section: "Insert",
-    description: "Insert YYYY-MM-DD (today − 1 day)",
-    aliases: ["prevday"],
-    inline: true,
-    run: (view) => {
-      const d = new Date();
-      d.setDate(d.getDate() - 1);
-      insertAtCursor(view, formatDate(d));
-    },
-  },
-
-  // ── Insert: ID generators ────────────────────────────────
-  //
-  // Both inline — drop an identifier wherever the caret happens to
-  // be. UUID is the standard 36-char hex/dashes; readable-id is the
-  // stdlib's human-friendly variant (e.g. `a3X-B7nm-4Kp-qR9v`) that
-  // sits between "memorable" and "unique" — great for ad-hoc note
-  // anchors or quick references.
   {
     name: "uuid",
-    label: "UUID",
     icon: "ti-fingerprint",
-    section: "Insert",
-    description: "Insert a v4 UUID",
+    group: "more",
     aliases: ["guid"],
     inline: true,
     run: (view) => insertAtCursor(view, crypto.randomUUID()),
   },
   {
-    name: "id",
-    label: "Readable ID",
-    icon: "ti-id-badge-2",
-    section: "Insert",
-    description: "Insert a short human-friendly ID",
-    aliases: ["shortid", "readableid"],
-    inline: true,
-    run: (view) => insertAtCursor(view, stdCrypto.common.readableId()),
-  },
-  {
     name: "lorem",
-    label: "Lorem ipsum",
     icon: "ti-blockquote",
-    section: "Insert",
-    description: "Placeholder text — try /lorem3 for 3 paragraphs",
-    aliases: ["placeholder", "ipsum", "filler"],
-    // Block command — paragraphs need their own line context to
-    // render as separate blocks in markdown.
+    group: "more",
+    aliases: ["placeholder", "ipsum", "filler", "blindtext", "platzhalter"],
     params: /^(\d+)$/,
-    run: (view, _ctx, params) => {
-      const n = params ? Number.parseInt(params[1]!, 10) : 1;
-      insertAtCursor(view, buildLorem(n));
-    },
-  },
-
-  // ── Navigation ───────────────────────────────────────────
-  {
-    name: "switch",
-    label: "Switch to note",
-    icon: "ti-arrows-right-left",
-    section: "Navigation",
-    description: "Open a different note in this notebook",
-    aliases: ["goto", "jump", "open", "nav"],
-    run: async (_view, ctx) => {
-      openNoteSearchPrompt(ctx.notebookId, ctx.notebookName);
-    },
+    run: (view, _ctx, params) => insertAtCursor(view, buildLorem(count(params, 20))),
   },
 ];

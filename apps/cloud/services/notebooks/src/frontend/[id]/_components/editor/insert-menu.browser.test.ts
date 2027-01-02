@@ -1,0 +1,219 @@
+/** The menu after "/" and the plus in the bar: one list, in a long note, by keys, pointer and finger. */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Browser, type BrowserContextOptions, devices, type Page } from "playwright";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
+
+let browser: Browser;
+let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
+beforeAll(async () => {
+  server = await startNotebookEditorFixture();
+  browser = await launchBrowser();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop();
+});
+
+const { defaultBrowserType: _, ...phone } = devices[browserName === "webkit" ? "iPhone 15" : "Pixel 7"];
+const desktop: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
+const LONG = Array.from({ length: 400 }, (_, part) => `## Part ${part + 1}\n\nA paragraph about the plan for part ${part + 1}.`).join(
+  "\n\n",
+);
+
+const open = async (note: string, options: { device?: BrowserContextOptions; locale?: string; drawings?: Record<string, string> } = {}) => {
+  const context = await browser.newContext(options.device ?? desktop);
+  const page = await context.newPage();
+  const errors = pageErrors(page);
+  await page.addInitScript(
+    ({ note, drawings }) => {
+      window.noteText = note;
+      window.noteDrawings = drawings;
+    },
+    { note, drawings: options.drawings ?? {} },
+  );
+  await page.goto(new URL(`?locale=${options.locale ?? "en"}`, server.url).href);
+  await page.waitForFunction(() => window.noteHarness?.ready());
+  return {
+    page,
+    done: async () => {
+      await context.close();
+      expect(errors).toEqual([]);
+    },
+  };
+};
+const text = (page: Page) => page.evaluate(() => window.noteHarness.text());
+const caret = (page: Page, line: string) => page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), line);
+/** An empty line of its own below `line`. */
+const newLine = async (page: Page, line: string) => {
+  await caret(page, line);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+};
+const menu = (page: Page) => page.locator(".cm-slash-menu");
+const chosen = (page: Page) => menu(page).locator("[aria-selected] .cm-completionLabel");
+
+test("the menu stands within 50 ms of the key / in a long note, and nothing typed meanwhile is lost", async () => {
+  const { page, done } = await open(LONG);
+  try {
+    await page.evaluate(() => {
+      const times: number[] = [];
+      Object.assign(window, { slashTimes: times });
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key !== "/") return;
+          const start = performance.now();
+          const look = () => {
+            if (document.querySelector(".cm-slash-menu li")?.getClientRects().length) times.push(performance.now() - start);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        },
+        true,
+      );
+    });
+    for (let round = 0; round < 7; round++) {
+      await newLine(page, `A paragraph about the plan for part ${round + 150}.`);
+      await settled(page);
+      await page.keyboard.press("/");
+      await menu(page).waitFor();
+      await page.keyboard.press("Escape");
+      await menu(page).waitFor({ state: "detached" });
+    }
+    const times = (await page.evaluate(() => (window as unknown as { slashTimes: number[] }).slashTimes)).sort((a, b) => a - b);
+    expect(times).toHaveLength(7);
+    expect(times[3]).toBeLessThanOrEqual(50);
+
+    // The keys of somebody who does not wait for the menu.
+    await newLine(page, "A paragraph about the plan for part 200.");
+    await page.keyboard.type("/divider");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next");
+    expect(await text(page)).toContain("for part 200.\n\n---\nNext");
+  } finally {
+    await done();
+  }
+}, 90_000);
+
+test("the menu opens upward without room below and stays in the page", async () => {
+  const { page, done } = await open(LONG);
+  try {
+    await page.evaluate(() => window.noteHarness.caret(window.noteHarness.text().length));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    await page.keyboard.press("/");
+    await menu(page).waitFor();
+    await settled(page);
+    const place = await menu(page).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const line = document.querySelector(".cm-cursor-primary")!.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, caret: line.top, height: innerHeight };
+    });
+    expect(place.top).toBeGreaterThanOrEqual(0);
+    expect(place.bottom).toBeLessThanOrEqual(place.height);
+    if (place.height - place.caret < 300) expect(place.bottom).toBeLessThanOrEqual(place.caret + 1);
+    // A shorter list stays on the side where the long one opened.
+    await page.keyboard.type("tab");
+    await settled(page);
+    const shorter = await menu(page).evaluate((element) => element.classList.contains("cm-tooltip-above"));
+    expect(shorter).toBe(place.bottom <= place.caret + 1);
+  } finally {
+    await done();
+  }
+}, 60_000);
+
+test("the languages of a code block are a second step that keys and the pointer enter and leave", async () => {
+  const { page, done } = await open("Intro");
+  try {
+    await newLine(page, "Intro");
+    await page.keyboard.type("/code");
+    await page.keyboard.press("Enter");
+    await menu(page).getByRole("button", { name: "Back to all entries" }).waitFor();
+    expect(await chosen(page).textContent()).toBe("No language");
+    await page.keyboard.press("Escape");
+    expect(await chosen(page).textContent()).toBe("Code block");
+    await chosen(page).click();
+    await menu(page).getByText("Python", { exact: true }).click();
+    await page.keyboard.type("print(1)");
+    expect(await text(page)).toBe("Intro\n\n```python\nprint(1)\n```\n");
+
+    await page.evaluate(() => window.noteHarness.undo());
+    await page.evaluate(() => window.noteHarness.undo());
+    expect(await text(page)).toBe("Intro\n\n");
+  } finally {
+    await done();
+  }
+}, 60_000);
+
+test("the plus shows the entries of the menu after / in the same order, and both insert the same", async () => {
+  for (const locale of ["en", "de"]) {
+    const { page, done } = await open("Intro", { locale });
+    try {
+      await newLine(page, "Intro");
+      await page.keyboard.press("/");
+      const names = await menu(page).locator(".cm-completionLabel").allTextContents();
+      const sentences = await menu(page).locator(".cm-completion-detail").allTextContents();
+      expect(names.length).toBeGreaterThan(30);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Backspace");
+      await page.getByRole("button", { name: locale === "en" ? "Insert" : "Einfügen", exact: true }).click();
+      const items = page.getByRole("menuitem");
+      await items.first().waitFor();
+      const shown = await items.allTextContents();
+      for (const [index, name] of names.entries()) {
+        expect(shown[index]).toStartWith(name);
+        expect(shown[index]).toContain(sentences[index]!);
+      }
+      await items.filter({ hasText: locale === "en" ? "All headings of this note" : "Alle Überschriften dieser Notiz" }).click();
+      await page.keyboard.type("Next");
+      expect(await text(page)).toBe("Intro\n\n:::toc\n:::\nNext");
+    } finally {
+      await done();
+    }
+  }
+}, 90_000);
+
+test("an entry, a second person who writes, and undo leave what each of them wrote", async () => {
+  const { page, done } = await open("Intro\n\nOutro");
+  try {
+    await newLine(page, "Intro");
+    const before = await text(page);
+    await page.keyboard.type("/ch");
+    await page.evaluate(() => window.noteHarness.peerType("Outro", " from Ada"));
+    await page.keyboard.type("art");
+    await page.keyboard.press("Enter");
+    const inserted = await text(page);
+    expect(inserted).toContain('title: "Example: replace these numbers"');
+    expect(inserted).toContain("Outro from Ada");
+    expect(inserted).not.toContain("/chart");
+    await page.evaluate(() => window.noteHarness.undo());
+    expect(await text(page)).toBe(before.replace("Outro", "Outro from Ada"));
+  } finally {
+    await done();
+  }
+}, 60_000);
+
+test("a finger picks an entry of the plus and of the menu, and the rows are tall enough for it", async () => {
+  const { page, done } = await open("Intro", { device: { ...phone, viewport: { width: 390, height: 844 } } });
+  try {
+    await newLine(page, "Intro");
+    await page.keyboard.type("/");
+    await menu(page).waitFor();
+    await settled(page);
+    const row = menu(page).getByRole("option").first();
+    const box = await row.evaluate((element) => {
+      const { left, right, height } = element.getBoundingClientRect();
+      return { left, right, height };
+    });
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(390);
+    await menu(page).getByRole("option").nth(1).tap();
+    await page.keyboard.type("Milk");
+    expect(await text(page)).toBe("Intro\n\n- [ ] Milk");
+  } finally {
+    await done();
+  }
+}, 60_000);

@@ -188,6 +188,85 @@
   color: inherit;
 }
 
+/* The menu after "/": headings over groups, and a sentence under each name. It is wider than the other popups, and one
+   row at a time is marked, by the keys or by the pointer. */
+.cm-tooltip.cm-slash-menu {
+  width: min(21.875rem, 94vw);
+  min-width: 0;
+}
+.cm-slash-menu > ul > li {
+  display: grid !important;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  column-gap: 0.625rem;
+  row-gap: 0;
+  align-items: center;
+  padding: 0.3125rem 0.5625rem !important;
+  color: var(--k2b-text) !important;
+}
+.cm-slash-menu > ul > li:hover {
+  background: transparent !important;
+}
+.cm-slash-menu > ul > li[aria-selected],
+.cm-slash-menu > ul > li[aria-selected]:hover {
+  background: var(--ui-hover) !important;
+  color: var(--k2b-text) !important;
+}
+.cm-slash-menu .cm-slash-icon {
+  grid-row: 1 / span 2;
+  width: 1rem;
+  font-size: 1rem;
+  color: var(--k2b-text-secondary);
+}
+.cm-slash-menu .cm-completionLabel {
+  max-width: none;
+  line-height: 1.25rem;
+}
+.cm-slash-menu .cm-completion-detail,
+.cm-slash-menu > ul > li[aria-selected] .cm-completion-detail {
+  grid-column: 2;
+  margin-left: 0;
+  font-size: 0.78125rem;
+  color: var(--k2b-text-muted);
+  white-space: normal;
+}
+.cm-slash-menu .cm-slash-more {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  font-size: 0.875rem;
+  color: var(--k2b-text-muted);
+}
+.cm-slash-menu .cm-slash-group {
+  padding: 0.5rem 0.5625rem 0.1875rem;
+  font-size: 0.75rem;
+  color: var(--k2b-text-muted);
+  user-select: none;
+}
+.cm-slash-menu .cm-slash-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2rem;
+  margin-bottom: 0.1875rem;
+  padding: 0.3125rem 0.5625rem;
+  border: 0;
+  border-bottom: 1px solid var(--k2b-border);
+  background: transparent;
+  color: var(--k2b-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cm-slash-menu .cm-slash-back:hover {
+  background: var(--ui-hover);
+}
+@media (pointer: coarse) {
+  .cm-slash-menu > ul > li,
+  .cm-slash-menu .cm-slash-back {
+    min-height: 2.75rem;
+  }
+}
+
 /* Hide every "extra" element CM emits — descriptions, section dividers,
    section headings, AND the per-option info side panel. KISS palette:
    just `[icon] Label  detail` rows, in registry order.

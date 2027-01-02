@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # Write and share notes
@@ -51,6 +51,11 @@ change fails with `LAST_MANAGER`. For credentials, see
 The overview shows recently edited notes and activity from notebooks you can
 read. Pin notebooks to keep them first. Use the notebook name in navigation or
 the phone menu to switch notebooks.
+
+To add a note below another one, move the pointer over its row in the sidebar
+and choose **+**, or reach the button with **Tab** from the row. The branch
+opens and you type the title right away. On a phone, choose **New subnote** in
+the note's menu. You need Edit access.
 
 Arrange the page tree by dragging, with **Move up** / **Move down** in a note's
 menu, or with **Alt+ArrowUp/ArrowDown**. That order applies to everyone in the
@@ -234,8 +239,8 @@ check tasks there.
 
 In the bar, **Text** shows the current style. Open it for
 headings, formatting, indentation, block actions, **Undo** and **Redo**.
-Use **Insert (+)** for links, files, lists, tables, code blocks, quotes and
-callouts. Select text first to use it as the label of a link. To preview
+**Insert (+)** offers the same entries as typing `/`, and comments.
+Select text first to use it as the label of a link. To preview
 a note link, hover over it or place the caret in the link and press **F2**.
 Press **Esc** to close the preview.
 
@@ -257,8 +262,33 @@ Any word works, and the text behind it is the title. `note`, `info`,
 own icon and color; every other word is gray with a bookmark. A callout that
 starts with `:::note` looks the same as before.
 
-Type `/` on a blank line, filter the choices with text and press **Enter**
-to insert the highlighted item. **Esc** closes the menu.
+Type `/` at the start of a line or after a space to open a menu of everything
+you can insert. Each entry says in one sentence what you get. Type a word to
+filter, such as `/table` or `/heading`, use the arrow keys, and press **Enter**.
+English and German words both work. **Esc** closes the menu. One undo takes the
+inserted part back. In a cell of a table, the menu offers only what fits into a
+cell.
+
+| Group | Entries |
+| --- | --- |
+| Basics | Table, checklist, bullet list, numbered list, headings 1 to 3, quote, divider |
+| Files and links | Upload file, file from this notebook, link to note, web link, tag |
+| Overviews and numbers | Contents, list of notes, chart, map, data |
+| Callouts | Callout, info, success, warning, danger |
+| Code and formulas | Code block, formula, flow diagram |
+| Date and time | Today, current time, both, tomorrow, yesterday |
+| More | Template, switch to note, headings 4 to 6, readable ID, UUID, placeholder text |
+
+- **Contents** lists the headings of this note as links.
+- **List of notes** shows the notes directly below this one by title. Without
+  any, it says so.
+- **Chart** starts with example numbers. Open its source to replace them.
+- **Code block** opens a second list with the languages. **Esc** or the left
+  arrow key goes back to all entries. You can also type the language right
+  away, such as `/python`.
+
+Some entries take a number: `/table2x4` inserts two rows and four columns,
+`/todo5` starts five tasks.
 
 Type `:::` for a query, table of contents, or chart. Queries, tables of
 contents, charts, maps, data blocks, diagrams, and formulas on lines of
