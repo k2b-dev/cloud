@@ -13,6 +13,7 @@ Every construct that Notebooks renders, with one compact example each. Read this
 - [Code, diagrams, and math](#code-diagrams-and-math)
 - [Named blocks](#named-blocks)
 - [Data blocks](#data-blocks)
+- [Note properties](#note-properties)
 - [Charts](#charts)
 - [Contents and queries](#contents-and-queries)
 - [Complete example](#complete-example)
@@ -151,6 +152,25 @@ teams:
 ```
 
 Values are text, numbers, `true` or `false`, or flat lists with two spaces before each `-`. Quote text that would read as a number or boolean, such as `"42"` or `"true"`. Text that starts with `[`, `]`, `{`, `}`, `&`, `*`, `!`, `|`, `>`, `@`, or a backtick must be quoted, such as `"@ada"`, or the block is invalid. Values show as plain text, without links or formatting. Dates stay text: queries match them with `eq`, `in`, or `starts-with` (`2026-10`), not with `gt` or `lt`. Book shows the block as a card of keys and values. The complete rules are in [Declarative summaries](index.md#declarative-summaries).
+
+## Note properties
+
+```markdown
+@_properties
+:::data
+status: open
+due: 2027-01-15
+price: 1234.5
+done: true
+:::
+# Spring market
+```
+
+The properties of a note stand in this block, before its title. No other block can have a name that starts with `_`. The note shows them as rows below the title; `cat` returns them as they are stored.
+
+Each line is the fixed key of a property and its value. The notebook holds the name and the kind of each key: `cld notebooks properties list <notebook>`. A key without a property in the notebook is kept but not shown. Numbers use a decimal point, percent is stored as `12` for 12 %, dates as `2027-01-15`, and yes/no as `true` or `false`. A value that does not fit its kind is shown as it is written, with a warning sign.
+
+Set values with `cld notebooks edit <note> --set-property "Status=open"`, which creates and removes the block for you. Keep the block when you `write` a whole note, or its values are gone. Queries do not read these values yet.
 
 ## Charts
 

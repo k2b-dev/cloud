@@ -266,8 +266,12 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
       })
     : { parts: [], lastNumber: "" };
 
+  // A version holds keys and values only: what they are called and how they are shown, the notebook says today.
+  const properties = isVersionsMode ? await notebooksService.property.list({ notebookId, permissions, locale }) : null;
+
   return {
     kind: "ok" as const,
+    properties: properties?.ok ? properties.data : [],
     user,
     notebook: publicNotebook,
     permission,

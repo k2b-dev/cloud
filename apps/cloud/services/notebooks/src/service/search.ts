@@ -55,6 +55,8 @@ const BM25_INDEX = "notebooks.notes_search_bm25_idx";
 // Matches global Cloud search's two-character minimum, keeping one-letter keystrokes on exact lexemes instead of a near-full prefix scan.
 const MIN_PREFIX_LENGTH = 2;
 const HEADLINE_OPTIONS = "StartSel=\uE000, StopSel=\uE001, MaxWords=32, MinWords=12, MaxFragments=2, FragmentDelimiter= … ";
+/** The block of a note's properties (`property-block.ts` in `@k2b/editor`): its values are found, and an excerpt shows the text. */
+const PROPERTY_BLOCK_SQL = "^(@_properties[^\\n]*\\n:::data[^\\n]*\\n([^:\\n][^\\n]*\\n)*:::[^\\n]*(\\n|$))+";
 const BM25_CAPABILITY_ERROR_CODES = new Set(["0A000", "42704", "42883", "55000"]);
 const log = logger("notebooks:search");
 
@@ -221,7 +223,7 @@ export const searchPageQuery = (params: {
       nb.short_id AS notebook_short_id, nb.name AS notebook_name, nb.icon AS notebook_icon,
       ${
         filters.query
-          ? sql`LEFT(ts_headline('simple', COALESCE(n.content_md, ''), ${textQuery}, ${HEADLINE_OPTIONS}), 360)`
+          ? sql`LEFT(ts_headline('simple', regexp_replace(COALESCE(n.content_md, ''), ${PROPERTY_BLOCK_SQL}, ''), ${textQuery}, ${HEADLINE_OPTIONS}), 360)`
           : sql`NULL::text`
       } AS snippet
     FROM page

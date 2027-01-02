@@ -13,6 +13,7 @@ import * as exporter from "./export";
 import * as favorites from "./favorites";
 import * as links from "./links";
 import * as notePaths from "./note-paths";
+import * as propertyDefinitions from "./note-property-definitions";
 import * as noteQuery from "./note-query";
 import * as noteRefs from "./note-refs";
 import * as notebookFigures from "./notebook-figures";
@@ -170,6 +171,15 @@ export const notebooksService = {
     list: calloutLooks.list,
     change: calloutLooks.change,
     reset: calloutLooks.reset,
+  },
+  /** What the properties of a notebook's notes are. */
+  property: {
+    list: propertyDefinitions.list,
+    usage: propertyDefinitions.usage,
+    create: propertyDefinitions.create,
+    change: propertyDefinitions.change,
+    remove: propertyDefinitions.remove,
+    resolveEdits: propertyDefinitions.resolveEdits,
   },
   template: {
     list: templates.list,

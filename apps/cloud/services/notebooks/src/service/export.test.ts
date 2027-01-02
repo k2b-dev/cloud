@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { AttachmentContent } from "./attachments";
 import * as attachmentStore from "./attachments";
 import { buildNotebookExportFiles, createZip, exportFilename, exportNotebookZip } from "./export";
+import * as propertyStore from "./note-property-definitions";
 import type { Notebook } from "./notebooks";
 import * as notebookStore from "./notebooks";
 import type { Note } from "./notes";
@@ -77,6 +78,20 @@ describe("notebook export", () => {
     const files = buildNotebookExportFiles({ notebook, notes: [{ ...notes[0]!, contentMd }], attachments: [] });
     expect(files.some((file) => typeof file.content === "string" && file.content.includes(contentMd))).toBe(true);
     expect(String(files.find((file) => file.path === "notebook.json")?.content)).not.toContain("scriptsEnabled");
+  });
+
+  test("names the properties once and keeps their values at the top of each note, above a warning", () => {
+    const block = "@_properties\n:::data\nstatus: open\n:::\n";
+    const properties = [{ key: "status", name: "State", kind: "text" as const }];
+    const files = buildNotebookExportFiles({
+      notebook,
+      notes: [{ ...notes[0]!, contentMd: `${block}# Market\n`, historyIncomplete: true }],
+      attachments: [],
+      properties,
+    });
+    const content = (path: string) => String(files.find((file) => file.path === path)?.content);
+    expect(JSON.parse(content("notebook.json"))).toMatchObject({ properties });
+    expect(content("notes/noteA1--api-overview.md")).toContain(`---\n${block}> **Some note changes`);
   });
 
   test("builds a readable portable file set", () => {
@@ -205,6 +220,7 @@ test("exports multiple keyset batches with bounded blob reads and identical port
     return pages.slice(start, start + 100).map((note) => ({ ...note, contentMd: params.includeContent === false ? null : note.contentMd }));
   });
   const metadata = spyOn(attachmentStore, "list").mockResolvedValue(blobs);
+  const properties = spyOn(propertyStore, "listUnchecked").mockResolvedValue([]);
   let active = 0;
   let peak = 0;
   const contents = spyOn(attachmentStore, "getContent").mockImplementation(async ({ id }) => {
@@ -237,6 +253,7 @@ test("exports multiple keyset batches with bounded blob reads and identical port
     list.mockRestore();
     batches.mockRestore();
     metadata.mockRestore();
+    properties.mockRestore();
     contents.mockRestore();
   }
 });
@@ -251,6 +268,7 @@ test("a note deleted while the export reads its text is left out", async () => {
     params.after !== undefined ? [] : params.includeContent === false ? pages.map((note) => ({ ...note, contentMd: null })) : [kept!],
   );
   const metadata = spyOn(attachmentStore, "list").mockResolvedValue([]);
+  const properties = spyOn(propertyStore, "listUnchecked").mockResolvedValue([]);
   try {
     const result = await exportNotebookZip({ notebookId: notebook.id, exportedAt });
     const full = buildNotebookExportFiles({ notebook, notes: pages, attachments: [], exportedAt });
@@ -264,5 +282,6 @@ test("a note deleted while the export reads its text is left out", async () => {
     lookup.mockRestore();
     batches.mockRestore();
     metadata.mockRestore();
+    properties.mockRestore();
   }
 });

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { extractNamedBlocks, type NamedBlock, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
+import { applyTextChanges, changeProperty, PROPERTY_KEY, propertyBlockEnd, writtenValue } from "@k2b/editor/markdown/lib/property-block";
 
 export type NoteEditBlockSelector = {
   name: string;
@@ -17,7 +18,9 @@ export type NoteEditOperation =
   | { kind: "delete-lines"; startLine: number; endLine: number }
   | ({ kind: "replace-block"; content: string; includeHandle?: boolean } & NoteEditBlockSelector)
   | ({ kind: "append-block"; content: string } & NoteEditBlockSelector)
-  | ({ kind: "prepend-block"; content: string } & NoteEditBlockSelector);
+  | ({ kind: "prepend-block"; content: string } & NoteEditBlockSelector)
+  /** `property` is its key or name; `null` takes the value away. */
+  | { kind: "set-property"; property: string; value: string | number | boolean | null };
 
 export type NoteEditPreconditions = {
   ifContentHash?: string;
@@ -180,11 +183,15 @@ const applyOne = (content: string, operation: NoteEditOperation): string => {
       return `${content}${separator}${operation.content}`;
     }
     case "prepend": {
-      const separator = content.length === 0 || content.startsWith("\n") ? "" : "\n\n";
-      return `${operation.content}${separator}${content}`;
+      // The note's properties stay at the very top; the text begins behind them.
+      const start = propertyBlockEnd(content);
+      const body = content.slice(start);
+      const separator = body.length === 0 || body.startsWith("\n") ? "" : "\n\n";
+      return `${content.slice(0, start)}${operation.content}${separator}${body}`;
     }
     case "insert-before-line": {
-      const offset = lineBoundaryOffset(content, operation.line, "before");
+      // Nothing stands above the note's properties.
+      const offset = lineBoundaryOffset(content, operation.line, "before") || propertyBlockEnd(content);
       return `${content.slice(0, offset)}${normalizeInsertedBlock(content, offset, offset, operation.content, { preserveLineBoundary: true })}${content.slice(offset)}`;
     }
     case "insert-after-line": {
@@ -214,6 +221,10 @@ const applyOne = (content: string, operation: NoteEditOperation): string => {
       const block = resolveBlock(content, operation);
       const offset = block.blockStart;
       return `${content.slice(0, offset)}${operation.content}${prependSeparator(content, offset)}${content.slice(offset)}`;
+    }
+    case "set-property": {
+      if (!PROPERTY_KEY.test(operation.property)) throw new NoteEditError("The property does not exist in this notebook.", "invalid");
+      return applyTextChanges(content, changeProperty(content, operation.property, writtenValue(operation.value)));
     }
   }
 };

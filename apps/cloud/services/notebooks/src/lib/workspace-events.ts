@@ -23,8 +23,16 @@ type NotebookWorkspaceNoteRef = {
   appearance?: boolean;
 };
 
-/** What to read again. `callouts` is the look of the notebook's boxes; a server or page that does not know a scope passes it on. */
-export type NotebookWorkspaceInvalidationScope = "notebook" | "tree" | "tags" | "references" | "permissions" | "templates" | "callouts";
+/** What to read again. `callouts` is the look of the notebook's boxes, `properties` what its notes' properties are; a server or page that does not know a scope passes it on. */
+export type NotebookWorkspaceInvalidationScope =
+  | "notebook"
+  | "tree"
+  | "tags"
+  | "references"
+  | "permissions"
+  | "templates"
+  | "callouts"
+  | "properties";
 
 export type NotebookWorkspaceEvent =
   | {

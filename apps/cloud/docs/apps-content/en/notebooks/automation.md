@@ -221,6 +221,57 @@ The response contains `page`, `items`, and `hasMore`. Each item includes the
 note's public ID and the caller's favorite status. Keep the same filters and
 sort order when requesting the next page.
 
+## Read and change the properties of notes
+
+A property has a name and a kind for the whole notebook. Each note stores its
+own values in the first lines of its text, under the property's fixed key:
+
+```text
+@_properties
+:::data
+status: open
+due: 2027-01-15
+:::
+```
+
+- `GET /api/notebooks/{id}/properties` lists the properties with `key`, `name`
+  and `kind`, in their order. It needs Read.
+- `POST /api/notebooks/{id}/properties` creates one from `name` and `kind`. The
+  answer holds its `key`. If a deleted property had this name, it comes back
+  with its old key, so its values show again. It needs Edit, like all requests
+  below.
+- `GET /api/notebooks/{id}/properties/{key}/usage` counts the notes with a
+  value. Add `?kind=` to count the values that would not fit another kind, and
+  `without=` with the ID of a note to leave that note out.
+- `PATCH /api/notebooks/{id}/properties/{key}` changes `name`, `kind`, or both.
+- `DELETE /api/notebooks/{id}/properties/{key}` deletes the property.
+  The values stay in the notes.
+
+None of these requests writes to a note. To set a value, use a `set-property`
+operation in `PATCH /api/notebooks/{id}/notes/{noteId}/content`, or in the
+capability `note.edit`:
+
+```json
+{ "operations": [{ "kind": "set-property", "property": "Status", "value": "open" }] }
+```
+
+`property` is a key or a name. `null` takes the value away. A value that does not
+fit the kind is refused with status 400.
+
+| Kind | Stored value |
+| --- | --- |
+| `text` | Text in one line |
+| `number`, `euro` | A number such as `1234.5` |
+| `percent` | `12` for 12 % |
+| `date` | A day such as `2027-01-15` |
+| `checkbox` | `true` or `false` |
+
+`note.read` returns every property of the notebook in `properties`, with its name,
+its kind and the value in this note, or `null`. If you replace the whole text of a note, keep the block at its top, or the values
+are gone. In the terminal, use `cld notebooks properties` and
+`cld notebooks edit --set-property`. The export of a notebook holds the
+properties in `notebook.json`.
+
 ## Change how the boxes of a notebook look
 
 A notebook keeps one look for each kind of box, such as `recipe` for

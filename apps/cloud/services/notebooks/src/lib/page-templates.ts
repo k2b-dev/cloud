@@ -1,3 +1,4 @@
+import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { NOTE_TABLE_ACTION_MAX_LENGTH } from "./table-actions";
 
 // ==========================
@@ -53,7 +54,9 @@ const TITLE_LINE = /^ {0,3}#(?:[ \t]|$)/;
 
 /** A page that holds at most its title: a template may then replace it whole. */
 export const isBlankPage = (markdown: string): boolean => {
-  const lines = markdown.split(/\r?\n/).filter((line) => line.trim().length > 0);
+  const lines = noteBody(markdown)
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0);
   return lines.length === 0 || (lines.length === 1 && TITLE_LINE.test(lines[0]!));
 };
 
