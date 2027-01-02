@@ -317,8 +317,8 @@ const selectionJoins = (width: number, which: "live" | "split" = "live", host = 
       const height = await head();
       expect(await switched(page, { selecting: true })).toEqual(start);
       expect(await head()).toBe(height);
-      // the quiet head's 48 px (`--k2-h-block`), its line within
-      if (width >= textEdge.phoneBelow) expect(height).toBe(48);
+      // every head has 56 px, its line within
+      if (width >= textEdge.phoneBelow) expect(height).toBe(56);
     },
     host,
   );

@@ -151,7 +151,8 @@ const fold = (bars: Iterable<Watched>) => {
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (own()?.contains(document.activeElement)) return;
+        // hidden, it may still hold the focus until the next frame
+        if (own()?.matches(":not([hidden]):focus-within")) return;
         [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)

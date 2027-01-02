@@ -213,7 +213,7 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // lives in every `Menu` too, so its button never changes width on the first choice. Measured 03.12.2026 on main
 // 88b9a7690f: 72 805 bytes, with it 73 488 (683 more); the reserve of 500 stays.
 // On the phone a head that scrolls away goes whole and its way back carries its deeds (#5418): the watch of such a head
-// (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
+// (loaded with the page's head, gone since #7606) keeps the deeds within reach and the focus on a deed while the
 // window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
 // b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
 // A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
@@ -336,6 +336,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // asking for the open dialog. Together with the column of an island (#7547) it is 75 581 bytes, 148 more than both limits
 // allow: each change alone also let the minifier write the same other files shorter, above all `v2/menu.tsx`, and that
 // saving counts only once. No reserve is left.
+// Every head has one height (#7606): tabs without room move closer together before one goes into "Mehr", and a hidden
+// "…" gives its focus back to the button it held. The watch of a head that scrolled away is gone. Measured 02.01.2027
+// against main 20c54e73a5: 75 581 bytes, with the tabs 75 715 (134 more), and 16 for the focus. No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -384,7 +387,8 @@ const leanBudget =
   874 /* the width of a column in an island of its own (#7547), see above */ +
   255 /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */ +
   654 /* the helpers for Safari from 15.4 (#7493), see above */ +
-  148; /* what both of them saved in the same files, see above */
+  148 /* what both of them saved in the same files, see above */ +
+  150; /* the tabs and the "…" of a head of one height (#7606), see above */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

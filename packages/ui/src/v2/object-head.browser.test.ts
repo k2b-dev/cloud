@@ -73,7 +73,8 @@ const measure = (page: Page) =>
     };
   });
 
-for (const width of [1440, 390])
+// at 1024 px the facts have no room beside the name with any font, so the white row holds them
+for (const width of [1024, 390])
   test(`${width} px: a record's own head stands on the tint with its tabs, and the white row under it starts at its edge`, async () => {
     await withPage(width, async (page) => {
       expect(await measure(page)).toEqual({

@@ -143,11 +143,18 @@ for (const width of [1280, 1100, 1024, 390]) {
   }, 30_000);
 }
 
+/** A head in less room than ten tabs take, also where they stand closer together. */
+const narrow = async (page: Page) => {
+  await page.addStyleTag({ content: ".case { width: 820px; }" });
+  await settled(page);
+};
+
 test('"More" of a head without an end opens with the keyboard, and the arrow keys reach every tab in it', async () => {
   const scene: Scene = { heads: [{ lang: "en", current: 5 }] };
   const { page, errors, hydrate } = await serverPage(scene, 1024);
   try {
     await hydrate();
+    await narrow(page);
     const [row] = await complete(page, scene);
     expect(row!.hidden.length).toBeGreaterThan(0);
     const more = page.locator(".k2-tab[data-k2-more]");
@@ -203,7 +210,7 @@ test('a tab with the focus that loses its room as the window narrows hands the f
     await hydrate();
     await page.locator(".k2-tabs > .k2-tab", { hasText: "Paid out" }).focus();
     await page.setViewportSize({ width: 1024, height: 900 });
-    await settled(page);
+    await narrow(page);
     await complete(page, scene);
     expect(await page.evaluate(() => document.activeElement?.hasAttribute("data-k2-more"))).toBe(true);
     expect(errors).toEqual([]);
@@ -217,6 +224,7 @@ test('"More" of a head without an end opens by touch', async () => {
   const { page, errors, hydrate } = await serverPage(scene, 1024, true);
   try {
     await hydrate();
+    await narrow(page);
     const [row] = await complete(page, scene);
     await page.locator(".k2-tab[data-k2-more]").tap();
     const items = page.locator('[role="menu"] [role="menuitem"]');

@@ -1608,12 +1608,22 @@
   height: auto;
   min-height: var(--k2-head-h);
 }
-/* so does a FilterBar that leads its pane; statements that wrap make it taller */
-.k2-ui .k2-pane > .k2-slot[data-slot="status"]:first-child:not([data-pair]) > .k2-fbar:not([data-off]) {
+/* so does the status row that a FilterBar stands beside (`data-pair`), and the quiet "+ Filter" in its row */
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair]:first-child > .k2-bar[data-status-row] {
   box-sizing: border-box;
-  align-items: center;
+  height: auto;
   min-height: var(--k2-head-h);
-  padding-block: 5px calc(5px + var(--k2-head-h) - var(--k2-h-head));
+  padding-bottom: calc(var(--k2-head-h) - var(--k2-h-head));
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="quiet"]:first-child > .k2-fbar {
+  align-self: start;
+  height: var(--k2-h-head);
+}
+/* so does a FilterBar that leads its pane beside another; statements that wrap make it taller. One over a list and its
+   detail alike is the status row under the workspace's head. */
+.k2-ui .k2-split > .k2-pane > .k2-slot[data-slot="status"]:first-child:not([data-pair]) > .k2-fbar:not([data-off]) {
+  box-sizing: border-box;
+  min-height: var(--k2-head-h);
 }
 .k2-ui :is(.k2-pane, .k2-ws-main) > [data-slot="head"] > .k2-bar,
 .k2-ui .k2-pane > [data-slot="head"] > .k2-tabs-nav {
@@ -1795,7 +1805,8 @@
   reading-flow: grid-rows;
 }
 /* beside a head with a row for its tabs the name and the deeds keep their own 56 px */
-.k2-ui [data-slot="head"][data-block] > .k2-bar > :is(.k2-bar-start, .k2-bar-end) {
+.k2-ui [data-slot="head"][data-block] > .k2-bar > .k2-bar-start,
+.k2-ui [data-slot="head"][data-block] > .k2-bar > .k2-bar-end {
   margin-bottom: calc(var(--k2-head-h, 0px) - var(--k2-h-head, 0px));
 }
 .k2-ui [data-slot="head"][data-block] > .k2-bar > .k2-bar-start {
@@ -2025,6 +2036,10 @@
   margin-inline-end: calc(-1 * var(--k2-edge));
   margin-bottom: 0;
 }
+/* one baseline in the row: centred, the lead's 18 px words stand 2 px lower than the small words beside them */
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"][data-pair] > .k2-bar[data-status-row] {
+  padding-block: 4px 8px;
+}
 /* the same in a status of its own: the status place becomes the row's box while it holds the pair */
 .k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair] {
   display: grid;
@@ -2189,7 +2204,7 @@
    the seam (K1); its bar keeps the row's room below it, where the status row stands. A width of the pane, not a measure of the fold: the server's page is the page the browser keeps. */
 @media (min-width: 64rem) {
   @container k2-pane (width < 480px) {
-    .k2-ui [data-slot="head"]:is([data-block="line"], [data-block=""]) > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-quiet], > [data-slot="status"] > .k2-bar[data-selecting]) {
+    .k2-ui [data-slot="head"]:not([data-block="row"]) > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-quiet], > [data-slot="status"] > .k2-bar[data-selecting]) {
       position: relative;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: var(--k2-h-block);
@@ -2197,8 +2212,8 @@
       margin-bottom: var(--k2-h-status);
       --k2-fbar-ground: var(--k2-surface);
     }
-    .k2-ui [data-slot="head"]:is([data-block="line"], [data-block=""]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-fbar[data-quiet],
-    .k2-ui [data-slot="head"]:is([data-block="line"], [data-block=""]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-bar[data-selecting] {
+    .k2-ui [data-slot="head"]:not([data-block="row"]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-fbar[data-quiet],
+    .k2-ui [data-slot="head"]:not([data-block="row"]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-bar[data-selecting] {
       position: absolute;
       top: 100%;
       left: 0;
@@ -2213,7 +2228,7 @@
     }
     /* as in the phone's own line, the count and the quick filter start on the pane's edge, where the list's rows start,
        and the filter stands at the row's end, beside "Ansicht" (Valentin 03.12.) */
-    .k2-ui [data-slot="head"]:is([data-block="line"], [data-block=""]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-flow {
+    .k2-ui [data-slot="head"]:not([data-block="row"]) > .k2-bar:has(> .k2-bar-start) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-flow {
       order: 1;
       margin-inline: auto 0;
     }
@@ -17154,11 +17169,12 @@
 }
 
 /* What the column says to the tables in it ("What a column says to the tables in it"): the head covers its top, and what
-   takes the focus comes to stand below it. A bar of status under a record's head stays in view on a wide screen, as under any head. */
+   takes the focus comes to stand below it, without a gap: what sticks right under the head would not count as in view
+   and move the page when it takes the focus. A bar of status under a record's head stays in view on a wide screen, as under any head. */
 .k2-ui .k2-pane > .k2-scroll[data-head] {
   --k2-head-stays: var(--k2-head-h);
   --k2-table-offset: var(--k2-head-stays);
-  scroll-padding-top: calc(var(--k2-table-offset) + 8px);
+  scroll-padding-top: var(--k2-table-offset);
 }
 @media (min-width: 64rem) {
   .k2-ui .k2-pane > .k2-scroll[data-head]:has(> [data-slot="status"] > .k2-bar) {
@@ -17280,11 +17296,12 @@
   }
   /* panes that stand one under the other scroll with the split */
   .k2-ui .k2-split:has(> .k2-pane[data-head-tabs]) {
-    scroll-padding-top: calc(var(--k2-h-bar) + 9px);
+    scroll-padding-top: calc(var(--k2-h-bar) + 1px);
   }
   /* a deed with a symbol keeps only its symbol, as in a head's bar; its words stay its name (not `display: none`),
      also at the way back's end (`Pane backActions`) */
-  .k2-ui :is(.k2-ohead-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+  .k2-ui .k2-ohead-top > .k2-ohead-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label,
+  .k2-ui .k2-pane-back > .k2-pane-back-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -17292,11 +17309,13 @@
     clip-path: inset(50%);
   }
   /* and is square, as an icon button: a menu's chevron goes */
-  .k2-ui :is(.k2-ohead-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) {
+  .k2-ui .k2-ohead-top > .k2-ohead-end .k2-btn:has(> .k2-icon:first-child),
+  .k2-ui .k2-pane-back > .k2-pane-back-end .k2-btn:has(> .k2-icon:first-child) {
     width: var(--k2-h-control);
     padding: 0;
   }
-  .k2-ui :is(.k2-ohead-end, .k2-pane-back > .k2-pane-back-end) .k2-btn > .k2-icon ~ .k2-icon {
+  .k2-ui .k2-ohead-top > .k2-ohead-end .k2-btn > .k2-icon ~ .k2-icon,
+  .k2-ui .k2-pane-back > .k2-pane-back-end .k2-btn > .k2-icon ~ .k2-icon {
     display: none;
   }
   /* the primary's twin (`Button floats`) leaves the head where the workspace's floating button stands for it, as it
@@ -23561,6 +23580,10 @@
     border-color: var(--k2-blue);
     background: var(--k2-surface);
   }
+  /* the workspace's head has no line of its own in its 56 px, so the open field stands in their middle */
+  .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+    top: calc((100% - var(--k2-search-frame)) / 2);
+  }
   /* A host that offers the page's search in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with
      `data-k2-host-search` and focuses the field from there. The folded search then leaves the head, so its tabs keep
      the room, but stays in reach of the focus; it opens over the head as above. A head with a path and a search gives
@@ -23586,45 +23609,67 @@
       overflow: hidden;
       clip-path: inset(50%);
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))) {
       height: 0;
       padding-block: 0;
       border-bottom: 0;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) {
+    .k2-ui[data-k2-host-search] [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):not(:focus-within) {
       overflow: hidden;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))) {
       grid-template-rows: 0 auto;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > .k2-bar-start,
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):not(:focus-within) > .k2-bar-end {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):not(:focus-within) > .k2-bar-start,
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):not(:focus-within) > .k2-bar-end {
       min-height: 0;
       overflow: hidden;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
+    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):has(> .k2-bar-end > .k2-input[data-search])::after {
       content: none;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
+    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))) > .k2-bar-end > .k2-input[data-search]:is(:focus-within, [data-filled], [data-held]) {
       top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
     }
     /* with its row the head's tint and line go too */
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))) {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start > .k2-path, > .k2-bar-start > .k2-text.k2-muted:not(.k2-link):only-child):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))) {
       row-gap: 0;
       background: none;
     }
   }
   /* On the phone a record's name keeps its words where it can and is cut with "…", never below 8ch of its own type
-     (about 100 px). Its kinds leave the head: the record says them too. */
+     (about 100 px). A kind without room beside the name leaves the head: it wraps below the row, where the start cuts
+     it, and never takes a second row. */
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name) {
     flex: 1 1 0;
   }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name ~ .k2-chip):not(:has(> .k2-record-switch, > .k2-tabs-nav)) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0;
+  }
+  /* the first row is as tall as the start, so what wraps stands below it */
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name ~ .k2-chip):not(:has(> .k2-record-switch, > .k2-tabs-nav))::before {
+    content: "";
+    height: 100%;
+    margin-inline-end: -12px;
+  }
+  /* past the 3 px outside the start that stay in sight for a focus ring */
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-record-name ~ .k2-chip {
+    margin-block: 4px;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-tabs-nav) > .k2-record-name ~ .k2-chip {
     display: none;
   }
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name) > .k2-record-name {
     flex: 1 1 auto;
     min-width: 8ch;
+    /* at most the row beside the sign, so the name itself never wraps below it, only the kinds after it */
+    max-width: 100%;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-av + .k2-record-name,
+  .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-mk + .k2-record-name {
+    max-width: calc(100% - 32px - 12px);
   }
   /* a name with its switcher (`RecordHead switcher`): the name is cut first, below its 8ch down to 6ch, and then the
      switcher's words */
@@ -26100,15 +26145,16 @@
   /* a head of only a path and a search gives way to the host's phone bar (above); with a quiet toolbar on its own line
      that line is all that stays, at the head's height, with no empty row above it (a folder of Files) */
   @media not all and (min-width: 64rem) {
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display) {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display) {
+      row-gap: 0;
       grid-template-rows: 0 auto;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display):not(:focus-within) > .k2-bar-start,
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display):not(:focus-within) > .k2-bar-end {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display):not(:focus-within) > .k2-bar-start,
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display):not(:focus-within) > .k2-bar-end {
       min-height: 0;
       overflow: hidden;
     }
-    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display) > [data-slot="status"] > .k2-fbar[data-quiet] {
+    .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search]):not([data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display) > [data-slot="status"] > .k2-fbar[data-quiet] {
       height: var(--k2-h-block);
       padding-bottom: 0;
     }

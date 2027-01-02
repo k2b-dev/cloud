@@ -5,8 +5,8 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-table-wrap.client";
-import type { Shrinks } from "../../test/v2-table-wrap.fixture";
+import type {} from "../../test/v2-table-virtual-wrap.client";
+import type { Shrinks } from "../../test/v2-table-virtual-wrap.fixture";
 
 // A windowed table (`Table virtual`) whose rows stand taller than their estimate, as on the phone where their cells
 // wrap: a row the view holds moves by exactly what the view scrolls, down and back up, also while rows leave and come
@@ -19,10 +19,10 @@ let client: string;
 let render: (props: Shrinks) => { html: string; script: string };
 beforeAll(async () => {
   const serverFile = resolve(mkdtempSync(resolve(tmpdir(), "k2-table-virtual-wrap-")), "server.js");
-  await Bun.write(serverFile, await bundleV2Entry("v2-table-wrap.server.tsx", "ssr"));
+  await Bun.write(serverFile, await bundleV2Entry("v2-table-virtual-wrap.server.tsx", "ssr"));
   const [server, bundled, launched] = await Promise.all([
     import(serverFile) as Promise<{ render: typeof render }>,
-    bundleV2Entry("v2-table-wrap.client.tsx", "dom"),
+    bundleV2Entry("v2-table-virtual-wrap.client.tsx", "dom"),
     launchBrowser(),
   ]);
   [render, client, browser] = [server.render, bundled, launched];

@@ -409,22 +409,24 @@ describe("Mail on the v2", () => {
       }
     }, 60000);
   }
-  test("the narrow desktop reader keeps the two-line subject, tags and assignment above the V23 reply row", async () => {
+  test("the narrow desktop reader keeps the subject in its head, tags and assignment above the V23 reply row", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1&extraTag=1`, 1024);
     try {
       const pane = page.locator('[data-k2-part="Pane"][data-detail]');
-      const head = pane.locator('[data-k2-part="RecordHead"]');
+      // the head, with the row below it that holds the tags and who has it
+      const head = pane.locator('[data-slot="head"]');
+      const more = head.locator(".k2-ohead-more");
       const reply = pane.locator(".mail-start").getByRole("button", { name: "Antworten", exact: true });
-      await head.getByRole("button", { name: "Erledigt", exact: true }).waitFor();
+      await head.getByRole("button", { name: "Mira Solberg" }).waitFor();
       await settled(page);
       const title = await head.locator("h1").boundingBox();
-      const bounds = await head.boundingBox();
+      const bounds = await head.locator('[data-k2-part="RecordHead"]').boundingBox();
+      const row = await more.boundingBox();
       const button = await reply.boundingBox();
-      expect(bounds!.height).toBe(102);
+      expect(bounds!.height).toBe(56);
       expect(title!.x).toBe(button!.x);
       expect(button!.height).toBe(42);
-      expect(button!.y - bounds!.y - bounds!.height).toBe(12);
-      await head.getByRole("button", { name: "Mira Solberg" }).waitFor();
+      expect(button!.y - row!.y - row!.height).toBe(12);
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
       await page.keyboard.press("Escape");
@@ -551,7 +553,7 @@ describe("Mail on the v2", () => {
   test("a wide reader puts frequent actions in reach and opens the completion menu from its status", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1920);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
       const flag = head.getByRole("button", { name: /^Markieren$|^Markierung entfernen$/ });
       await flag.waitFor({ timeout: 5000 });
       const read = head.getByRole("button", { name: /^Als (un)?gelesen markieren$/ });
@@ -600,6 +602,10 @@ describe("Mail on the v2", () => {
       await page.locator(`${pane} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/head-top-light-1440.png` });
+      const before = await page.evaluate(
+        (pane) => Math.round(document.querySelector(`${pane} .k2-ohead`)!.getBoundingClientRect().top),
+        pane,
+      );
       const height = await page.evaluate((pane) => {
         const scroll = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
         scroll.scrollTop = 600;
@@ -625,7 +631,7 @@ describe("Mail on the v2", () => {
       // nothing changes its height or its place
       const scrolled = await head();
       expect(scrolled).toEqual({
-        top: 0,
+        top: before,
         height: 56,
         name: "Angebot Eichenplatten – Liefertermin",
         whole: true,
@@ -681,8 +687,8 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The head keeps the reply history, Erledigt and "…" beside the subject; it goes with the mails and the way back stays.
-  test("at 390 px the reader's head holds Erledigt and …, scrolls away whole, and its way back stays", async () => {
+  // The head keeps the deeds that have room beside the subject, the others stand in "…"; it goes with the mails and the way back stays.
+  test("at 390 px the reader's head holds its deeds with room and …, scrolls away whole, and its way back stays", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     const shots = process.env.MAIL_V2_SCREENSHOTS;
     try {
@@ -704,11 +710,11 @@ describe("Mail on the v2", () => {
           };
         }, scope);
       const top = await shown(pane);
-      // the head keeps where it stands and its tags; Zuständig and Verknüpft wait in "…"
+      // the head keeps where it stands and its tags; Zuständig, Verknüpft and the deeds without room wait in "…"
       expect(top.facts).toEqual(["Angebot"]);
-      expect(top.deeds).toContain("Antwortverlauf");
+      expect(top.deeds).toContain("Chatansicht");
       expect(top.deeds).not.toContain("Erinnere mich");
-      expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
+      expect(top.deeds).toContain("Weitere Aktionen");
       expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
 
       await page.evaluate((pane) => {
@@ -730,13 +736,17 @@ describe("Mail on the v2", () => {
       }, pane);
       await settled(page);
 
-      const history = page.locator(`${pane} .k2-ohead-end`).getByRole("button", { name: "Antwortverlauf" });
+      const more = page.locator(`${pane} .k2-ohead-end`).getByRole("button", { name: "Weitere Aktionen" });
+      const history = page.getByRole("menuitem", { name: "Antwortverlauf" });
+      await more.click();
       await history.click();
       await page.locator(".mail-history[open] button").first().waitFor();
+      await more.click();
       await history.click();
       await page.locator(".mail-history[open]").waitFor({ state: "hidden" });
       // "…" opens with Zuständig and Verknüpft, and holds Delete
-      await page.locator(`${pane} .k2-ohead-end`).getByRole("button", { name: "Weitere Aktionen" }).click();
+      await more.click();
+      await page.getByRole("menuitem", { name: "Erledigt", exact: true }).first().waitFor();
       await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
       await settled(page);
       expect(await page.getByRole("menuitem", { name: "Mira Solberg", exact: true }).count()).toBe(1);
@@ -915,7 +925,16 @@ describe("Mail on the v2", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&branch=1`, width);
       try {
         const api = await answerReplyApi(page);
-        await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        // where the head has no room for it, the change of the view stands in "…"
+        const chat = page.getByRole("button", { name: "Chatansicht", exact: true }).first();
+        await settled(page);
+        const inHead = await chat.isVisible();
+        if (inHead) await chat.click();
+        else {
+          const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+          await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+          await page.getByRole("menuitem", { name: "Chatansicht", exact: true }).click();
+        }
         const room = page.locator(".mail-write");
         const editor = room.locator("[contenteditable=true]").first();
         const fields = room.locator(".mail-addresses");
@@ -929,7 +948,7 @@ describe("Mail on the v2", () => {
         await settled(page);
         // The active chat view is tinted both beside the subject and in the phone's Back row.
         const toggle = page.getByRole("button", { name: "Klassische Ansicht", exact: true }).first();
-        expect(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+        if (inHead) expect(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
         const outer = (await frame.boundingBox())!;
         // V23 at the 844px and 900px viewport heights in this test.
         expect(Math.round(outer.height)).toBe(width < 1024 ? 147 : 149);
@@ -1228,7 +1247,7 @@ describe("Mail on the v2", () => {
   test("the header filters by tag and removes only the chosen tag from the current revision", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&extraTag`);
     try {
-      const head = page.locator('[data-k2-part="RecordHead"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
       const filter = head.getByRole("link", { name: "Angebot", exact: true });
       const href = await filter.getAttribute("href");
       expect(decodeURIComponent(href!)).toContain("Tag001");

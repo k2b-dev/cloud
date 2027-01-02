@@ -190,8 +190,9 @@ for (const width of [1440, 390])
   test(`${width} px: a word, a face and a control share one face line, and a face that goes moves nothing`, async () => {
     await withPage(width, async (page) => {
       const withFace = await values(page);
-      // the first line of the row
-      const row = withFace.values.filter((value) => value.top === withFace.values[0]!.top);
+      // the longest line of the row
+      const line = (top: number) => withFace.values.filter((value) => value.top === top);
+      const row = withFace.values.map((value) => line(value.top)).sort((a, b) => b.length - a.length)[0]!;
       expect(row.length).toBeGreaterThan(1);
       expect(new Set(row.map((value) => value.top)).size).toBe(1);
       expect(new Set(row.map((value) => value.bottom)).size).toBe(1);

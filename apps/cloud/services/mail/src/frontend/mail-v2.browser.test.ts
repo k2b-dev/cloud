@@ -186,7 +186,7 @@ describe("Mail on the v2", () => {
           const subject = page.locator(".k2-pane[data-detail] .k2-record-title");
           expect(await subject.evaluate(type)).toEqual(["18px", "24px", "500", "rgb(27, 30, 36)"]);
           const ink = (el: Element) => getComputedStyle(el).color;
-          const head = page.locator('[data-k2-part="RecordHead"]');
+          const head = page.locator('.k2-pane[data-detail] [data-slot="head"]');
           expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(43, 47, 54)");
           expect(await head.locator(".ti-plus").evaluate(ink)).toBe("rgb(76, 80, 89)");
           const addTag = head.getByRole("button", { name: "Tag", exact: true });
