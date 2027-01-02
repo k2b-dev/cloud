@@ -33,7 +33,7 @@ databaseSuite()("personal chat workspace persistence", () => {
     await sql.close();
     await database?.drop();
   });
-  const chat = () => aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Workspace test" });
+  const chat = () => aiConversations.createConversation({ asker: { storedPersonId: owner.user.id }, title: "Workspace test" });
   const save = (who: typeof owner, id: string, input: SaveChatWorkspaceInput) => saveAssistantChatWorkspace(who.authority, id, input, "en");
   const gone = { ok: false, error: { code: "NOT_FOUND", message: "Conversation not found" } };
   const caller = { cookie: "session=viewer", transport: async () => Response.json({ recordings: [] }) };

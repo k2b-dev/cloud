@@ -94,7 +94,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
         ["archived", "Umzugsfirmen vergleichen", closed],
       ] as const
     ).entries()) {
-      const chat = await ai.aiConversations.createConversation({ ownerUserId, title });
+      const chat = await ai.aiConversations.createConversation({ asker: { storedPersonId: ownerUserId }, title });
       chats[key] = chat;
       for (const [position, message] of [
         { role: "user", content: [{ type: "text", text: `Frage zu ${title}` }] },
@@ -104,14 +104,16 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
           VALUES (${testShortId()}, ${chat.id}, ${position + 1}, 'message', ${message.role}, ${JSON.stringify(message)}::text::jsonb)`;
       await ai.writeAiConversationFile({
         conversationId: chat.id,
-        ownerUserId,
+        asker: { storedPersonId: ownerUserId },
         path: "/plan.txt",
         mediaType: "text/plain",
         bytes: new TextEncoder().encode(title),
         expectedVersion: null,
       });
-      if (key === "done") await ai.aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId, done: true });
-      if (key === "archived") await ai.aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId });
+      if (key === "done")
+        await ai.aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: ownerUserId }, done: true });
+      if (key === "archived")
+        await ai.aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: ownerUserId } });
       // A chat that nobody used for a week counts as done, so the ages are hours by the database's clock.
       await sql`UPDATE ai.conversations SET project_id = ${projectId}::uuid,
         last_used_at = now() - ${10 - index} * interval '1 hour' WHERE id = ${chat.id}`;
@@ -296,11 +298,11 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
 
   test("stays refused to its owner while it is archived or its tools are limited", async () => {
     const chat = chats.lost;
-    await ai.aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId });
+    await ai.aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: ownerUserId } });
     try {
       await refused(chat, identity);
     } finally {
-      await ai.aiConversations.restoreConversation({ conversationId: chat.id, ownerUserId });
+      await ai.aiConversations.restoreConversation({ conversationId: chat.id, asker: { storedPersonId: ownerUserId } });
     }
     await sql`UPDATE ai.conversations SET allowed_tools = ARRAY['read_file'] WHERE id = ${chat.id}::uuid`;
     try {
@@ -322,7 +324,8 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     test(`opens with its messages and files, ${access}`, async () => {
       const id = chats[key].shortId;
       // The archive offers to restore a chat, like for every other chat, and only then it opens.
-      if (key === "archived") await ai.aiConversations.restoreConversation({ conversationId: chats[key].id, ownerUserId });
+      if (key === "archived")
+        await ai.aiConversations.restoreConversation({ conversationId: chats[key].id, asker: { storedPersonId: ownerUserId } });
       const web = await read<AssistantWorkspaceProps>(`/app/assistant?conversation=${id}`, "initialConversations");
       const mobile = await read<AssistantPwaProps>(`/pwa/assistant/c/${id}`, "initialSidebar");
       for (const detail of [web.initialDetail, mobile.initialDetail]) {
@@ -331,7 +334,11 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
         expect(detail?.messages).toHaveLength(2);
       }
       expect(JSON.stringify(web.initialContext)).toContain("plan.txt");
-      const file = await ai.readAiConversationFile({ conversationId: chats[key].id, ownerUserId, path: "/plan.txt" });
+      const file = await ai.readAiConversationFile({
+        conversationId: chats[key].id,
+        asker: { storedPersonId: ownerUserId },
+        path: "/plan.txt",
+      });
       expect(new TextDecoder().decode(file!.bytes)).toBe(title);
     });
 

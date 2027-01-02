@@ -84,7 +84,7 @@ databaseSuite()("typed conversation ownership", () => {
       expect(new Set([chat.id, otherChat.id, personChat.id]).size).toBe(3);
       await expect(aiConversations.createConversation({ ...input, title: "Changed" })).rejects.toThrow("different input");
       expect(await aiConversations.getConversationByShortId({ shortId: chat.shortId, asker: otherAsker })).toBeNull();
-      expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: id })).toBeNull();
+      expect(await aiConversations.getConversation({ conversationId: chat.id, asker: { storedPersonId: id } })).toBeNull();
       expect((await aiConversations.listConversations({ asker })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listSidebarConversations({ asker })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listConversationsPage({ asker, page: 1, perPage: 20 })).items.map((row) => row.id)).toEqual([chat.id]);

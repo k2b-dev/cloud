@@ -13,7 +13,7 @@ databaseSuite()("place tool audit", () => {
     const userId = user!.id;
     try {
       const chat = await aiConversations.createPlaceConversation({
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         place: { ref: { type: "place-fixture.conversation", id: "marta" }, title: "Marta" },
       });
       const { turn } = await aiConversations.submitChatTurn({

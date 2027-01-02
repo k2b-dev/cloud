@@ -9,15 +9,14 @@ import type { AiChatAsker } from "./types";
 export async function authorizeCodeExecution(
   conversationId: string,
   turnId: string,
-  /** A plain ID is the former way to name a stored person. */
-  who: AiChatAsker | string,
+  asker: AiChatAsker,
   dependencies: {
     store: Pick<typeof aiConversations, "getConversation" | "getTurn" | "getActiveTurn" | "getTurnRunConfig">;
   } = { store: aiConversations },
 ) {
   const { store } = dependencies;
   const [conversation, turn, config] = await Promise.all([
-    store.getConversation({ conversationId, asker: typeof who === "string" ? { storedPersonId: who } : who }),
+    store.getConversation({ conversationId, asker }),
     store.getTurn({ conversationId, turnId }),
     store.getTurnRunConfig({ conversationId, turnId }),
   ]);

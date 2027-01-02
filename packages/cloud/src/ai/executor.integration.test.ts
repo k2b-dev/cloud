@@ -479,7 +479,7 @@ suite("AI executor integration", () => {
     async ({ costEnabled, assistantChat }) => {
       setSystemTime(new Date("2030-01-01T12:00:00.000Z"));
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["code_init"] });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["code_init"] });
       const oldConfig = await aiQuotas.config();
       let dispatched = 0;
       const provider = syntheticProvider(async function* (request) {
@@ -583,7 +583,7 @@ suite("AI executor integration", () => {
     async (failure) => {
       setSystemTime(new Date("2030-01-01T12:00:00.000Z"));
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["code_submit"] });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["code_submit"] });
       const oldConfig = await aiQuotas.config();
       let dispatched = 0;
       const provider = syntheticProvider(async function* (request) {
@@ -709,7 +709,7 @@ suite("AI executor integration", () => {
     "send now %s an external-effect step journals it once and starts no later step",
     async (phase) => {
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["write_file"] });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["write_file"] });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
         modelId: MODEL_ID,
@@ -804,7 +804,7 @@ suite("AI executor integration", () => {
 
   test("a live worker continues after an already delivered Send now is withdrawn (#3515)", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["write_file"] });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["write_file"] });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: conversation.id,
       modelId: MODEL_ID,
@@ -911,7 +911,7 @@ suite("AI executor integration", () => {
     await sql`INSERT INTO ai.model_access_resources(model_id) VALUES(${MODEL_ID}) ON CONFLICT DO NOTHING`;
     await sql`INSERT INTO ai.model_access(model_id,access_id) VALUES(${MODEL_ID},${grant!.id}::uuid)`;
     const start = async (ownerUserId: string, withSubject: boolean) => {
-      const conversation = await aiConversations.createConversation({ ownerUserId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: ownerUserId } });
       conversations.push(conversation.id);
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -966,7 +966,10 @@ suite("AI executor integration", () => {
 
   test("a restricted tool answer survives queue interruption and withdrawal exactly once (withdrawn)", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["client_effect", "budget_probe"] });
+    const conversation = await aiConversations.createConversation({
+      asker: { storedPersonId: userId },
+      preloadTools: ["client_effect", "budget_probe"],
+    });
     const probe = mock(async () => ({ done: true }));
     const tool = defineAiTool({
       name: "budget_probe",
@@ -1103,7 +1106,7 @@ suite("AI executor integration", () => {
 
   test("a restricted tool answer survives queue interruption and withdrawal exactly once (confirmed)", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["approval_probe"] });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["approval_probe"] });
     const effect = mock(async () => ({}));
     const tool = defineAiTool({
       name: "approval_probe",
@@ -1206,7 +1209,7 @@ suite("AI executor integration", () => {
   const resumeModes = ["unchanged", "changed", "revoked", "used", "rejected_empty", "approved_empty", "failed_empty"] as const;
   test.each([...resumeModes])("resumed capability approval binds the live review (%s)", async (mode) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["demo.write"] });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["demo.write"] });
     const compiled = compileCapabilities(
       "demo",
       defineCapabilities({
@@ -1386,7 +1389,7 @@ suite("AI executor integration", () => {
   });
   test("a Code review keeps authoring limits and only its host Code tools despite injected requests", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: unknown[] = [];
     let foreignCalls = 0,
       reviewCalls = 0;
@@ -1491,7 +1494,7 @@ suite("AI executor integration", () => {
   });
   test.each(["legacy", "delegated"] as const)("a %s turn without a recorded trigger keeps person limits", async (kind) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const [account] = await sql<
       { id: string }[]
     >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`trigger-${kind}`} ,'agent') RETURNING id`;
@@ -1547,7 +1550,11 @@ suite("AI executor integration", () => {
 
   test("a stored scope excludes runtime-added tools even with a supplied chatId and persisted preload", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, allowedTools: [], preloadTools: ["write_file"] });
+    const conversation = await aiConversations.createConversation({
+      asker: { storedPersonId: userId },
+      allowedTools: [],
+      preloadTools: ["write_file"],
+    });
     const requests: unknown[] = [];
     try {
       completionRequestCount = 0;
@@ -1599,7 +1606,10 @@ suite("AI executor integration", () => {
   });
   test.each([true, false])("host tools replace defaults through discovery and retain fixed scope (allowed=%s)", async (allowed) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, allowedTools: allowed ? ["code_check"] : [] });
+    const conversation = await aiConversations.createConversation({
+      asker: { storedPersonId: userId },
+      allowedTools: allowed ? ["code_check"] : [],
+    });
     const requests: unknown[] = [];
     let calls = 0;
     const replacement = defineAiTool({
@@ -1654,7 +1664,7 @@ suite("AI executor integration", () => {
   });
   test.each(["user", "guest"] as const)("Code authoring offerings follow the current %s profile", async (profile) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const skillApp = await installAppSkill(
       appSkill({ markdown: "---\nname: code-authoring\ndescription: Lasting Code authoring fixture.\n---\n\nBuild lasting Code.\n" }),
     );
@@ -1736,7 +1746,7 @@ suite("AI executor integration", () => {
   test("host page context reaches the model once per turn and never persists in conversation history", async () => {
     const userId = await insertUser();
     const actor: RequestActor = { kind: "user", user: actorUser(userId) };
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const pageContext = "Current page: [Delivery notes](/code/c_fixture/)";
     let admissions = 0;
     const prompts: string[] = [];
@@ -1793,9 +1803,9 @@ suite("AI executor integration", () => {
     const userId = await insertUser();
     const actor: RequestActor = { kind: "user", user: actorUser(userId) };
     const ref = { type: "place-fixture.conversation", id: "marta" };
-    const ordinary = await aiConversations.createConversation({ ownerUserId: userId });
+    const ordinary = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const bound = await aiConversations.createPlaceConversation({
-      ownerUserId: userId,
+      asker: { storedPersonId: userId },
       place: { ref, title: "Marta" },
     });
     const load = spyOn(placeRound, "loadPlaceAssistantRound").mockResolvedValue({
@@ -1863,7 +1873,7 @@ suite("AI executor integration", () => {
   test("offers recurring work as a Skill in interactive chats only while skill-creator is enabled", async () => {
     const userId = await insertUser();
     const owner = { type: "user" as const, userId };
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const authority = await capabilityExecution.resolveAiCapabilityActor({
       conversationId: conversation.id,
       persistedActor: { kind: "user", user: actorUser(userId) },
@@ -1958,7 +1968,7 @@ suite("AI executor integration", () => {
     const approvalContext = { actorUserId: userId };
     await rememberAiToolApproval(approvalContext, { toolName: "danger", approvalScope: "danger" });
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       try {
         const runConfig: AiChatTurnRunConfig = {
           kind: "chat",
@@ -2042,7 +2052,7 @@ suite("AI executor integration", () => {
   test("answers a display-only chart call in chat without an open request", async () => {
     const userId = await insertUser();
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       try {
         const runConfig: AiChatTurnRunConfig = {
           kind: "chat",
@@ -2138,7 +2148,7 @@ suite("AI executor integration", () => {
 
   test("tells the model what the user sees in an interactive turn", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const prompts = new Map<string, string>();
     const runTurn = async (label: string, turnId: string) => {
       const claim = await aiConversations.claimTurn({
@@ -2184,8 +2194,8 @@ suite("AI executor integration", () => {
 
   test("answers a capability question with a summary of the user's recent chats", async () => {
     const userId = await insertUser();
-    const earlier = await aiConversations.createConversation({ ownerUserId: userId, title: "Weekly sales report" });
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const earlier = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Weekly sales report" });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     let prompt = "";
     try {
       await aiConversations.indexConversationResources({
@@ -2239,7 +2249,7 @@ suite("AI executor integration", () => {
   });
   test.each([false, true])("a linked chat code approval retains its stored question and content (full=%s)", async (fullContent) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const app = spyOn(registry, "getCapability").mockResolvedValue({
       appId: "demo",
       appName: "Spaces",
@@ -2412,8 +2422,8 @@ suite("AI executor integration", () => {
     const userId = await insertUser();
     const approvalContext = { actorUserId: userId };
     const chats = [
-      await aiConversations.createConversation({ ownerUserId: userId }),
-      await aiConversations.createConversation({ ownerUserId: userId }),
+      await aiConversations.createConversation({ asker: { storedPersonId: userId } }),
+      await aiConversations.createConversation({ asker: { storedPersonId: userId } }),
     ];
     await rememberAiToolApproval(approvalContext, { toolName: "danger", approvalScope: "danger", conversationId: chats[0]!.id });
     // A website approval for this chat exists, but the executor must leave website lookups to the interactive host.
@@ -2529,7 +2539,7 @@ suite("AI executor integration", () => {
 
   test("runs a chat turn end to end: claim, stream, persist, finish", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       nextCompletion = textCompletion("Hello from the mock model");
@@ -2592,7 +2602,7 @@ suite("AI executor integration", () => {
 
   test("resolves a referenced image only for the provider request and keeps persisted messages reference-only", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       await aiFileStore.write({
         conversationId: conversation.id,
@@ -2675,7 +2685,7 @@ suite("AI executor integration", () => {
 
   test("finalizes a claimed turn when its immutable image snapshot is missing", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       await aiFileStore.write({
         conversationId: conversation.id,
@@ -2728,7 +2738,7 @@ suite("AI executor integration", () => {
 
   test("view_image reads the authorized conversation file and applies optional guidance with a vision model", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       await aiFileStore.write({
         conversationId: conversation.id,
@@ -2799,7 +2809,7 @@ suite("AI executor integration", () => {
     "view_image renders only selected PDF pages before calling the authorized vision model",
     async () => {
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const profile: AiModelProfile = { ...mockProfile(), capabilities: ["vision"] };
       const bytes = visionPdfFixture();
       try {
@@ -2859,7 +2869,7 @@ suite("AI executor integration", () => {
         instructions: "Machine Skill rules",
         references: [{ path: "references/rules.md", content: "Machine file rules" }],
       });
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       try {
         const principal = { type: "service_account" as const, serviceAccountId: account.id };
         const grant = await aiSkills.grantAccess(skill.id, owner, { principal, permission: "admin" });
@@ -2934,7 +2944,7 @@ suite("AI executor integration", () => {
       references: [{ path: "references/guide.md", content: "# Guide" }],
     });
     const conversation = await aiConversations.createConversation({
-      ownerUserId: userId,
+      asker: { storedPersonId: userId },
       preloadTools: ["list_files"],
     });
     try {
@@ -3001,7 +3011,7 @@ suite("AI executor integration", () => {
 
   test("advertises local Bash only when the durable turn opts in", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       completionRequestCount = 0;
@@ -3052,7 +3062,7 @@ suite("AI executor integration", () => {
 
   test("offers the server-run code tools to a turn without a client and says which client tools it lacks", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
 
     try {
@@ -3115,7 +3125,7 @@ suite("AI executor integration", () => {
 
   test("says that a fixed tool scope excludes a built-in", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, allowedTools: ["read_file"] });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, allowedTools: ["read_file"] });
     const requests: { messages: { role: string; content: unknown }[] }[] = [];
 
     try {
@@ -3176,7 +3186,7 @@ suite("AI executor integration", () => {
 
   test("explains unavailable audio transcription in the first provider prompt", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requestSchema = z.object({
       messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
       tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
@@ -3248,7 +3258,7 @@ suite("AI executor integration", () => {
 
   test("does not advertise memory mutations to a model without tools", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       await aiMemories.create({
@@ -3366,7 +3376,7 @@ suite("AI executor integration", () => {
   test("a turn stored with a Project goes on without it", async () => {
     const userId = await insertUser();
     const project = await insertFormerProject({ [userId]: "admin" });
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     await sql`UPDATE ai.conversations SET project_id = ${project.id}::uuid WHERE id = ${conversation.id}::uuid`;
 
     try {
@@ -3430,7 +3440,7 @@ suite("AI executor integration", () => {
 
   test("a fresh claim after a crash re-runs without duplicating the user message", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       nextCompletion = textCompletion("Recovered answer");
@@ -3484,7 +3494,7 @@ suite("AI executor integration", () => {
 
   test.each(["empty", "text", "malformed"] as const)("a recovered worker restores a failed tool round (%s)", async (answer) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -3571,7 +3581,7 @@ suite("AI executor integration", () => {
 
   test("steering submitted during the final provider response continues the same turn", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
 
     try {
       completionRequestCount = 0;
@@ -3634,7 +3644,7 @@ suite("AI executor integration", () => {
   });
   test("a rate-limited model call is retried within the turn and charged once", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       rejectionQueue = [
         () => Response.json({ error: { message: "Rate limit reached" } }, { status: 429, headers: { "retry-after-ms": "5" } }),
@@ -3691,7 +3701,7 @@ suite("AI executor integration", () => {
     { stillFull: true, outcome: "is still too long" },
   ])("after reclaim a context overflow gets one retry and the shorter request $outcome", async ({ stillFull }) => {
     const userId = await insertUser();
-    const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+    const { id: conversationId } = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: string[] = [];
     const profile: AiModelProfile = {
       ...mockProfile(),
@@ -3790,7 +3800,7 @@ suite("AI executor integration", () => {
     { label: "forced automatic compaction fails promptly and the chat answer still completes", manual: false },
   ])("when the summarizing model stalls, $label", async ({ manual }) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     let compactionRequests = 0;
     const server = Bun.serve({
       port: 0,
@@ -3893,7 +3903,7 @@ suite("AI executor integration", () => {
 
   test("a provider first-byte timeout uses fixed diagnostics across retries, accounting, logs and the turn", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const message = "FICTIONAL_TIMEOUT_PROVIDER_CANARY";
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -3955,7 +3965,7 @@ suite("AI executor integration", () => {
 
   test("a provider cannot impersonate Cloud quota failures, even while the executor still handles turn_start", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: conversation.id,
@@ -3996,7 +4006,7 @@ suite("AI executor integration", () => {
 
   test("a turn after a failed one sees its finished work, and a call it left open as not returned", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content?: unknown; tool_calls?: { id: string }[]; tool_call_id?: string }[] }[] = [];
     try {
       // The model calls a tool, then its service fails on every later call, retries included.
@@ -4091,7 +4101,7 @@ suite("AI executor integration", () => {
     ["an empty stop after a later successful round", "successful_round"],
   ] as const)("%s finalizes the turn with consistent failure metadata", async (_name, scenario) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const progress = "I am passing the text correctly now.";
       const badCall = (n: number) => textThenToolCallCompletion(progress, `call-${n}`, "search_tools", { query: 42 });
@@ -4164,7 +4174,10 @@ suite("AI executor integration", () => {
 
   test("a durable Stop before an unsafe tool starts wins before the heartbeat sees it", async () => {
     const userId = await insertUser();
-    const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["effect"] });
+    const { id: conversationId } = await aiConversations.createConversation({
+      asker: { storedPersonId: userId },
+      preloadTools: ["effect"],
+    });
     const createStore = aiConversations.createSessionStore;
     const stores = spyOn(aiConversations, "createSessionStore");
     try {
@@ -4222,7 +4235,7 @@ suite("AI executor integration", () => {
 
   test("a user abort during generation is recorded as aborted, distinct from a provider failure", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const controller = new AbortController();
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -4269,7 +4282,7 @@ suite("AI executor integration", () => {
 
   test("a call that keeps failing with the same input gets one hint, then the turn answers without tools", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
     try {
       completionQueue = [
@@ -4336,7 +4349,7 @@ suite("AI executor integration", () => {
 
   test("a turn in the last tenth of its run time limit answers without tools instead of timing out", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
     try {
       nextCompletion = textCompletion("Here is what I found so far.");
@@ -4387,7 +4400,7 @@ suite("AI executor integration", () => {
   });
   test("a steering message during a loop's final answer gives the turn its tools back", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
     try {
       completionQueue = [
@@ -4459,7 +4472,7 @@ suite("AI executor integration", () => {
 
   test("a turn that keeps searching for tools gets one hint, then answers without tools", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
     try {
       completionQueue = [
@@ -4521,7 +4534,7 @@ suite("AI executor integration", () => {
   test.each(["invalid-arguments", "unknown-tool"] as const)("tool diagnostics exclude model content: %s", async (kind) => {
     const marker = "FICTIONAL_TOOL_DIAGNOSTIC_CANARY";
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const logged: unknown[] = [];
     const warning = spyOn(console, "warn").mockImplementation((...args) => {
       logged.push(args);
@@ -4584,7 +4597,7 @@ suite("AI executor integration", () => {
 
   test("a malformed tool call is stored as a failed step the model repairs, with the same steps live and in history", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: z.infer<typeof toolRepairRequestSchema>[] = [];
     try {
       completionQueue = [malformedToolCallCompletion(true), textCompletion("Done")];
@@ -4671,7 +4684,7 @@ suite("AI executor integration", () => {
     { label: "a third malformed response fails with Cloud's reason", rounds: 3, status: "failed" },
   ])("nessi repairs malformed responses of a live turn: $label", async ({ rounds, status }) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: z.infer<typeof toolRepairRequestSchema>[] = [];
     const loggedError = status === "failed" ? spyOn(console, "error").mockImplementation(() => {}) : undefined;
     try {
@@ -4780,7 +4793,7 @@ suite("AI executor integration", () => {
     },
   ] as const)("a resumed turn handles $label", async (scenario) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: z.infer<typeof toolRepairRequestSchema>[] = [];
     const genericText = "Invalid JSON arguments. Re-send the call.";
     try {
@@ -4882,7 +4895,7 @@ suite("AI executor integration", () => {
 
   test("a resumed turn counts the calls it already finished, also those compaction archived", async () => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -4965,7 +4978,7 @@ suite("local client in-lease results", () => {
     "%s client result continues safely and is not applied twice on a later resume",
     async (mode) => {
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const client = { kind: "cli" as const, cwd: "/work", os: "Linux", shell: "bash", localTools: "ask" as const };
       const result = { status: "completed", path: "/work", entries: [], nextAfter: null };
       let turnId = "";
@@ -5132,7 +5145,7 @@ suiteFor(
     "personal chat reviews every event before deciding whether to ask (%s)",
     async (mode) => {
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["demo.create"] });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["demo.create"] });
       const { manifest } = compileCapabilities(
         "demo",
         defineCapabilities({
@@ -5275,7 +5288,7 @@ suiteFor(
     async ({ outcome, code, status, legacy, withCheck, dispatched, ...failure }) => {
       const claimFails = "claimFails" in failure && failure.claimFails;
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["demo.send"] });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: ["demo.send"] });
       const compiled = compileReviewFixture(legacy ? null : { silent: "you" });
       const entry: CapabilityRegistryEntry = {
         appId: "demo",

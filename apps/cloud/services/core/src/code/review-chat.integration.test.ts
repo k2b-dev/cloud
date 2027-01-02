@@ -87,7 +87,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     withBoundChat = false,
   ) {
     const codeId = `c_async${String(++ordinal).padStart(3, "0")}`;
-    const chat = await aiConversations.createConversation({ ownerUserId: owner, title: "Fictional review chat" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner }, title: "Fictional review chat" });
     const versionId = crypto.randomUUID();
     if (resource) {
       const [account] =
@@ -367,7 +367,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     expect(messages[0]?.loopId).toBeNull();
     const fork = await aiConversations.forkConversation({
       sourceConversationId: f.chat.id,
-      ownerUserId: owner,
+      asker: { storedPersonId: owner },
       throughSeq: messages[0]!.seq,
     });
     expect((await aiConversations.listMessages({ conversationId: fork.id }))[0]?.meta?.codeDecision?.versionId).toBe(f.versionId);

@@ -638,7 +638,7 @@ databaseSuite()("jobs of agents", () => {
 
   test("a new job changes nothing at its chat, tells nobody, and does not wait for somebody who uses the chat", async () => {
     const agentId = (await agents.addTeam()).id;
-    const { id } = await aiConversations.createConversation({ ownerUserId: await agents.addPerson() });
+    const { id } = await aiConversations.createConversation({ asker: { storedPersonId: await agents.addPerson() } });
     await sql`UPDATE ai.conversations SET agent_id = ${agentId}::uuid WHERE id = ${id}::uuid`;
     // `xmin` changes with every write of the row, also one that leaves all values as they are.
     const chat = async () => (await sql`SELECT xmin::text, to_jsonb(c) FROM ai.conversations c WHERE id = ${id}::uuid`.values())[0];
@@ -746,7 +746,7 @@ databaseSuite()("jobs of agents", () => {
     await settled();
     const fresh = (await objects()).map(([sort, name]) => [sort, name]);
     const ownerUserId = await agents.addPerson();
-    const chat = (await aiConversations.createConversation({ ownerUserId })).id;
+    const chat = (await aiConversations.createConversation({ asker: { storedPersonId: ownerUserId } })).id;
     const early = await send(chat, "Before the update");
     await dropJobs();
 
@@ -797,7 +797,7 @@ databaseSuite()("jobs of agents", () => {
   test("after the update the next Core starts and chats go on, also beside a transaction that began before", async () => {
     await settled();
     await dropJobs();
-    const chat = (await aiConversations.createConversation({ ownerUserId: await agents.addPerson() })).id;
+    const chat = (await aiConversations.createConversation({ asker: { storedPersonId: await agents.addPerson() } })).id;
     const dump = await sql.reserve();
     try {
       // It touches no chat. An index that is built next to live writes still waits for it, and holds its table meanwhile.

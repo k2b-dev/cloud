@@ -30,22 +30,26 @@ suite("the sidebar's open chats", () => {
       // age); the oldest is pinned.
       const total = AI_SIDEBAR_CONVERSATIONS_MAX + 20;
       const created = [];
-      for (let n = 1; n <= total; n++) created.push(await aiConversations.createConversation({ ownerUserId: userId, title: `Chat ${n}` }));
+      for (let n = 1; n <= total; n++)
+        created.push(await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: `Chat ${n}` }));
       for (const [index, chat] of created.entries())
         await sql`UPDATE ai.conversations SET last_used_at = now() - ${total - index} * interval '1 second' WHERE id = ${chat.id}::uuid`;
-      await aiConversations.setConversationPinned({ conversationId: created[0]!.id, ownerUserId: userId, pinned: true });
+      await aiConversations.setConversationPinned({ conversationId: created[0]!.id, asker: { storedPersonId: userId }, pinned: true });
 
       const meter = await meterSql();
       let page: Awaited<ReturnType<typeof aiConversations.listSidebarConversations>> = [];
       let more: typeof page = [];
       try {
         const statements = await meter.during(async () => {
-          page = await aiConversations.listSidebarConversations({ ownerUserId: userId });
+          page = await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId } });
         });
         expect(statements).toHaveLength(1);
         // One more than the sidebar shows, so the caller knows the list goes on, still in one statement.
         const probe = await meter.during(async () => {
-          more = await aiConversations.listSidebarConversations({ ownerUserId: userId, limit: AI_SIDEBAR_CONVERSATIONS_MAX + 1 });
+          more = await aiConversations.listSidebarConversations({
+            asker: { storedPersonId: userId },
+            limit: AI_SIDEBAR_CONVERSATIONS_MAX + 1,
+          });
         });
         expect(probe).toHaveLength(1);
       } finally {
@@ -56,7 +60,7 @@ suite("the sidebar's open chats", () => {
       expect(page[1]?.title).toBe(`Chat ${total}`);
       expect(more).toHaveLength(AI_SIDEBAR_CONVERSATIONS_MAX + 1);
       // A larger request never lifts the bound.
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: userId, limit: 10_000 })).toHaveLength(
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: userId }, limit: 10_000 })).toHaveLength(
         AI_SIDEBAR_CONVERSATIONS_MAX + 1,
       );
     } finally {
@@ -68,14 +72,14 @@ suite("the sidebar's open chats", () => {
   test("the counts say whether the person has archived chats, in their one statement", async () => {
     const userId = await insertUser();
     try {
-      const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Archived later" });
-      expect((await aiConversations.getConversationCounts({ ownerUserId: userId })).hasArchived).toBe(false);
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Archived later" });
+      expect((await aiConversations.getConversationCounts({ asker: { storedPersonId: userId } })).hasArchived).toBe(false);
       await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chat.id}::uuid`;
       const meter = await meterSql();
       let counts: Awaited<ReturnType<typeof aiConversations.getConversationCounts>> | undefined;
       try {
         const statements = await meter.during(async () => {
-          counts = await aiConversations.getConversationCounts({ ownerUserId: userId });
+          counts = await aiConversations.getConversationCounts({ asker: { storedPersonId: userId } });
         });
         expect(statements).toHaveLength(1);
       } finally {

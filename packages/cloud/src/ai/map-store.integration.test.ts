@@ -14,7 +14,7 @@ const fixture = async () => {
     { id: string }[]
   >`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn) VALUES(${`map-${suffix}`},'local','user','Map Test',${`map-${suffix}@example.test`},'Map','Test') RETURNING id`;
   const owner = user!.id;
-  const conversation = await aiConversations.createConversation({ ownerUserId: owner });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
   const map = { ...mapFixture(), id: crypto.randomUUID(), conversationId: conversation.shortId };
   await aiMaps.save(conversation.id, { storedPersonId: owner }, { map });
   const [stored] = await sql`SELECT jsonb_typeof(snapshot) AS kind FROM ai.maps WHERE id=${map.id}::uuid`;
@@ -92,7 +92,11 @@ suite("Assistant durable map isolation", () => {
       expect(JSON.stringify(history)).toContain("Keep this question");
       expect(JSON.stringify(history)).toContain("Keep this answer");
       expect(JSON.stringify(history)).toContain("Updated map");
-      const fork = await aiConversations.forkConversation({ sourceConversationId: f.conversation.id, ownerUserId: f.owner, throughSeq: 3 });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: f.conversation.id,
+        asker: { storedPersonId: f.owner },
+        throughSeq: 3,
+      });
       const forked = await aiConversations.listMessages({ conversationId: fork.id });
       const tool = forked.find((m) => m.message.role === "tool_result")!;
       if (tool.message.role !== "tool_result") throw new Error("missing map");
@@ -128,7 +132,11 @@ suite("Assistant durable map isolation", () => {
       expect(persisted?.kind).toBe("object");
       const history = await aiConversations.listMessages({ conversationId: f.conversation.id });
       expect(history[0]?.meta?.toolInterimResults?.["map-aborted"]).toHaveProperty("map.id", f.map.id);
-      const fork = await aiConversations.forkConversation({ sourceConversationId: f.conversation.id, ownerUserId: f.owner, throughSeq: 1 });
+      const fork = await aiConversations.forkConversation({
+        sourceConversationId: f.conversation.id,
+        asker: { storedPersonId: f.owner },
+        throughSeq: 1,
+      });
       const copied = await aiConversations.listMessages({ conversationId: fork.id });
       const { AiMapToolResultSchema } = await import("./map-contracts");
       const result = AiMapToolResultSchema.parse(copied[0]?.meta?.toolInterimResults?.["map-aborted"]);

@@ -43,7 +43,7 @@ const createChat = async (): Promise<AiConversation> => {
     VALUES (${`ai-stream-${suffix}`}, 'local', 'user', 'AI Stream', ${`ai-stream-${suffix}@example.test`}, 'AI', 'Stream')
     RETURNING id
   `;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   cleanup.push(async () => {
     await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;

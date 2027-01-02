@@ -52,7 +52,7 @@ suiteFor(
   });
   test("tool_args_delta reaches each chat reader with no SQL; a snapshot checkpoint writes once", async () => {
     const owner = "11111111-1111-4111-8111-111111111111";
-    const conversation = await aiConversations.createConversation({ ownerUserId: owner });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: conversation.id,
       modelId: "fixture",

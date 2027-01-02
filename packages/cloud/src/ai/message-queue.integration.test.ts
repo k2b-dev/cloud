@@ -28,7 +28,7 @@ integration(
     await migrateAiMessageQueue();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue test','queue@example.test','Queue','Test') RETURNING id`;
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     const file = await aiFileStore.createUserUpload({
       conversationId: chat.id,
       path: "source.txt",
@@ -74,7 +74,9 @@ integration(
       const first = await enqueue("First");
       const second = await enqueue("Second");
       expect((await listQueuedMessages(chat.id)).map((item) => item.id)).toEqual([first, second]);
-      expect(await aiConversations.setConversationDone({ conversationId: chat.id, ownerUserId: user!.id, done: true })).toEqual({
+      expect(
+        await aiConversations.setConversationDone({ conversationId: chat.id, asker: { storedPersonId: user!.id }, done: true }),
+      ).toEqual({
         ok: false,
         reason: "active_turn",
       });
@@ -159,7 +161,7 @@ integration(
     await migrateAiMessageQueue();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue quotes','queue-quotes@example.test','Queue','Quotes') RETURNING id`;
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     // Ten quotes of 1999 characters leave room for ten characters of the person's own words.
     const quotes = Array.from({ length: 10 }, (_, index) => ({
       messageId: `Ans${index}`,
@@ -237,7 +239,7 @@ integration("cancellation retains the send account and trigger without assigning
   await migrateAiMessageQueue();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile)
     VALUES (${crypto.randomUUID()},'local','user') RETURNING id`;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   const id = crypto.randomUUID();
   const turnTrigger = { kind: "automation" as const, id: "c_report" };
   const send = { id, accountId: user!.id, keyHash: "a".repeat(64), requestHash: "b".repeat(64) };

@@ -3,7 +3,7 @@ import { bindView } from "../blocks/bind";
 import { blocksSummary } from "../blocks/text";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
-import { askerIn, chatsOfAskerSql } from "./chat-asker";
+import { chatsOfAskerSql } from "./chat-asker";
 import { aiConversationFileBytes, aiConversationStoredBytes, assertAiConversationStorage, freeAiFilePaths } from "./conversation-storage";
 import { AiFileVersionConflict, AiFileWriteError, aiFileContentVersion } from "./file-content-version";
 import { isAiImage } from "./file-media-type";
@@ -662,7 +662,7 @@ export async function statAiConversationFile(
   },
 ): Promise<AiFileStat | null> {
   const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: askerIn(input) });
+  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: input.asker });
   if (!conversation || conversation.archivedAt) return null;
   return aiFileStore.stat(input);
 }
@@ -678,7 +678,7 @@ export async function readAiConversationFile(
   },
 ): Promise<AiFileContent | null> {
   const { aiConversations } = await import("./store");
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: askerIn(input) });
+  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, asker: input.asker });
   if (!conversation || conversation.archivedAt) return null;
   const file = await aiFileStore.read(input);
   return input.version === undefined || file?.version === input.version ? file : null;
@@ -687,7 +687,7 @@ export async function readAiConversationFile(
 /** Who may use the chat may add files. An archived chat takes none. */
 const requireUsableChat = async (input: AiChatAskerInput & { conversationId: string }): Promise<void> => {
   const { aiConversations } = await import("./store");
-  const found = await aiConversations.getConversationToUse({ conversationId: input.conversationId, asker: askerIn(input) });
+  const found = await aiConversations.getConversationToUse({ conversationId: input.conversationId, asker: input.asker });
   if (!found.ok || found.conversation.archivedAt) throw new Error("Conversation access denied");
 };
 
@@ -719,7 +719,7 @@ export async function writeAiConversationFile(
   if (normalizeAiFilePath(input.path) !== input.path) throw new Error("Invalid file path");
   assertAiModelWritablePath(input.path);
   const current = await aiFileStore.stat(input);
-  return writeAiFile({ ...input, origin: current?.origin ?? "assistant", allowUserOverwrite: current?.origin === "user" }, askerIn(input));
+  return writeAiFile({ ...input, origin: current?.origin ?? "assistant", allowUserOverwrite: current?.origin === "user" }, input.asker);
 }
 
 export function assertAiModelWritablePath(path: string): void {

@@ -76,7 +76,7 @@ suiteFor(
   }, 60_000);
   afterAll(() => settingsSpy?.mockRestore());
   beforeEach(async () => {
-    if (people.anna) chat = await aiConversations.createConversation({ ownerUserId: people.anna.id });
+    if (people.anna) chat = await aiConversations.createConversation({ asker: { storedPersonId: people.anna.id } });
   });
 
   const as =
@@ -207,7 +207,7 @@ suiteFor(
     expect((await ben("GET", `/sends/${key}`)).status).toBe(404);
     expect((await ben("POST", "/turns", { key, content: text("First question") })).status).toBe(404);
     // In a chat of their own the same key is a new one.
-    const own = await aiConversations.createConversation({ ownerUserId: people.ben.id });
+    const own = await aiConversations.createConversation({ asker: { storedPersonId: people.ben.id } });
     expect((await ben("GET", `/sends/${key}`, undefined, own)).body.sent).toBeNull();
     expect((await ben("POST", "/turns", { key, content: text("First question") }, own)).status).toBe(201);
   });
@@ -466,7 +466,7 @@ suiteFor(
         test(`a person is removed while they ${action} a draft in ${place}, the ${first} first: neither blocks the other`, async () => {
           const id = await agents.addPerson("Example leaving");
           people.leaving = { id, token: await createTestSession(id) };
-          if (place === "their own chat") chat = await aiConversations.createConversation({ ownerUserId: id });
+          if (place === "their own chat") chat = await aiConversations.createConversation({ asker: { storedPersonId: id } });
           else {
             const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: id }, level: "read" }] });
             await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL WHERE id = ${chat.id}::uuid`;
@@ -496,7 +496,7 @@ suiteFor(
         });
   test("the queue starts a message at the moment when the person takes it back: it is in one place", async () => {
     for (const first of ["start", "take back"] as const) {
-      chat = await aiConversations.createConversation({ ownerUserId: people.anna.id });
+      chat = await aiConversations.createConversation({ asker: { storedPersonId: people.anna.id } });
       await busy();
       const waiting = await send({ content: text("Waiting words"), queue: true });
       await finishTurn();

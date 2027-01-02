@@ -29,7 +29,7 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, askerIn, chatsOfAskerSql, creationsOfAskerSql, identityOfAsker } from "./chat-asker";
+import { AiChatGone, chatsOfAskerSql, creationsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
@@ -916,7 +916,7 @@ const loadConversationSummary = async (
 
 /** The condition of whoever asks for the chats under `alias`, at the level that the function needs. */
 const asked = (input: AiChatAskerInput, atLeast: "read" | "use", alias = "conversation") =>
-  chatsOfAskerSql(askerIn(input), { atLeast, alias });
+  chatsOfAskerSql(input.asker, { atLeast, alias });
 
 /** Whether the asker may answer a form or a choice, and whether the chat is free for it. The caller has locked the chat. */
 const chatForAnswer = async (tx: SQL, conversationId: string, asker?: AiChatAsker): Promise<{ mayUse: boolean; busy: boolean }> => {
@@ -1418,7 +1418,7 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
 
 export const aiConversations: AiConversationService = {
   createConversation: async (input) => {
-    const asker = askerIn(input);
+    const { asker } = input;
     const { userId, accountId } = identityOfAsker(asker);
     const normalized = {
       title: input.title?.trim() || input.defaultTitle?.trim() || "New chat",
@@ -1505,7 +1505,7 @@ export const aiConversations: AiConversationService = {
 
   createPlaceConversation: async (input) => {
     const { requestId, place } = input;
-    const asker = askerIn(input);
+    const { asker } = input;
     const { userId, accountId } = identityOfAsker(asker);
     return sql.begin(async (tx) => {
       if (requestId) {
@@ -1555,7 +1555,7 @@ export const aiConversations: AiConversationService = {
   },
 
   forkConversation: async (input) => {
-    const { userId, accountId } = identityOfAsker(askerIn(input));
+    const { userId, accountId } = identityOfAsker(input.asker);
     return sql.begin(async (tx) => {
       const source = await tx<{ title: string }[]>`
         SELECT conversation.title FROM ai.conversations conversation
@@ -1984,7 +1984,7 @@ export const aiConversations: AiConversationService = {
   },
 
   listRecentSentResourceRefs: async (input) => {
-    const rows = await recentSentResourceMarkersQuery(askerIn(input));
+    const rows = await recentSentResourceMarkersQuery(input.asker);
     return collectRecentSentResourceRefs(
       rows.map((row) => ({
         conversationId: row.conversation_id,
@@ -4080,7 +4080,7 @@ export const aiConversations: AiConversationService = {
   },
 
   findPendingTurnActionByApproval: async (input) => {
-    const { userId } = identityOfAsker(askerIn(input));
+    const { userId } = identityOfAsker(input.asker);
     // Keep resolved questions reachable so the same response can replay through submitAiTurnAction.
     const [row] = await sql<PendingActionRow[]>`SELECT p.*,r.review_digest FROM ai.pending_actions p
       JOIN ai.conversations c ON c.id=p.conversation_id JOIN approvals.requests r ON r.id=p.approval_id

@@ -29,7 +29,7 @@ const fixture = async () => {
     VALUES (${`recent-${suffix}`}, 'local', 'user', 'Recent Test', ${`recent-${suffix}@example.test`}, 'Recent', 'Test') RETURNING id
   `;
   const userId = row!.id;
-  const chat = await aiConversations.createConversation({ ownerUserId: userId });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing fixture user");
   const authority: RequestAuthority = {
@@ -89,11 +89,11 @@ suite("recent sent resources: real store and current reader authorization", () =
       await own.append([marker("summary")], { kind: "summary" });
       await own.append([], { content: { type: "text", text: marker("malformed") } });
       await other.append([marker("stranger")]);
-      const archived = await aiConversations.createConversation({ ownerUserId: own.userId });
+      const archived = await aiConversations.createConversation({ asker: { storedPersonId: own.userId } });
       await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message)
         VALUES (${createAiShortId()}, ${archived.id}::uuid, 1, 'message', 'user', ${JSON.stringify({ content: [{ type: "text", text: marker("archived") }] })}::text::jsonb)`;
       await sql`UPDATE ai.conversations SET archived_at = '2026-10-02'::timestamptz WHERE id = ${archived.id}::uuid`;
-      const refs = await aiConversations.listRecentSentResourceRefs({ ownerUserId: own.userId });
+      const refs = await aiConversations.listRecentSentResourceRefs({ asker: { storedPersonId: own.userId } });
       expect(refs).toEqual([
         { ref: { type: "demo.item", id: "own" }, count: 3, lastSentAt: "2026-10-01T00:00:03.000Z", conversationId: own.chat.id },
       ]);
@@ -113,8 +113,8 @@ suite("recent sent resources: real store and current reader authorization", () =
     try {
       await f.append([marker("forked")]);
       await f.append([marker("forked")]);
-      await aiConversations.forkConversation({ sourceConversationId: f.chat.id, ownerUserId: f.userId, throughSeq: 2 });
-      expect(await aiConversations.listRecentSentResourceRefs({ ownerUserId: f.userId })).toEqual([
+      await aiConversations.forkConversation({ sourceConversationId: f.chat.id, asker: { storedPersonId: f.userId }, throughSeq: 2 });
+      expect(await aiConversations.listRecentSentResourceRefs({ asker: { storedPersonId: f.userId } })).toEqual([
         expect.objectContaining({ ref: { type: "demo.item", id: "forked" }, count: 2 }),
       ]);
     } finally {
@@ -127,8 +127,8 @@ suite("recent sent resources: real store and current reader authorization", () =
     try {
       await f.append([marker("old")]);
       await f.append([marker("new")]);
-      await aiConversations.forkConversation({ sourceConversationId: f.chat.id, ownerUserId: f.userId, throughSeq: 1 });
-      expect(await aiConversations.listRecentSentResourceRefs({ ownerUserId: f.userId })).toEqual([
+      await aiConversations.forkConversation({ sourceConversationId: f.chat.id, asker: { storedPersonId: f.userId }, throughSeq: 1 });
+      expect(await aiConversations.listRecentSentResourceRefs({ asker: { storedPersonId: f.userId } })).toEqual([
         expect.objectContaining({ ref: { type: "demo.item", id: "new" }, count: 1, lastSentAt: "2026-10-01T00:00:02.000Z" }),
         expect.objectContaining({ ref: { type: "demo.item", id: "old" }, count: 1, lastSentAt: "2026-10-01T00:00:01.000Z" }),
       ]);

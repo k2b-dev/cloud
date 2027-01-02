@@ -63,7 +63,7 @@ suiteFor(
     const user = await accounts.users.get({ id: owner });
     if (!user) throw new Error("Alarm owner missing");
     const subject = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: owner } };
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const alarm = await aiWakeups.create(chat.shortId, { at: planned, note: "Check later", timezone: "UTC" }, subject, "en", now);
     const messageId = crypto.randomUUID();
     const submission: QueuedChatSubmission = {

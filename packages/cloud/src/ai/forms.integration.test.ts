@@ -27,7 +27,7 @@ const fixture = async (action = false, fixedInput = true, personal = false) => {
     VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
   const config = {
     kind: "chat" as const,
     input: "Edit",
@@ -408,7 +408,9 @@ suite("form admission transaction", () => {
     try {
       await f.createSource();
       await expect(f.submit()).rejects.toThrow("form_closed");
-      expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+      expect(
+        await aiConversations.archiveConversation({ conversationId: f.conversation.id, asker: { storedPersonId: f.user.id } }),
+      ).not.toBe(false);
       await expect(f.submit()).rejects.toThrow("form_closed");
     } finally {
       await f.cleanup();

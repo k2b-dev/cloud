@@ -588,7 +588,7 @@ databaseSuite()("an application with a database role of its own", () => {
       // The first chat gets a line about the message that was never answered.
       "archives a chat": [
         async () => {
-          await aiConversations.archiveConversation({ conversationId: target, ownerUserId: reader.id });
+          await aiConversations.archiveConversation({ conversationId: target, asker: { storedPersonId: reader.id } });
           return (await sql`SELECT 1 FROM ai.messages WHERE conversation_id = ${source}::uuid AND meta ? 'chatDone'`).length;
         },
         1,
@@ -599,7 +599,7 @@ databaseSuite()("an application with a database role of its own", () => {
         async () => (await loadAssistantSidebarSnapshot(identity, { locale: "en", timeZone: "UTC", caller: {} })).conversations.length,
         1,
       ],
-      "counts open questions": [() => countAiOpenQuestions(reader.id), 0],
+      "counts open questions": [() => countAiOpenQuestions({ storedPersonId: reader.id }), 0],
       "lists reminders": [async () => (await aiWakeups.list(shortId, identity, "en")).items, []],
       "asks a model for a person in a chat": [
         () => askModel({ userId: reader.id, conversationId: source }),

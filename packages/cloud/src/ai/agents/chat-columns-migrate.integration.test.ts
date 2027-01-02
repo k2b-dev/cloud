@@ -133,12 +133,16 @@ databaseSuite()("the columns of a chat for its agent and its person", () => {
       return sql<{ status: string }[]>`SELECT status FROM ai.turns WHERE conversation_id = ${conversationId}::uuid`;
     };
     const inChats = async () => {
-      const chat = await aiConversations.createConversation({ ownerUserId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: ownerUserId } });
       expect(await send(chat.id, "Example")).toHaveLength(1);
-      expect((await aiConversations.listSidebarConversations({ ownerUserId })).map(({ id }) => id)).toContain(chat.id);
-      expect((await aiConversations.listConversationsPage({ ownerUserId, page: 1, perPage: 20 })).items.map(({ id }) => id)).toContain(
+      expect((await aiConversations.listSidebarConversations({ asker: { storedPersonId: ownerUserId } })).map(({ id }) => id)).toContain(
         chat.id,
       );
+      expect(
+        (await aiConversations.listConversationsPage({ asker: { storedPersonId: ownerUserId }, page: 1, perPage: 20 })).items.map(
+          ({ id }) => id,
+        ),
+      ).toContain(chat.id);
     };
     const waiting = async () =>
       (

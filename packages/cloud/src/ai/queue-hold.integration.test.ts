@@ -26,7 +26,7 @@ const fixture = async () => {
   await migrateAiMessageQueue();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Hold owner','hold-owner@example.test','Hold','Owner') RETURNING id`;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   const input = (text: string, origin: AiStoredMessageOrigin): Submission => ({
     conversationId: chat.id,
     modelId: "fixture",
@@ -217,7 +217,7 @@ integration("archive rechecks a promotion committed while it waited for the chat
         await holder`UPDATE ai.queued_messages SET status='submitted',submitted_turn_id=${turn!.id}::uuid,
           submission='{}'::jsonb,content='[]'::jsonb WHERE id=${f.person}::uuid`;
       },
-      [() => aiConversations.archiveConversation({ conversationId: f.chat.id, ownerUserId: f.userId })],
+      [() => aiConversations.archiveConversation({ conversationId: f.chat.id, asker: { storedPersonId: f.userId } })],
     );
     expect(archived).toBe(false);
     expect(await aiConversations.getConversationUnchecked({ conversationId: f.chat.id })).not.toBeNull();
@@ -234,7 +234,7 @@ integration("archiving a chat with queued entries lets them lapse (#108)", async
     const bytes = new TextEncoder().encode("Fictional attachment");
     await sql`INSERT INTO ai.queued_message_files(message_id,path,bytes,media_type,size,origin,updated_at,version)
       VALUES(${f.person}::uuid,'note.txt',${bytes},'text/plain',${bytes.length},'upload',now(),1)`;
-    expect(await aiConversations.archiveConversation({ conversationId: f.chat.id, ownerUserId: f.userId })).toEqual({
+    expect(await aiConversations.archiveConversation({ conversationId: f.chat.id, asker: { storedPersonId: f.userId } })).toEqual({
       discardedQueuedMessages: 2,
     });
     expect(await listQueuedMessages(f.chat.id)).toEqual([]);
@@ -267,7 +267,7 @@ integration("archiving a chat with queued entries lets them lapse (#108)", async
     expect(await aiConversations.requestTurnAbort({ conversationId: f.chat.id, turnId: f.turnId, reason: "user" })).toEqual({
       found: false,
     });
-    expect(await aiConversations.restoreConversation({ conversationId: f.chat.id, ownerUserId: f.userId })).toMatchObject({
+    expect(await aiConversations.restoreConversation({ conversationId: f.chat.id, asker: { storedPersonId: f.userId } })).toMatchObject({
       id: f.chat.id,
     });
     const resumed = await aiConversations.submitChatTurn(f.input("After restore", { kind: "automation", id: "routine" }));

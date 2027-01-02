@@ -473,7 +473,10 @@ suiteFor(
 
     const [message] = await aiConversations.listMessages({ conversationId: chat.id });
     const forked = await ask("POST", `/${chat.shortId}/messages/${message!.shortId}/fork`, {});
-    const copy = (await aiConversations.getConversationByShortId({ shortId: forked.json().conversation.id, ownerUserId: anna }))!;
+    const copy = (await aiConversations.getConversationByShortId({
+      shortId: forked.json().conversation.id,
+      asker: { storedPersonId: anna },
+    }))!;
     await nothingElse(copy);
     expect(await draftFiles(copy)).toEqual(["later.pdf"]);
     // The copy has a file of its own: sending it there leaves the draft of the first chat alone.
@@ -744,7 +747,7 @@ suiteFor(
           });
         failing = null;
         const { conversation } = await launch();
-        const chat = (await aiConversations.getConversationByShortId({ shortId: conversation.id, ownerUserId: anna }))!;
+        const chat = (await aiConversations.getConversationByShortId({ shortId: conversation.id, asker: { storedPersonId: anna } }))!;
         expect((await draftOf(chat.id, anna)).content).toMatchObject([
           words("Help me with this"),
           { type: "resource", ref: { type } },
@@ -781,7 +784,13 @@ suiteFor(
       .simple();
     const application = createSql({ max: 2, connection: { role } });
     const save = async (path: string) => {
-      const file = { conversationId: chat.id, ownerUserId: anna, path, bytes: Buffer.from("from Code"), mediaType: "text/plain" };
+      const file = {
+        conversationId: chat.id,
+        asker: { storedPersonId: anna },
+        path,
+        bytes: Buffer.from("from Code"),
+        mediaType: "text/plain",
+      };
       const restore = bindPlatformClients({ sql: application, redis });
       try {
         await createAiConversationArtifact({ ...file, producerCallKey: crypto.randomUUID() });

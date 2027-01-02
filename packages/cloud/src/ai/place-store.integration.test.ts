@@ -19,46 +19,62 @@ suite("personal place conversations", () => {
       const lea = users[0]!;
       const ben = users[1]!;
       const place = { ref: { type: "fixture.conversation", id: "Marta1" }, title: "Marta" };
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: lea, ref: place.ref })).toBeNull();
-      expect(await aiConversations.listConversations({ ownerUserId: lea, place: "any" })).toEqual([]);
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: lea }, ref: place.ref })).toBeNull();
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: lea }, place: "any" })).toEqual([]);
       const chats = await Promise.all(
-        Array.from({ length: 3 }, () => aiConversations.createPlaceConversation({ ownerUserId: lea, place })),
+        Array.from({ length: 3 }, () => aiConversations.createPlaceConversation({ asker: { storedPersonId: lea }, place })),
       );
       const chat = chats[0]!;
       expect(new Set(chats.map((item) => item.id)).size).toBe(1);
       expect(chat.place).toEqual(place);
-      expect((await aiConversations.listUserConversationResources({ ownerUserId: lea })).resources).toEqual([]);
+      expect((await aiConversations.listUserConversationResources({ asker: { storedPersonId: lea } })).resources).toEqual([]);
       expect(
-        (await aiConversations.listUserConversationResources({ ownerUserId: lea, place: "fixture.conversation:Marta1" })).resources,
+        (await aiConversations.listUserConversationResources({ asker: { storedPersonId: lea }, place: "fixture.conversation:Marta1" }))
+          .resources,
       ).toMatchObject([{ ref: place.ref, chat: { shortId: chat.shortId } }]);
       expect(
-        (await aiConversations.listUserConversationResources({ ownerUserId: ben, place: "fixture.conversation:Marta1" })).resources,
+        (await aiConversations.listUserConversationResources({ asker: { storedPersonId: ben }, place: "fixture.conversation:Marta1" }))
+          .resources,
       ).toEqual([]);
       const requestId = crypto.randomUUID();
-      expect((await aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place })).id).toBe(chat.id);
+      expect((await aiConversations.createPlaceConversation({ requestId, asker: { storedPersonId: lea }, place })).id).toBe(chat.id);
       await expect(
-        aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place: { ...place, ref: { ...place.ref, id: "Ben1" } } }),
+        aiConversations.createPlaceConversation({
+          requestId,
+          asker: { storedPersonId: lea },
+          place: { ...place, ref: { ...place.ref, id: "Ben1" } },
+        }),
       ).rejects.toThrow("different input");
       // Another tab finds the same chat, and what the person writes there stays as it is.
       const draft = await writeDraft(chat.id, lea, "Shorten this reply");
-      expect((await aiConversations.createPlaceConversation({ ownerUserId: lea, place })).id).toBe(chat.id);
+      expect((await aiConversations.createPlaceConversation({ asker: { storedPersonId: lea }, place })).id).toBe(chat.id);
       expect(await draftOf(chat.id, lea)).toEqual(draft);
-      expect(await aiConversations.listConversations({ ownerUserId: lea })).toEqual([]);
-      expect(await aiConversations.listSidebarConversations({ ownerUserId: lea })).toEqual([]);
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: lea } })).toEqual([]);
+      expect(await aiConversations.listSidebarConversations({ asker: { storedPersonId: lea } })).toEqual([]);
       expect(
-        (await aiConversations.listConversations({ ownerUserId: lea, place: "any", refs: [place.ref] })).map((item) => item.id),
+        (await aiConversations.listConversations({ asker: { storedPersonId: lea }, place: "any", refs: [place.ref] })).map(
+          (item) => item.id,
+        ),
       ).toEqual([chat.id]);
-      expect(await aiConversations.listConversationsPage({ ownerUserId: lea, page: 1, perPage: 10 })).toMatchObject({
+      expect(await aiConversations.listConversationsPage({ asker: { storedPersonId: lea }, page: 1, perPage: 10 })).toMatchObject({
         total: 0,
         items: [],
       });
       expect(
-        await aiConversations.listConversationsPage({ ownerUserId: lea, place: "fixture.conversation:Marta1", page: 1, perPage: 10 }),
+        await aiConversations.listConversationsPage({
+          asker: { storedPersonId: lea },
+          place: "fixture.conversation:Marta1",
+          page: 1,
+          perPage: 10,
+        }),
       ).toMatchObject({ total: 1, items: [{ place }] });
-      expect(await aiConversations.getConversationCounts({ ownerUserId: lea })).toMatchObject({ places: { total: 1 } });
+      expect(await aiConversations.getConversationCounts({ asker: { storedPersonId: lea } })).toMatchObject({ places: { total: 1 } });
       await sql`UPDATE ai.conversations SET last_viewed_at = '2026-11-07T00:00:00Z', background_received_at = '2026-11-08T00:00:00Z' WHERE id = ${chat.id}::uuid`;
-      expect(await aiConversations.getConversationCounts({ ownerUserId: lea })).toMatchObject({ unread: 1, places: { unread: 1 } });
-      expect(await aiConversations.getConversationCounts({ ownerUserId: ben })).toEqual({
+      expect(await aiConversations.getConversationCounts({ asker: { storedPersonId: lea } })).toMatchObject({
+        unread: 1,
+        places: { unread: 1 },
+      });
+      expect(await aiConversations.getConversationCounts({ asker: { storedPersonId: ben } })).toEqual({
         unread: 0,
         needsAttention: 0,
         places: { total: 0, unread: 0, needsAttention: 0 },
@@ -71,37 +87,47 @@ suite("personal place conversations", () => {
         userMessage: { role: "user", content: [{ type: "text", text: "Help" }] },
       });
       await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${turn.id}::uuid`;
-      expect(await aiConversations.getConversationCounts({ ownerUserId: lea })).toMatchObject({
+      expect(await aiConversations.getConversationCounts({ asker: { storedPersonId: lea } })).toMatchObject({
         needsAttention: 1,
         places: { needsAttention: 1 },
       });
-      expect(await aiConversations.getConversationCounts({ ownerUserId: ben })).toMatchObject({
+      expect(await aiConversations.getConversationCounts({ asker: { storedPersonId: ben } })).toMatchObject({
         needsAttention: 0,
         places: { needsAttention: 0 },
       });
       await sql`UPDATE ai.turns SET status='aborted' WHERE id=${turn.id}::uuid`;
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: ben, ref: place.ref })).toBeNull();
-      expect(await aiConversations.listConversations({ ownerUserId: ben, place: "any", search: "Marta" })).toEqual([]);
-      expect(await aiConversations.listConversationsPage({ ownerUserId: ben, place: "any", page: 1, perPage: 10 })).toMatchObject({
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: ben }, ref: place.ref })).toBeNull();
+      expect(await aiConversations.listConversations({ asker: { storedPersonId: ben }, place: "any", search: "Marta" })).toEqual([]);
+      expect(
+        await aiConversations.listConversationsPage({ asker: { storedPersonId: ben }, place: "any", page: 1, perPage: 10 }),
+      ).toMatchObject({
         total: 0,
         items: [],
       });
-      expect(await aiConversations.getConversationByShortId({ ownerUserId: ben, shortId: chat.shortId })).toBeNull();
-      expect(await aiConversations.archivePlaceConversation({ ownerUserId: ben, conversationId: chat.id, ref: place.ref })).toBe(false);
-      expect(await aiConversations.archivePlaceConversation({ ownerUserId: lea, conversationId: chat.id, ref: place.ref })).toBe(true);
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: lea, ref: place.ref })).toBeNull();
-      await expect(aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place })).rejects.toThrow("no longer available");
-      const replacement = await aiConversations.createPlaceConversation({ ownerUserId: lea, place });
+      expect(await aiConversations.getConversationByShortId({ asker: { storedPersonId: ben }, shortId: chat.shortId })).toBeNull();
+      expect(
+        await aiConversations.archivePlaceConversation({ asker: { storedPersonId: ben }, conversationId: chat.id, ref: place.ref }),
+      ).toBe(false);
+      expect(
+        await aiConversations.archivePlaceConversation({ asker: { storedPersonId: lea }, conversationId: chat.id, ref: place.ref }),
+      ).toBe(true);
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: lea }, ref: place.ref })).toBeNull();
+      await expect(aiConversations.createPlaceConversation({ requestId, asker: { storedPersonId: lea }, place })).rejects.toThrow(
+        "no longer available",
+      );
+      const replacement = await aiConversations.createPlaceConversation({ asker: { storedPersonId: lea }, place });
       expect(replacement.id).not.toBe(chat.id);
-      await expect(aiConversations.restoreConversation({ ownerUserId: lea, conversationId: chat.id })).rejects.toThrow(
+      await expect(aiConversations.restoreConversation({ asker: { storedPersonId: lea }, conversationId: chat.id })).rejects.toThrow(
         "Archive the current chat",
       );
-      await aiConversations.archivePlaceConversation({ ownerUserId: lea, conversationId: replacement.id, ref: place.ref });
-      expect(await aiConversations.restoreConversation({ ownerUserId: lea, conversationId: chat.id })).toMatchObject({ id: chat.id });
-      await aiConversations.archivePlaceConversation({ ownerUserId: lea, conversationId: chat.id, ref: place.ref });
-      expect((await aiConversations.listConversations({ ownerUserId: lea, place: "any", archived: true })).map((item) => item.id)).toEqual(
-        expect.arrayContaining([chat.id, replacement.id]),
-      );
+      await aiConversations.archivePlaceConversation({ asker: { storedPersonId: lea }, conversationId: replacement.id, ref: place.ref });
+      expect(await aiConversations.restoreConversation({ asker: { storedPersonId: lea }, conversationId: chat.id })).toMatchObject({
+        id: chat.id,
+      });
+      await aiConversations.archivePlaceConversation({ asker: { storedPersonId: lea }, conversationId: chat.id, ref: place.ref });
+      expect(
+        (await aiConversations.listConversations({ asker: { storedPersonId: lea }, place: "any", archived: true })).map((item) => item.id),
+      ).toEqual(expect.arrayContaining([chat.id, replacement.id]));
     } finally {
       for (const user of users) {
         await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${user}::uuid`;

@@ -60,7 +60,7 @@ suiteFor(
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES (${`page-level-${crypto.randomUUID()}`}, 'local', 'user', 'Aria') RETURNING id`;
     const token = await createTestSession(user!.id);
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     const abort = new AbortController();
     const headers = { Authorization: `Bearer ${token}`, ...(level ? { "x-cloud-view-level": level } : {}) };
     const get = (path: string, chatId = chat.shortId) =>

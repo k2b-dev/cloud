@@ -64,7 +64,7 @@ databaseSuite()("enrichment store (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       await seedUserMessage(conversation.id, "Hi");
 
@@ -107,7 +107,7 @@ databaseSuite()("enrichment store (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       await seedUserMessage(conversation.id, "Hi");
 

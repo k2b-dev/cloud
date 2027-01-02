@@ -1,16 +1,9 @@
 import type { SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
 import { askerOf, type ChatLevel, chatAccessSql, storedPersonChatAccessSql } from "./agents/chat-access";
-import type { AiChatAsker, AiChatAskerInput, AiStoredPerson } from "./types";
+import type { AiChatAsker, AiStoredPerson } from "./types";
 
 const isStoredPerson = (asker: AiChatAsker): asker is AiStoredPerson => "storedPersonId" in asker;
-
-/** Who asks, in both forms of the input. Nobody who asks is a mistake of the caller and never means "every chat". */
-export const askerIn = ({ asker, ownerUserId }: AiChatAskerInput): AiChatAsker => {
-  if (asker && ownerUserId === undefined) return asker;
-  if (!asker && ownerUserId) return { storedPersonId: ownerUserId };
-  throw new Error("Say who asks for the chat, in exactly one form.");
-};
 
 /**
  * The rule for chats in a query, for a request and for a stored person alike: the condition that lets through exactly the chats

@@ -51,7 +51,7 @@ const fixture = async () => {
     VALUES (${`choice-${suffix}`}, 'local', 'user', 'Choice Person', 'Choice', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
   const config = {
     kind: "chat" as const,
     input: "Hi",
@@ -144,7 +144,9 @@ suite("choice admission transaction", () => {
           signedInSession: true,
         }),
         submit: async () => {
-          expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+          expect(
+            await aiConversations.archiveConversation({ conversationId: f.conversation.id, asker: { storedPersonId: f.user.id } }),
+          ).not.toBe(false);
           await f.submit();
           return new Response(null, { status: 201 });
         },

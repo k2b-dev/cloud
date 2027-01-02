@@ -92,7 +92,7 @@ suiteFor(
   async function fixture(person: User, grant: "owner" | "editor" | "reader", policyRows: "read"[] = []) {
     const codeId = `c_viewer${++ordinal}`;
     const versionId = `ab000000-0000-4000-8001-${String(ordinal).padStart(12, "0")}`;
-    const chat = await aiConversations.createConversation({ ownerUserId: person.id, title: "Fictional page chat" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: person.id }, title: "Fictional page chat" });
     const hashes = {
       ...chatPageManifest.hashes,
       source: codeSourceHash({ "code.ts": "fixture" }, "code.ts"),

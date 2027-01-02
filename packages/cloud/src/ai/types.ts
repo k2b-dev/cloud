@@ -847,8 +847,8 @@ export type AiStoredPerson = { storedPersonId: string };
  */
 export type AiChatAsker = RequestAuthority | AiStoredPerson;
 
-/** `ownerUserId` is the former name of `{ asker: { storedPersonId } }`. It goes away when Core and the Assistant say who asks. */
-export type AiChatAskerInput = { asker: AiChatAsker; ownerUserId?: never } | { asker?: never; ownerUserId: string };
+/** Who asks is never left out: without an asker nothing may mean "every chat". */
+export type AiChatAskerInput = { asker: AiChatAsker };
 
 /** A chat by its internal ID or by the short one that people see. */
 export type AiChatReference = { conversationId: string; shortId?: never } | { conversationId?: never; shortId: string };

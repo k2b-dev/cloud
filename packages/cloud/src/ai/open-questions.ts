@@ -20,7 +20,7 @@ import { reviewShortText, toolActionCard, toolBlockReview } from "./chat/action-
 import { aiToolIcon } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
 import { legacyOutcomeWords } from "./chat/tool-action-words";
-import { askerIn, chatsOfAskerSql, identityOfAsker } from "./chat-asker";
+import { chatsOfAskerSql, identityOfAsker } from "./chat-asker";
 import { type AiTurnBlock, toolBlockId } from "./protocol";
 import type { AiChatAsker, AiChatAskerInput } from "./types";
 
@@ -138,12 +138,11 @@ const countApprovalQuestions = async (userId: string, asker: AiChatAsker): Promi
   return counts?.count ?? 0;
 };
 
-/** `read`. The number of `listAiOpenQuestions()`. A plain ID is the former way to name a stored person. */
+/** `read`. The number of `listAiOpenQuestions()`. */
 export const countAiOpenQuestions = async (
-  who: AiChatAsker | string,
+  asker: AiChatAsker,
   options?: { authority?: RequestAuthority; caller?: CapabilityCaller },
 ): Promise<number> => {
-  const asker = typeof who === "string" ? { storedPersonId: who } : who;
   if (options?.authority || options?.caller) return (await listAiOpenQuestions({ asker, locale: "en", timeZone: "UTC", ...options })).count;
   const { userId } = identityOfAsker(asker);
   return userId ? (await countApprovalQuestions(userId, asker)) + (await countSecretQuestions(asker)) : 0;
@@ -166,10 +165,10 @@ export const listAiOpenQuestions = async (
     cursor?: AiOpenQuestionsCursor;
   },
 ): Promise<AiOpenQuestions> => {
-  const asker = askerIn(request);
+  const { asker } = request;
   const { userId } = identityOfAsker(asker);
   if (!userId) return aiOpenQuestionsPage([], 0);
-  const input = { ...request, asker, ownerUserId: userId };
+  const input = { ...request, ownerUserId: userId };
   if (input.cursor) AiOpenQuestionsCursorSchema.parse(input.cursor);
   const caller = input.caller ?? (input.authority ? { authority: input.authority, locale: input.locale } : undefined);
   if (caller) {

@@ -63,7 +63,7 @@ suiteFor(
   test("32 automation entries leave composer capacity and its draft untouched", async () => {
     expect(AUTOMATION_QUEUE_LIMIT).toBe(32);
     expect(AUTOMATION_QUEUE_SOURCE_LIMIT).toBe(1);
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const draft = await writeDraft(chat.id, owner, "My unfinished draft");
     for (let n = 0; n < AUTOMATION_QUEUE_LIMIT; n++) {
       const input = submission(chat.id, `Automation ${n}`, `code-${n}`);
@@ -90,7 +90,7 @@ suiteFor(
   });
 
   test("receipt backfill keeps the original acceptance time and its key window", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     const input = submission(chat.id, "Existing send", "backfill-source");
     input.runConfig.send = { id, accountId: owner, keyHash: "backfill-key", requestHash: "backfill-input" };
@@ -110,7 +110,7 @@ suiteFor(
   });
 
   test("a stale revision cannot promote; a stale caller payload cannot replace a later edit", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const input = submission(chat.id, "Original");
     const id = crypto.randomUUID();
     await enqueueChatMessage(id, input, [{ type: "text", text: "Original" }]);
@@ -126,7 +126,7 @@ suiteFor(
   });
 
   test("send now races a quoted edit and promotes one current revision", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     await aiConversations.submitChatTurn(submission(chat.id, "Old work"));
     const id = crypto.randomUUID();
     const input = submission(chat.id, "Original");
@@ -188,7 +188,7 @@ suiteFor(
     }
   });
   test("concurrent drain starts the current revision exactly once", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const input = submission(chat.id, "Original");
     await enqueueChatMessage(crypto.randomUUID(), input, [{ type: "text", text: "Original" }]);
     const jobs: string[] = [];
@@ -200,7 +200,7 @@ suiteFor(
     expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(1);
   });
   test("startup and shutdown leave automation pending until its host policy is available", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     const input = submission(chat.id, "Waiting for runtime", "code-startup");
     input.runConfig.send = { id, accountId: owner, keyHash: "test-startup", requestHash: "test-input" };
@@ -220,7 +220,7 @@ suiteFor(
   test("retryable quota heads cannot crowd a ready chat out of the sweep", async () => {
     const originalSubmit = aiConversations.submitChatTurn;
     for (let n = 0; n < 33; n++) {
-      const blocked = await aiConversations.createConversation({ ownerUserId: owner });
+      const blocked = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
       await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,author_user_id,status,error,quota_checked_at)
         VALUES(${crypto.randomUUID()}::uuid,${blocked.id}::uuid,(${JSON.stringify(submission(blocked.id, "Quota head"))}::text)::jsonb,'[]',${owner}::uuid,'failed','quota_exhausted',clock_timestamp())`;
       await enqueueChatMessage(crypto.randomUUID(), submission(blocked.id, "Behind failed head"), []);
@@ -230,7 +230,7 @@ suiteFor(
       if (input.runConfig.input === "Quota head") throw new AiQuotaError("quota_exhausted", "Still empty");
       return originalSubmit(input, db);
     });
-    const ready = await aiConversations.createConversation({ ownerUserId: owner });
+    const ready = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     await enqueueChatMessage(crypto.randomUUID(), submission(ready.id, "Ready"), []);
     const jobs: string[] = [];
     await drainQueuedMessages(async (job) => {
@@ -241,7 +241,7 @@ suiteFor(
   });
 
   test("unknown errors stay visibly pending, retry after 15 seconds, and typed refusals remain final", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     await enqueueChatMessage(id, submission(chat.id, "Retry me"), [{ type: "text", text: "Retry me" }]);
     const submit = spyOn(aiConversations, "submitChatTurn").mockRejectedValue(new TypeError("Temporary setup failure"));
@@ -266,7 +266,7 @@ suiteFor(
   });
 
   test("person infrastructure retries end at the existing 30-minute queued-turn admission deadline", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     await enqueueChatMessage(id, submission(chat.id, "Broken setup"), []);
     const submit = spyOn(aiConversations, "submitChatTurn").mockRejectedValue(new Error("Setup unavailable"));
@@ -283,7 +283,7 @@ suiteFor(
   });
 
   test.each(["55P03", "40P01", "40001", "57014"])("SQLSTATE %s leaves the accepted automation unchanged for recovery", async (sqlState) => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     const input = submission(chat.id, "Retry infrastructure", "code-transient");
     input.runConfig.send = { id, accountId: owner, keyHash: `transient-${sqlState}`, requestHash: "test-input" };
@@ -310,8 +310,8 @@ suiteFor(
   });
 
   test("an entry accepted two hours ago survives NOWAIT contention and starts after the lock is released", async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
-    const blocker = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
+    const blocker = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const id = crypto.randomUUID();
     const input = submission(chat.id, "Old accepted message", "old-contended-source");
     input.runConfig.send = { id, accountId: owner, keyHash: "old-contended", requestHash: "test-input" };
