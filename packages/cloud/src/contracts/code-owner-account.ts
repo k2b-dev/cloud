@@ -14,8 +14,7 @@ export const CodeOwnerAccountSchema = z.strictObject({
   status: ServiceAccountStatusSchema,
   display: z.object({
     displayName: z.string(),
-    /** A Core from before sends `serviceAccountKind` instead. Until Cloud refuses such a Core (#7496), this reads its answer too. */
-    serviceAccountOwner: z.literal("code").default("code"),
+    serviceAccountOwner: z.literal("code"),
     serviceAccountDescription: z.string(),
     serviceAccountHref: z.string().optional(),
     serviceAccountHandle: z.string().optional(),
