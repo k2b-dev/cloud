@@ -52,6 +52,12 @@ const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
 ]);
 const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
   selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
+// What a change to the text editor alone runs. It reads the sources of every test, so it stays outside the deadline too.
+const editorSuites = {
+  unit: selectedSuites("unit", [textEditor.dir]),
+  webkit: selectedSuites("webkit", [textEditor.dir]),
+  integration: selectedSuites("integration", [textEditor.dir]),
+};
 
 test("a change selects the workspaces that own the changed files and nothing that depends on them", () => {
   // Nearly every other workspace uses these two.
@@ -209,7 +215,7 @@ test("a change to the text editor alone selects its own tests and those that sho
     expect({ file, selected: select(file) }).toEqual({ file, selected: ["packages/ui"] });
     expect(select(files[0]!, file)).toEqual(["packages/ui", textEditor.dir]);
   }
-  const names = (kind: keyof typeof discovered) => selectedSuites(kind, [textEditor.dir]).map((suite) => suite.name);
+  const names = (kind: keyof typeof discovered) => editorSuites[kind].map((suite) => suite.name);
   expect(names("unit")).toContain("@k2b/editor");
   expect(names("unit")).toContain("@k2b/notes-site");
   expect(names("unit")).toContain("@k2b/cloud rest");
@@ -220,15 +226,13 @@ test("a change to the text editor alone selects its own tests and those that sho
   for (const kind of ["unit", "webkit", "integration"] as const)
     expect(names(kind).filter((name) => /^@k2b\/(?:stdlib|cloud-app-(?:weather|venue|accounts))/.test(name))).toEqual([]);
   // Its shards fit the target, and the runner gets the same suites from the name of the part.
-  expect(shardsFor("webkit", selectedSuites("webkit", [textEditor.dir])).length).toBeLessThan(fullCounts.webkit / 2);
+  expect(shardsFor("webkit", editorSuites.webkit).length).toBeLessThan(fullCounts.webkit / 2);
   expect(parseArgs(["--workspaces", textEditor.dir]).workspaces).toEqual([textEditor.dir]);
 });
 
 test("the border of the text editor holds: what uses it is selected with it, and what it uses selects its tests", async () => {
   const ui = join(workspaceRoot, "packages/ui");
-  const chosen = [...selectedSuites("unit", [textEditor.dir]), ...selectedSuites("webkit", [textEditor.dir])].filter(
-    ({ cwd }) => cwd === ui,
-  );
+  const chosen = [...editorSuites.unit, ...editorSuites.webkit].filter(({ cwd }) => cwd === ui);
   // The entry of the editor and the stylesheet that collects all others. A change to them selects the whole package.
   const doors = ["packages/ui/src/text-editor.ts", "packages/ui/src/styles/entry.css"];
   const tests = new Set((await listTestFiles(ui)).map((file) => `packages/ui/${file}`));
@@ -268,8 +272,9 @@ test("the border of the text editor holds: what uses it is selected with it, and
   const editorTests = [...tests].filter((file) => textEditor.files.match(file));
   expect(editorTests.length).toBeGreaterThan(10);
   const browserTests = editorTests.filter((file) => file.includes(".browser.test."));
-  expect(editorTests.filter((file) => !run(selectedSuites("unit", [textEditor.dir])).has(file))).toEqual([]);
-  expect(browserTests.filter((file) => !run(selectedSuites("webkit", [textEditor.dir])).has(file))).toEqual([]);
+  const [runInUnit, runInWebkit] = [run(editorSuites.unit), run(editorSuites.webkit)];
+  expect(editorTests.filter((file) => !runInUnit.has(file))).toEqual([]);
+  expect(browserTests.filter((file) => !runInWebkit.has(file))).toEqual([]);
   // These hold them, the size limits of the package (`rest`) and the rules for its stylesheets and sources. One more here
   // means that another test of @k2b/ui shows the editor: add it if that is meant.
   expect(
