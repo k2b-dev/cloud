@@ -1,5 +1,156 @@
 # Changelog
 
+## 0.104.0
+
+### Minor Changes
+
+- 970eee9: "Find a setting" in your account opens the Cloud search with the filter "My account". It lists every setting your account has, with the page it is on, and opens the page at that setting. From any page, type `#profile` or `#profil` in the Cloud search to get the same list, or just a word such as "passkey" or "quiet". You find only what you have, for example a password only with a FreeIPA account.
+- 251d9a4: Cloud shows the icons of Tabler 3.61.0. A page loads only the parts of the icon font whose icons it shows, 41 to 121 KB on a phone and 121 to 162 KB on a desktop instead of 507 KB, so the icons appear earlier on a slow connection. The place of an icon that is still loading stays empty. A note can have one of 466 more icons, and 39 icons have a new drawing. The Cloud app for phones keeps the whole icon font, so an icon you first meet without a network still appears. The stylesheet `@k2b/ui/icons/tabler.css` now names about fifty font files: serve all of them, and keep your bundler from writing them into the stylesheet. Serve `tabler-icons-complete.woff2` with `Cache-Control: no-cache` and an `ETag` or `Last-Modified`, because its name stays the same in every version. The README of `@k2b/ui` has an example for Bun.
+- d38697a: A column of a table can lead its words with a small sign (`Column icon`), such as the way of a payment. All words of the column still start on one line.
+- 476f13f: A link that stands alone, such as a person in a fact, a name under a title or a value in a table, no longer has a line
+  under it at rest. The line comes under the pointer and with keyboard focus. The titles of rows that open work the same way,
+  as the names in tables already did. A link in a sentence keeps its line. On touch screens a link that stands alone keeps
+  its line, and with forced colours every link does. `Text href`, `Row` and the parts around them decide this by the place
+  of the link. Any other element beside the link counts as words, even an empty one. In an element of the application the
+  link keeps its line. If it is the whole value there, set `data-link-alone` on the element.
+- 18fb791: Rows of settings stay where they are while you type, reset, save or see an error. Each row has three fixed places: its name and sentence, the previous or default value, and the control. In a narrow column the previous value takes the place of the sentence, and an error comes before both. A text that is too long for its place is cut and opens on focus. Pulse, Venue and the health check settings of Observability show the settings of each topic in one card. In a settings row, a text of several lines has three lines at least, such as the description of a notebook.
+  
+  In `@k2b/ui/v2`, the new `SettingsCategory` shows one topic of settings: `title`, `summary`, an optional `warning`, and a card with its `Setting`s. `rare` folds settings that people need rarely; the fold says how many of them changed and opens when one has an error. `Setting` takes `default` for the value that applies when nobody sets one. In a `Setting`, all number fields have the same width, a unit given as plain text (`end="h"`) is read with the name, a text of several lines keeps its height, and a password never shows its previous value.
+- f52bcc7: My account shows the number of waiting approvals beside **Activity** on every page, and it follows your decisions without a
+  reload. Picture and name stand on the profile only: each page starts with its title and its own content, and the
+  navigation is one list.
+- 6e8d714: **My account → Activity** has three tabs: **History**, **Notifications** and **Approvals**, which shows how many requests wait. The history and the notifications are tables with a heading for each day. The numbers of denied and failed entries beside the filters count the whole range; one press shows only those entries, and a second press shows everything again. A list that cannot be loaded says so and offers to try again. Every address of before still opens the right tab.
+- 9ca422b: On a phone, the text of an opened message appears sooner. Mail sets up the reply editor after the text now. Whoever taps **Reply** at once can write immediately, and the editor takes over every word. If you leave the conversation before the editor is ready, these first words are lost. **Reply** on another message keeps the reply you started. A double tap on **Reply**, **Forward** or **Internal note** no longer chooses something else, also on the desktop. In the chat view, the messages and the buttons above the reply stay where they are when the editor appears.
+- 29d515b: The white field of a switch such as "Day | Week | Month" now glides to the new choice instead of jumping there. This holds for `SegmentedControl` of `@k2b/ui` and `@k2b/ui/v2` and for every place drawn like it. A control an application draws itself from the `--k2-seg-*` tokens does the same with `ref={segmentedGlide}` from `@k2b/ui`. With reduced motion the field stands at the new value at once.
+- 6ac0914: Chat no longer shows how many accounts can find a channel. "Create channel" and "Save" work as soon as the form is filled in, because nothing is counted first. When the server refuses a channel, for example because a group was deleted meanwhile, the reason stands at the field that it is about, the focus goes there, and everything you entered stays. The API still answers how many accounts an audience has.
+- aa45680: A table column can now be shown only below a width of its pane, with `below`, the counterpart of `from`. So a table shows one column "Amount" where it has little room, and "We receive" and "We pay" in its place where it has more. The browser switches between them with CSS alone, already in the first picture from the server.
+  
+  With the same number in `below` and `from`, exactly one of the two forms shows at every width. In the column menu, a column that gives way to others at this width says "When space is tight".
+- e6d0fa9: Gustav asks before "Answer again" deletes later messages, and says how many. This holds for Answer again, More detailed, More concise and Edit and try again. At the newest answer nothing changes. A host that draws its own "Edit and try again" dialog through `messageDialogs` can pass the words in its field and a `leave` function to `send`, so the question takes the dialog's place.
+- 06147c2: Tables in the text editor work like a spreadsheet: one click selects a cell and typing replaces its content, and a
+  second click, Enter or F2 opens it. Several cells can be selected, copied, pasted and emptied together. Text that you
+  type next to a table stays text. When text cannot go into its cell, it comes back to copy, and you can go on writing
+  meanwhile.
+- aaa11b2: The head of a group in a table can show sums right below the figures they belong to. `group(row)` takes `sums`, a finished text or element for each column by its `id`. Each sum follows its column when people drag a line, scroll sideways or change the order, and goes where the column is hidden. The one text at the end (`meta`) shows where no sum does, such as on the phone.
+  
+  A group name that is cut now shows in full on hover, and when the keyboard is on the arrow that folds the group or on the link in the name. A heading that neither folds nor links takes no focus, so there it shows on hover alone.
+- 38e6697: In Administration, the questions for a new AI provider, for who may use a model, for an announcement or a banner and for the senders of an app now say what each choice does before you make it. The provider and the announcement show it with a picture. Nothing moves while you choose, type or get an error, and an error stands at its field and keeps your input. A `Disclosure` in a `Field.Swap` starts where the fields do. In a `Field` with a hint, what an `ImageInput` says about a file it cannot read takes the place of the hint, so nothing below it moves. A refused step always shows its reason in view, also on a phone. An extra header with a name or value the server would refuse, or one more than the 32 a provider may have, is marked at its row before a provider is created. A wrong value of a model, a variant or a provider stands at its field in the language of the page, and a change someone else saved first comes into view. The end of an announcement that lies before its start is marked at its field, and the API answers 400 and names the field where it answered 500. An ID of a provider or model that is taken answers 400 with the code `id_taken`. An address of a provider that is not complete answers 400 where it answered 500, and access of a model for someone who no longer exists answers 400 with the code `access_invalid`. `aiRequestHeaderIssues` and `aiExtraBodyIssues` in `@k2b/cloud/shared` name what is wrong with a header or an extra parameter. `connectionMessages` in `@k2b/cloud/browser` holds the words of a lost connection.
+- ae4ae20: The profile lists all your groups by name, also those you belong to through another group, in the order of your language. The list has no links or buttons.
+  
+  `accountsAppService.user.group.named({ userId })` reads them in one query, each with its label.
+- f4e4fc5: The settings of Pulse, Venue and a skill show who has access in the same rows as Grids: picture, name, kind and level. Agents, groups and everyone who is signed in now look different from people. A person with several entries stands there once, with the strongest level, and the number above the list counts the rows. The rows of a `List` with `flush` directly in a `Section` now stand in line with the title of the section instead of at the border of the pane.
+- 43d2b45: People choose an icon in the same picker in every application. It suggests 338 icons, and German and English words find
+  them in both languages. The search also finds every other icon of the font by its English name, and "All icons" opens the
+  whole list in the same window. Notes use this picker beside their emojis, with the icons a person used last above the
+  suggestions. When a person replaces the symbol of a note, the note shows the new one at once.
+  
+  `IconInput` accepts `recent`. `IconPicker` is the picker without a field, for a panel of an application's own.
+  `isIconName` from `@k2b/ui/icon-names` tells a server whether an icon exists, without a component or a style.
+  
+  A double click or double tap on an `IconInput` or a `ColorInput` inside a `Popover` opens its picker, and the second press
+  no longer lands on what comes in its place.
+- 5f7a1a8: A notebook can save how each kind of box looks, such as `> [!recipe]`: an icon, a color or a gradient, and whether a box without a title shows its word. Everyone who can edit the notebook can change a look through the API, and the notebook's history names who changed which kind. Notes do not show the saved looks yet.
+
+### Patch Changes
+
+- 061adec: An export from Contacts keeps the name of the address book or the contact: "Büro – Team" is saved as "Büro – Team.vcf" and not as "B_ro_Team.vcf".
+- e9ed094: On a phone with Safari, the content of a sheet no longer jumps on the way back from a color or icon picker when the on-screen keyboard goes at the same moment.
+- e1eb748: When you answer a question of the Assistant and it is interrupted again and again, or runs into its time limit, your answer now stays in the chat. Your next message continues from there, and you do not have to give the answer again. This also holds when you declined a request for approval: the chat shows that you declined, and the Assistant knows it.
+- d6e8c5b: After **Back** from a record, a long list or table stands where you left it, also near its end: the record you opened is at the same height as before. This holds when the link you opened had the focus, as after a click in most browsers or after Enter. The list also keeps its place when a window or a column gets wider and rows that took two lines take one again. In Chromium, the rows also stay where they are when something above a list without a filter bar grows or shrinks, and when a narrow window that scrolls as a whole gets wide again. None of this holds yet near the end of a list when something in the pane above it, such as tiles or a text, takes more lines in the narrow page.
+- 76748bd: A file or a calendar with any name can be downloaded and keeps this name. Before, a file in an Assistant chat and the calendar of a Space failed when the name held a dash, "€", an emoji or letters outside Latin-1. Attachments in Spaces and Notebooks and the export of a notebook now carry the exact name too. Applications write the header with `contentDisposition` from `@k2b/cloud/server`.
+- f640eac: Nothing changes for a person using Cloud or the components. The arrow keys of the emoji picker and the shortened lines of a remembered note are calculated in files without components, so their tests no longer load one.
+- a1601fa: The name shown on a color no longer takes the first Escape. The press goes to the panel or dialog around the color at once.
+- 529f0c9: A person who types a name quickly and presses Enter no longer gets an entry of the earlier search. While a `Combobox` or a `Lookup` still shows the matches for the earlier text, Enter chooses none of them and searches for the typed text at once, and the next Enter chooses, as in a `Select` with a search. A `Combobox` that accepts any text takes the typed text. After a choice in a `Combobox` the old suggestions are gone, and the arrow down searches for the chosen name. The same holds when the text goes back to its last value, or when the application sets another one while nobody types. In a `Lookup` the arrow down goes into the list as soon as the matches are there. A press on a row still chooses this row. Screen readers hear that the list is loading from the first letter on.
+- 20c54e7: When somebody moves a row or a column of a table while you type in it, your text now stays whole in its cell, also after several moves in a row, with a slow connection, and when you take the text back at that moment. A row that you add right after you moved a column has each word below the right title. Before, the editor could stop and ask you to reopen the note or the draft.
+- c555ac1: Tabs in a page's head fold into "More" also when the head has nothing at its end. Before, on a window from 1024 px on, the tabs narrowed instead, and tabs before the open one could disappear without being in "More". This applies to a `Bar` whose start holds `Tabs` and that has no `end` and no filter bar. A button or an empty `end` added only to work around this can go. Also with an end, a tab no longer drops out of sight at single window widths, or beside a title, a button or a text in the start of a `Bar`.
+- 3175a0a: In the details of a file, the first fact, such as the day of the last change in Files, is now as small as the other facts, so the name of the file stays the most prominent text.
+- 3ded604: A change to an AI provider, its models or its variants is only saved for the provider you see. If someone deleted that provider and created it again under the same ID, Cloud shows the one that is stored now, keeps your changes, and saves or deletes only after you confirm.
+- efa672b: A large table under a `RecordHead` can share its column with other content, such as a search field or a notice. It stands directly below that content, its column head and the row of the current group stay in view, and the scrolled rows stay where they are when content above them comes or goes. In a low window, such as a phone on its side, the head gives way so that the rows can still be read.
+- cbfaad6: A Mail file that is stored damaged no longer stops a mailbox. When a new message or a draft brings the same file, Mail keeps the good copy and opens the file in the older messages again. If the file storage answers but does not keep one file, only that message counts a failed attempt and the others load.
+- 7cf2ce0: The Assistant loads less code before a chat works: about 450 KB less on its page, 60 KB less in the panel and 30 KB less on the phone. A Code project, the settings, the list of Code and a Project load their code by themselves once the chat works. When you open one by its address, you see the same picture as before, and what you type and set in it before its code arrives stays. Applications can load a whole view the same way with `onDemandView` and `takeOverDrawing`. The server now draws the rows of `VirtualTableBody` with their keys, and a v2 switch shows its new position before the code of the page is there.
+- 83bd4ad: A text that cannot be read as Markdown is shown as it was written.
+- 6250e75: On a page whose columns come alive one by one, the line between two columns moves its column again, with the mouse, by touch and with the keys. The column keeps the width you gave it while it loads, when it is drawn again and after a reload. A line with nothing to move no longer shows a grip and is no stop for the Tab key.
+  
+  On the phone and in a narrow window, a column that you open from the "…" menu of a bar stays open until you close it. Before, it closed at once. Afterwards the focus is back on the "…" menu, or on the button if the bar has room for it again.
+  
+  A panel above its button keeps its lower edge exactly where it is while its height changes.
+- 191b833: The notice "Part of this page could not load" about a view now goes as soon as the view is there, also when the page loads it again by itself.
+- dae66ea: After a restart, a mailbox no longer waits up to three minutes for its next change, such as moving a message. An application that stops now finishes the work it has received, and within one process the next worker starts only after the old one has finished. An answer of the Assistant or a preview that has not begun goes to the next worker. **If you restrict the subjects of an application's NATS account**, grant it `$JS.API.STREAM.MSG.GET.KV_<bucket>` before you update, for every ephemeral bucket in which it renews or deletes entries and for every pump bucket it uses. Without it, applications can disappear from the gateway. "Upgrade to Sync 7.4.1" in the NATS operations guide lists the buckets.
+- fc2a1ec: Names stay readable in narrow lists: a row's button goes below the text when the name would get less than 160 px. Tabs under a scrolling head have the head's colour, the arrow of a tree stands in the middle of its row, and the sort and group buttons of a list are as wide as the value they show.
+- bce0086: The testing guide of Grids and the operator pages say when CI runs the full Grids tests and the attack tests of Runner. The applications do not change.
+- ca2763a: In the calendar of a Space, the colors now change together with the filter, also while the entries still load: after Back or Forward, after "Try again", and when you choose a color while a filter loads.
+- 896a498: The month calendar `Calendar` of `@k2b/ui/v2` shows an event of a day without a time: give it a date as `start` and `allDay: false`, and it shows neither a time nor "All day". The names of the weekdays stay in view while you scroll. On a narrow phone the month, the arrows, "Today" and one button with a symbol and a short name stand in one row, and the symbol of an entry stands beside its first line.
+- b4cc9fd: In dark mode a dialog has a visible edge, so you see where it ends and the page begins, also with a second dialog over it. On a phone the edge runs along the top of the sheet. With high contrast colours every dialog has one outline.
+- 7b2ac56: When you lose access to a skill that you selected for a message, the Assistant says so right away. Before, the chat worked for minutes and then ended without the reason. The message in the chat names the skill if your message does, and you can send your message again without it. Your message and the results so far stay, also an answer that you had just given to a question of the Assistant. When the app that a skill belongs to is only away for a while, the Assistant keeps trying as before. If you get the skill back, trying the same message again works.
+- f35f043: On the phone, a page with tables no longer jumps when it comes alive. After a reload or a step back, the page stands at the row where you left it, and a row that had the focus keeps it.
+- d25606d: Update Core first, then your applications: an application of your own that still uses Cloud 0.102.0 now shows the whole reason of a failed save and keeps every selection action within reach.
+- f6faeab: A page goes on behind the bar of unsaved changes to the bottom of its column, as behind the other floating bars, instead of ending above it over an empty strip. The field you are in stays above the bar, in a long text the line you write in, and scrolled to the end the last field stands above it.
+- 2ac199f: An administrator can now choose the storage for Mail files with `cld admin settings set mail.storage_bucket --app mail`, as the guide says. Mail accepts `default` or the ID of a connected storage bucket.
+- e248c7a: A note shows its diagrams, pictures and colored code again by itself after the computer stood still while the editor read the text. Before, a block could keep showing its source until you typed the next letter. After a short stall the drawings no longer flash, and the text below them stays in place.
+- c2a87bd: In Safari, a toolbar before a table has its lower line again as soon as something else comes after it, also when the toolbar stands in an island.
+- 21b26c6: Lists do what you expect in five places. On the phone, a tap on a button or a link in a row that a tap chooses now goes to that button or link, and every other place of the row still chooses it, also in a list in a panel or a dialog. The second line of a row uses the whole width when nothing stands at its end. A search line with an empty end reaches the edge of the table below it. A tab that has the keyboard's focus shows the same ring as a button. A name and the link beside it stand on one line.
+- Updated dependencies [970eee9]
+- Updated dependencies [e9ed094]
+- Updated dependencies [e1eb748]
+- Updated dependencies [06147c2]
+- Updated dependencies [d6e8c5b]
+- Updated dependencies [970eee9]
+- Updated dependencies [251d9a4]
+- Updated dependencies [970eee9]
+- Updated dependencies [76748bd]
+- Updated dependencies [d38697a]
+- Updated dependencies [06147c2]
+- Updated dependencies [f640eac]
+- Updated dependencies [476f13f]
+- Updated dependencies [a1601fa]
+- Updated dependencies [529f0c9]
+- Updated dependencies [20c54e7]
+- Updated dependencies [c555ac1]
+- Updated dependencies [3175a0a]
+- Updated dependencies [18fb791]
+- Updated dependencies [476f13f]
+- Updated dependencies [a847e10]
+- Updated dependencies [3ded604]
+- Updated dependencies [efa672b]
+- Updated dependencies [a1601fa]
+- Updated dependencies [6e8d714]
+- Updated dependencies [06147c2]
+- Updated dependencies [7cf2ce0]
+- Updated dependencies [83bd4ad]
+- Updated dependencies [6250e75]
+- Updated dependencies [29d515b]
+- Updated dependencies [191b833]
+- Updated dependencies [dae66ea]
+- Updated dependencies [fc2a1ec]
+- Updated dependencies [45f2703]
+- Updated dependencies [aa45680]
+- Updated dependencies [e6d0fa9]
+- Updated dependencies [896a498]
+- Updated dependencies [b4cc9fd]
+- Updated dependencies [06147c2]
+- Updated dependencies [aaa11b2]
+- Updated dependencies [7b2ac56]
+- Updated dependencies [f52bcc7]
+- Updated dependencies [f35f043]
+- Updated dependencies [d25606d]
+- Updated dependencies [38e6697]
+- Updated dependencies [f6faeab]
+- Updated dependencies [f35f043]
+- Updated dependencies [ae4ae20]
+- Updated dependencies [f4e4fc5]
+- Updated dependencies [43d2b45]
+- Updated dependencies [6a444fb]
+- Updated dependencies [3ded604]
+- Updated dependencies [476f13f]
+- Updated dependencies [e248c7a]
+- Updated dependencies [c2a87bd]
+- Updated dependencies [21b26c6]
+  - @k2b/cloud@0.93.0
+  - @k2b/ui@0.85.0
+  - @k2b/ssr@0.26.5
+  - @k2b/editor@0.25.0
+  - @k2b/stdlib@0.45.1
+
 ## 0.103.0
 
 ### Minor Changes
