@@ -81,6 +81,7 @@ suiteFor(
         principal: { type: "service_account", serviceAccountId: account.id },
         permission: "write",
         resourceAccess: { own: rows.map((row) => row.id), inherited: null },
+        requestedBy: { type: "user", userId: anna.id },
       }),
     );
     await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${projectId}::uuid, ${id}::uuid, ${testShortId()})`;

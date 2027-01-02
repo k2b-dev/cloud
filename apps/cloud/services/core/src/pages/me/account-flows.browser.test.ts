@@ -528,6 +528,7 @@ describe("account deeds on v2", () => {
   const numbered = [
     { screen: "profile", address: "/me?badges" },
     { screen: "security", address: "/me/security?badges" },
+    { screen: "service-accounts", address: "/me/service-accounts?badges" },
     { screen: "quiet", address: "/me/notifications?badges" },
   ];
   test("every page gets the number beside Activity from the shell's own read, and nothing moves with it", async () => {

@@ -699,7 +699,7 @@ describe("account pages on v2", () => {
   test("every page starts with its own name as the first heading, without the person's picture in the head", async () => {
     // an expired account has no sign-in left, so no head says "Expired" about it
     user = { ...localUser, accountExpires: "2026-09-01T00:00:00.000Z" };
-    const names = ["Profil", "Anmeldung und Geräte", "API-Schlüssel", "Benachrichtigungen", "Aktivität", "Aktivität", "Aktivität"];
+    const names = ["Profil", "Anmeldung und Geräte", "Dienstkonten", "Benachrichtigungen", "Aktivität", "Aktivität", "Aktivität"];
     for (const [index, screen] of screens.entries())
       for (const view of [desktop, phone]) {
         const tab = await open(view, screen.path, "de", screen.query);

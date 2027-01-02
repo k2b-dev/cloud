@@ -11,6 +11,7 @@ import ProfileScreen from "./ProfileScreen.island";
 import { useProfileActions } from "./profile-actions";
 import QuietTimeSection from "./QuietTimeSection";
 import SecurityScreen from "./SecurityScreen.island";
+import ServiceAccountsScreen from "./ServiceAccountsScreen.island";
 
 /** Account screens for a browser test: `<html data-screen>` names the screen; the test answers the API. */
 const host = document.getElementById("root");
@@ -98,6 +99,14 @@ render(
             />
           </Pane>
         </AccountWorkspace>
+      ) : screen === "service-accounts" ? (
+        <ServiceAccountsScreen
+          person={{ id: "u1", name: "Petra Lindqvist", avatarHash: null }}
+          initial={{ items: [], pagination: { page: 1, per_page: 50, total: 0, total_pages: 0, has_next: false } }}
+          now="2026-11-24T10:00:00.000Z"
+          timeZone="Europe/Berlin"
+          mayCreate
+        />
       ) : screen === "profile" ? (
         <ProfileScreen {...profileProps()} />
       ) : screen === "extend" ? (

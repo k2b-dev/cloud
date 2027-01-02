@@ -133,7 +133,9 @@ test("the list of who has access marks a paused entry instead of naming a level 
   });
   const access = [entry("01", "Month end"), { ...entry("02", "Night run"), atRest: true as const }];
   const h = mount({ skillId: "SkL123", seed: { skill: stored(), access, projects: [] }, onSaved: () => {}, onDeleted: () => {} });
-  const row = (name: string) => [...h.root.querySelectorAll("li")].find((item) => item.textContent?.includes(name))?.textContent;
+  const list = h.root.querySelector('[role="list"][aria-label="Access"]')!;
+  const row = (name: string) =>
+    [...list.querySelectorAll('[data-k2-part="Row"]')].find((item) => item.textContent?.includes(name))?.textContent;
   expect(row("Month end")).toContain("Can edit");
   expect(row("Night run")).toContain("Paused: this entry gives no access now.");
   expect(row("Night run")).not.toContain("Can edit");

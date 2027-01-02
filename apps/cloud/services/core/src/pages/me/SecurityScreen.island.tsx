@@ -121,7 +121,7 @@ export default function SecurityScreen(props: SecurityScreenProps) {
             password={props.password}
             sshKeyCount={props.sshKeyCount ?? 0}
           />
-          <Section title={words().tools} actions={[{ label: t().connectTool, onClick: connect.open }]}>
+          <Section id="tools" title={words().tools} actions={[{ label: t().connectTool, onClick: connect.open }]}>
             <Row
               mark={ACCOUNT_KINDS.serviceAccount}
               lines={[

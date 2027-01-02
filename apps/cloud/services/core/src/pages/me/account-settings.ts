@@ -206,6 +206,14 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
     only: "freeipa",
   },
   {
+    id: "connect-tool",
+    icon: "plug-connected",
+    name: (w) => w.account.connectTool,
+    words: "cli mcp codex claude setup einrichten",
+    page: "security",
+    place: "tools",
+  },
+  {
     id: "session",
     icon: "logout",
     name: (w) => w.account.signOutHere,
@@ -289,7 +297,7 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
     icon: "robot",
     name: (w) => w.account.serviceAccounts,
     words:
-      "API key keys access token developer script cli mcp tool bot robot automation API-Schlüssel Zugang Token Entwickler Skript Werkzeug Roboter Automatisierung",
+      "API key keys access token developer script bot robot automation API-Schlüssel Zugang Token Entwickler Skript Roboter Automatisierung",
     page: "service-accounts",
   },
 ];

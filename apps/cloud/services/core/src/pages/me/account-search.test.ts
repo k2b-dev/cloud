@@ -88,7 +88,8 @@ describe("the list of settings", () => {
     "freeipa-request": "FreeIPA account|FreeIPA-Konto|apply|beantragen|Antrag",
     passkeys: "Passkeys|passkey|sign in|fingerprint|face|security key|anmelden|einloggen|Fingerabdruck|Gesicht|Sicherheitsschlüssel",
     devices: "Paired devices|Gekoppelte Geräte|confirm|bestätigen",
-    phones: "Phones with the app|Telefone mit der App|smartphone|connect|verbinden",
+    phones: "Phones with the app|Telefone mit der App|smartphone",
+    "connect-tool": "Connect a tool|Werkzeug verbinden|connect|verbinden|tool|Werkzeug|cli|mcp",
     password: "Password|Passwort|change password|Passwort ändern|Kennwort",
     "ssh-keys": "SSH keys|SSH-Schlüssel|ssh|public key|terminal",
     session: "Sign out here|Hier abmelden|sign out|log out|logout|session|abmelden|ausloggen|Sitzung",
@@ -103,7 +104,7 @@ describe("the list of settings", () => {
     // its name, "Notifications", leads to the topics first
     deliveries: "deliveries|delivered|Zustellung|Zustellungen|zugestellt",
     "api-keys":
-      "Service accounts|Dienstkonten|API keys|API-Schlüssel|token|developer|cli|mcp|Zugang|Entwickler|Skript|robot|Roboter|automation|Automatisierung",
+      "Service accounts|Dienstkonten|API keys|API-Schlüssel|token|developer|Zugang|Entwickler|Skript|robot|Roboter|automation|Automatisierung",
   };
   test.each(ACCOUNT_SETTINGS.map((setting) => setting.id))("a word that clearly means %s puts it first", (id) => {
     const words = clear[id]?.split("|") ?? [];
