@@ -49,6 +49,27 @@
   align-items: center;
 }
 
+/* The list takes its room from the note, and the contents beside the tags stay, or the text below them would move. Where
+   both no longer fit, the tags keep their sign without its word and the contents are less wide. */
+@container k2b-app-area (min-width: 880.01px) {
+  @container notebook-surface (max-width: 46rem) {
+    .nb-history-note .nb-head-row:has(.nb-contents) {
+      gap: 16px;
+    }
+    .nb-history-note .nb-props:has(+ .nb-contents) .nb-prop-name {
+      flex-basis: 24px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .nb-history-note .nb-prop-name > i {
+      flex: none;
+    }
+    .nb-history-note .nb-props + .nb-contents {
+      flex-basis: 200px;
+    }
+  }
+}
+
 /* The note below a drawn version: not styled, laid out or painted, or every turn would cost the note's work too. It
    keeps its size and its scroll position. Paper prints the note. */
 @media screen {

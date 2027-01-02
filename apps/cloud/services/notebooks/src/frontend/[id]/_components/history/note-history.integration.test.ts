@@ -37,11 +37,12 @@ if (process.env.NOTEBOOKS_HISTORY_ADDRESS_CHILD !== "1") {
     const server = await import("@k2b/cloud/server");
     const { oauthTokens } = await import("@k2b/cloud/services");
     spyOn(server, "rateLimit").mockReturnValue(async (_c, next) => next());
+    // first, because it teaches Bun to read the page's components
+    const { startNotePage } = await import("../head/note-page.browser-fixture");
     const { migrate } = await import("../../../../migrate");
     const notes = await import("../../../../service/notes");
     const { createYjsTopic, NODE_ID, toBase64 } = await import("../../../../service/yjs-sync");
     const { default: app } = await import("../../../../api");
-    const { startNotePage } = await import("../head/note-page.browser-fixture");
     const connection = await connectTestNats();
     const namespace = testSyncNamespace("notebooks-history-address");
     const sync = createSync({ connection, namespace, application: "notebooks", defaults: { replicas: 1 } });

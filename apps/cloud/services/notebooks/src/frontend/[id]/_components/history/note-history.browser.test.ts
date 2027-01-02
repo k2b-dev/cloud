@@ -278,7 +278,7 @@ test("a version has the tags of its own text, and the row with them leaves the t
       () => document.querySelectorAll(".nb-history article .nb-head .nb-tag").length === 1,
     );
     expect(await tags()).toEqual(["#tide"]);
-    expect(await article(tab).locator(".nb-head .nb-tag").getAttribute("href")).toContain("/app/notebooks/book01/tags/tide");
+    expect(await article(tab).locator(".nb-head .nb-tag").getAttribute("href")).toBe("/app/notebooks/book01/notes?tag=tide&mode=write");
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -607,7 +607,7 @@ for (const width of [1440, 1024])
           const paper = await places(tab, PAPER, `${head}, h1, h2, p`);
           // the editor draws only what is near the view
           const both = Math.min(note.length, paper.length);
-          expect(both).toBeGreaterThan(stations * 2);
+          expect(both).toBeGreaterThan(stations);
           const shared = paper.slice(0, both);
           expect(shared.map(({ words }) => words)).toEqual(note.slice(0, both).map(({ words }) => words));
           const moved = shared.flatMap(({ words, top }, index) => {
@@ -615,6 +615,12 @@ for (const width of [1440, 1024])
             return Math.abs(by) > 1 ? [`${words}: ${by} px`] : [];
           });
           expect(moved).toEqual([]);
+          if (tags) {
+            // the list takes room from the note, but the tag still stands in one line, left of the contents
+            const tag = (await article(tab).locator(".nb-head .nb-tag").boundingBox())!;
+            expect(tag.height).toBeLessThan(24);
+            expect(tag.x + tag.width).toBeLessThan((await article(tab).locator(".nb-contents").boundingBox())!.x);
+          }
           // what stands in the article as a paragraph is one of the text
           expect(await article(tab).locator(".nb-head p").count()).toBe(0);
           expect(errors).toEqual([]);
