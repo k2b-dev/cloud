@@ -14,8 +14,8 @@ import { availableParallelism } from "node:os";
 
 /**
  * The median of the fastest round in the jobs `unit`, `webkit`, `integration` and `grids` on GitHub's `ubuntu-24.04`. In the
- * 167 jobs of run 53215080653 it was about 197 ms, and the slowest took 340 ms. A new Bun version or other machines can change
- * it: take the median of the milliseconds that the jobs print, and write it here.
+ * 167 jobs of run 53217527403 it was 196 ms, and the slowest took 287 ms. A new Bun version or other machines can change it:
+ * take the median of the milliseconds that the jobs print, and write it here.
  */
 export const usualMs = 200;
 const slowFactor = 3;
@@ -59,12 +59,6 @@ export const measure = async (
     if (codes.some((code) => code !== 0))
       throw new Error(`round ${times.length + 1} of ${rounds} ended with exit codes ${codes.join(", ")}`);
     times.push(results.reduce((sum, { ms }) => sum + ms, 0) / results.length);
-    // TEMPORARY: which part of the calculation follows the speed of the tests best.
-    const cpu = processes.map((process) => process.resourceUsage()?.cpuTime);
-    const list = (values: (number | bigint | undefined)[]) => values.map((value) => Math.round(Number(value ?? 0))).join("/");
-    console.log(
-      `Runner speed part: wall ${list(results.map(({ ms }) => ms))} user ${list(cpu.map((time) => Number(time?.user ?? 0) / 1000))} system ${list(cpu.map((time) => Number(time?.system ?? 0) / 1000))}`,
-    );
   }
   return times;
 };
