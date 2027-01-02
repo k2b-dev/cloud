@@ -36,7 +36,8 @@ where `id` is the message UUID and `origin` has `kind` (`person`, `automation`,
 carry `runId`. Names are resolved for display, not stored as authority.
 States are `queued`, `running`, `waiting`, `done`, `failed` and `cancelled`.
 Read a later snapshot through app-wide `ai.chat.read({ id: chatId, message: id })`:
-its result contains `{ chat, view, messages, message }`. The canonical chat
+its result contains `{ chat, view, messages, message }`. There `origin` is missing when the
+message came from a chat that the reader may not read or that no longer exists. The canonical chat
 reader's `view` contains the title and permission, authorized as the viewer;
 other people's chats return `NOT_FOUND`. Do not poll for a human.
 

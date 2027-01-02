@@ -264,6 +264,7 @@ application says who asks, and no longer who owns the chat.
 | `watchAiConversation(conversationId, onUnwatched)` | `watchAiConversation(conversationId, personId, onUnwatched)`. Only the person whom an approval asks can hold its notice back with an open chat. |
 | `abortAiTurn` without somebody who asks | Pass `asker`, or `asker: null` for work of your own that no request started |
 | `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |
+| `message.origin` in the result of `core.ai.chat.read`, which was always there | It can be missing, so check it before you use it. It is missing when the message came from a chat that the reader may not read, or that no longer exists. |
 
 Nobody can open more chats than before. Two things are different for a person:
 

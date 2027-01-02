@@ -291,6 +291,37 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     await sql`DELETE FROM ai.messages WHERE conversation_id = ${chats.team.id}::uuid`;
   });
 
+  test("a sent message that is asked for by its ID names its chat only to somebody who may read that one as well", async () => {
+    const origins = {
+      private: { kind: "chat", id: chats.private.shortId, turnId: "tUrn32" },
+      own: { kind: "chat", id: chats.own.shortId, turnId: "tUrn33" },
+      person: { kind: "person", id: anna },
+    } as const;
+    const sent: string[] = [];
+    for (const origin of Object.values(origins)) {
+      const id = crypto.randomUUID();
+      await sql`INSERT INTO ai.chat_send_receipts (id, account_id, operation, key_hash, input_hash, conversation_id, chat_id, origin, turn_trigger, queued_message_id)
+        VALUES (${id}::uuid, ${anna}::uuid, 'ai.chat.send', ${id}, ${id}, ${chats.team.id}::uuid, ${chats.team.shortId},
+          ${JSON.stringify(origin)}::text::jsonb, ${JSON.stringify({ kind: "person", id: anna })}::text::jsonb, ${id}::uuid)`;
+      sent.push(id);
+    }
+    for (const [person, seen] of [
+      [anna, Object.values(origins)],
+      [clara, [undefined, undefined, origins.person]],
+    ] as const) {
+      const context = callFor(await inBrowser(person));
+      const found: unknown[] = [];
+      for (const message of sent) {
+        const read = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chats.team.shortId, message }, context);
+        // Everybody who reads the chat learns what became of the message.
+        expect(read.ok && read.data.data.message).toMatchObject({ id: message, chatId: chats.team.shortId, status: "cancelled" });
+        found.push(read.ok && read.data.data.message?.origin);
+      }
+      expect(found).toEqual([...seen]);
+    }
+    await sql`DELETE FROM ai.chat_send_receipts WHERE conversation_id = ${chats.team.id}::uuid`;
+  });
+
   test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
     const lease = spyOn(nestedInvocationLeases, "read");
     try {
