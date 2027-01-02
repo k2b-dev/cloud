@@ -577,6 +577,46 @@ loaded by later files, even with `--isolate`. Compilers for a fixture bundle
 belong in that build's `Bun.build({ plugins: [...] })`; plugins in a script
 executed in a separate process stay in that process.
 
+The same check reports a test file that loads JSX without the compiler, also
+through another file, and shows the chain of imports. Such a test stops with
+`Export named 'jsxDEV' not found` when it runs first in its process. Bun compiles
+all static imports before it runs any of them, so register first and load the
+module with `await import`.
+
+The rule reads the source and does not run it. It knows only these
+registrations, and everything else counts as not registered:
+
+- A preload: the `bunfig.toml` of the folder. A script with `--cwd` does not use
+  it, and an integration runner of the folder gets it only when it names the
+  preload itself.
+- A static import of a module that registers at its top level, with no top-level
+  `await` before that.
+- A plain statement at the top of your test file: `registerSsrTestPlugin()` or
+  `await import` of such a module.
+- The same in the callback of a `beforeAll` at the top of the file. It covers
+  later `beforeAll` hooks and tests.
+- The same in the callback of a `beforeEach` at the top of the file. It covers
+  tests, never a `beforeAll`.
+- A call of a helper that registers, awaited when the helper is `async`. The
+  registration is a plain statement directly in the body of the helper, with only
+  declarations and plain calls above it: no `if`, `try`, loop, `switch` or
+  `return`. The same holds for the hook callbacks above. A helper is a test
+  fixture, a harness or a file in a `test` folder.
+
+A registration covers what stands below it. One inside a test, an `if` or a
+`try`, or in a `beforeAll` of a `describe`, does not count, not even for a load
+right below it in the same test. A helper counts when you import it by its name
+and call it directly: not through a default or namespace import, and not when you
+hand it to a hook as in `beforeAll(setup)`. The registration has to be the whole
+statement, so `const plugin = registerSsrTestPlugin(…).plugin` does not count. A
+function declaration is hoisted, so no statement above it covers it.
+
+Because the rule reads the source, it does not find a load that the source does
+not show: a path that is not a plain string, such as `new URL()`, a template or
+`resolve()`, and an `import()` inside a function of the product, such as a page
+that a request handler loads. Register the compiler yourself there. A test that
+needs only a calculation imports it from a file without JSX.
+
 ## Run integration tests
 
 See [Run integration tests](/en/docs/contributing/testing-integration#run-integration-tests).

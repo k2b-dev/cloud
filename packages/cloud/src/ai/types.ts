@@ -481,6 +481,7 @@ export type AiTurnErrorCode =
   | "wait_expired"
   | "interrupted"
   | "not_allowed"
+  | "skill_unavailable"
   | "failed";
 
 export type AiTurnError = {
@@ -488,6 +489,8 @@ export type AiTurnError = {
   limitMinutes?: number;
   /** Final localized explanation authored by the host for host_* failures, never provider diagnostics. */
   message?: string;
+  /** The Skills of `skill_unavailable`, by the names the person's message shows; absent when it shows one without a name. */
+  skills?: string[];
 };
 
 export type AiTurnStatus = "queued" | "running" | "waiting_for_action" | "completed" | "failed" | "aborted";

@@ -11,9 +11,9 @@ type Measured = { measure: () => void };
 /**
  * The place and the class of every decoration, then every line and block as a person sees it. Where two blocks overlap,
  * such as `:::data` inside a formula, CodeMirror draws one or both, depending on the edits before. Then only the places
- * count. `without` is the cell that a person writes in: it keeps what they type until they leave it.
+ * count.
  */
-const drawn = (view: EditorView, without: string): string[] => {
+const drawn = (view: EditorView): string[] => {
   const { doc } = view.state;
   const blockRanges: { from: number; to: number }[] = [];
   (view as unknown as Measured).measure();
@@ -33,7 +33,8 @@ const drawn = (view: EditorView, without: string): string[] => {
   if (blockRanges.some(({ from }, index) => blockRanges.slice(0, index).some(({ to }) => from < to))) return places;
   const blocks = [...view.contentDOM.children].map((child) => {
     const block = child.cloneNode(true) as HTMLElement;
-    block.querySelector(without)?.remove();
+    // The input field of a table holds what the person writes; the cell below it is drawn as in a new editor.
+    block.querySelectorAll(".k2b-ste-field, .k2b-ste-announcement").forEach((element) => element.remove());
     const cells = [...block.querySelectorAll<HTMLElement>(".k2b-ste-cell")].map((cell) => cell.dataset.raw);
     const boxes = [...child.querySelectorAll<HTMLInputElement>("input")].map((box) => box.checked);
     const pictures = [...block.querySelectorAll("img")].map((picture) => picture.getAttribute("src"));
@@ -54,10 +55,8 @@ export const drawnBesideNew = (view: EditorView): { open: string[]; built: strin
   parent.style.cssText = "position: absolute; inset: 0;";
   view.dom.parentElement!.append(parent);
   const built = new EditorView({ state: state.update({}).state, parent });
-  const cell = view.dom.querySelector<HTMLElement>('.k2b-ste-cell[data-editing="1"]')?.dataset;
-  const without = cell ? `.k2b-ste-cell[data-r="${cell.r}"][data-c="${cell.c}"]` : "none";
   try {
-    return { open: drawn(view, without), built: drawn(built, without) };
+    return { open: drawn(view), built: drawn(built) };
   } finally {
     built.destroy();
     parent.remove();

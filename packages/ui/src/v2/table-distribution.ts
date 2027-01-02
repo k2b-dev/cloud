@@ -120,7 +120,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
 
   properties["--k2-table-least"] = `${reserved + sum(columns, (column) => column.min)}px`;
   let total = reserved + sum(columns, (column) => column.want ?? column.min);
-  for (const column of columns.toSorted((a, b) => Number(a.saved) - Number(b.saved))) {
+  for (const column of [...columns].sort((a, b) => Number(a.saved) - Number(b.saved))) {
     const { index, min, want } = column;
     if (want === undefined) continue;
     if (column !== target)

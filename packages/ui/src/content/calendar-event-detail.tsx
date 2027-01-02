@@ -5,6 +5,7 @@ import { Dynamic } from "solid-js/web";
 import { ButtonLink, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useUiMessages } from "../intl/messages";
 import { Avatar } from "../surfaces/Avatar";
 import type { CalendarEvent } from "./Calendar";
@@ -58,11 +59,11 @@ export const CalendarEventDetail = (props: {
     const state = props.state;
     if (!element) return;
     if (!state) {
-      if (element.matches(":popover-open")) element.hidePopover();
+      if (element.matches(POPOVER_OPEN)) hidePopover(element);
       return;
     }
-    if (!element.matches(":popover-open")) {
-      element.showPopover();
+    if (!element.matches(POPOVER_OPEN)) {
+      showPopover(element);
       standAbovePopover(element);
     }
     const sheet = window.matchMedia(PHONE).matches;

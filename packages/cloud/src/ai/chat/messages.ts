@@ -69,7 +69,7 @@ const messages = /* @__PURE__ */ i18n.define({
       keptSoFar: "What is here so far stays.",
       stoppedByYou: "You stopped.",
       stoppedTextStays: "You stopped. The text so far stays.",
-      turnErrorReason: ({ code, limitMinutes, message }: AiTurnError) => {
+      turnErrorReason: ({ code, limitMinutes, message, skills = [] }: AiTurnError) => {
         if (code === "model_unavailable") return "The model service did not answer.";
         if (code === "provider_stopped") return "The model provider ended this answer early.";
         if (code === "tool_failed") return "A step failed, and the model stopped without an answer.";
@@ -85,6 +85,12 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "interrupted") return "The work was interrupted several times and could not be resumed.";
         if (code === "not_allowed")
           return "This chat may no longer use its model, project, or apps. Choose another model or ask your administrator.";
+        if (code === "skill_unavailable") {
+          const names = new Intl.ListFormat("en").format(skills.map((name) => `“${name}”`));
+          if (skills.length > 1)
+            return `The selected skills ${names} are no longer available to you. You can send the message again without them.`;
+          return `${names ? `The selected skill ${names}` : "A selected skill"} is no longer available to you. You can send the message again without it.`;
+        }
         return "Something went wrong.";
       },
       turnErrorKept: "The results so far are kept.",
@@ -432,6 +438,12 @@ const messages = /* @__PURE__ */ i18n.define({
       forkFailed: "The new chat could not be created.",
       close: "Close",
       retrySend: "Send again",
+      retryDeletesTitle: ({ count }: { count: number }) => (count === 1 ? "Delete 1 message?" : `Delete ${count} messages?`),
+      retryDeletesText: ({ count }: { count: number }): string =>
+        count === 1
+          ? "The chat goes on after this answer. Answering again deletes the later message for good."
+          : "The chat goes on after this answer. Answering again deletes the later messages for good.",
+      retryDeletes: "Delete",
       infoSubtitle: "Technical details of this answer",
       infoDetails: "Details",
       infoProviderModel: "Provider model",
@@ -543,7 +555,7 @@ const messages = /* @__PURE__ */ i18n.define({
       keptSoFar: "Was bis hier steht, bleibt erhalten.",
       stoppedByYou: "Manuell gestoppt.",
       stoppedTextStays: "Manuell gestoppt. Der bisherige Text bleibt erhalten.",
-      turnErrorReason: ({ code, limitMinutes, message }) => {
+      turnErrorReason: ({ code, limitMinutes, message, skills = [] }) => {
         if (code === "model_unavailable") return "Der KI-Dienst hat nicht geantwortet.";
         if (code === "provider_stopped") return "Der KI-Anbieter hat diese Antwort vorzeitig beendet.";
         if (code === "tool_failed") return "Ein Schritt ist fehlgeschlagen, und das Modell hat danach nicht geantwortet.";
@@ -562,6 +574,12 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "interrupted") return "Die Arbeit wurde mehrmals unterbrochen und konnte nicht fortgesetzt werden.";
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
+        if (code === "skill_unavailable") {
+          const names = new Intl.ListFormat("de").format(skills.map((name) => `„${name}“`));
+          if (skills.length > 1)
+            return `Die ausgewählten Skills ${names} sind für dich nicht mehr verfügbar. Du kannst die Nachricht ohne sie noch einmal senden.`;
+          return `${names ? `Der ausgewählte Skill ${names}` : "Ein ausgewählter Skill"} ist für dich nicht mehr verfügbar. Du kannst die Nachricht ohne ihn noch einmal senden.`;
+        }
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",
@@ -904,6 +922,12 @@ const messages = /* @__PURE__ */ i18n.define({
       forkFailed: "Der neue Chat konnte nicht erstellt werden.",
       close: "Schließen",
       retrySend: "Neu senden",
+      retryDeletesTitle: ({ count }: { count: number }) => (count === 1 ? "1 Nachricht löschen?" : `${count} Nachrichten löschen?`),
+      retryDeletesText: ({ count }: { count: number }) =>
+        count === 1
+          ? "Der Chat geht nach dieser Antwort weiter. Eine neue Antwort löscht die spätere Nachricht endgültig."
+          : "Der Chat geht nach dieser Antwort weiter. Eine neue Antwort löscht die späteren Nachrichten endgültig.",
+      retryDeletes: "Löschen",
       infoSubtitle: "Technische Angaben zu dieser Antwort",
       infoDetails: "Details",
       infoProviderModel: "Modell beim Anbieter",

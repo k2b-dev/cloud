@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { authorizedId } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { isIconName } from "@k2b/ui/icon-names";
 import { isDataColor } from "@k2b/ui/v2";
 import {
   CALLOUT_LOOK_LIMIT,
@@ -11,7 +12,6 @@ import {
   defaultCalloutLook,
   sameCalloutLook,
 } from "../lib/callout-looks";
-import { isTablerName } from "../lib/tabler-signs";
 import type { NotebookPermissions } from "../permissions";
 import { type NotebookActivityAction, type NotebookActivityIdentity, record } from "./activity";
 import { notebookServiceMessages } from "./messages";
@@ -74,7 +74,7 @@ const readChange = (given: CalloutLookChange, locale?: string): Result<CalloutLo
   const t = messages(locale);
   const change: CalloutLookChange = {};
   if (given.icon !== undefined) {
-    if (!isTablerName(given.icon)) return fail(err.badInput(t.calloutIconUnknown));
+    if (!isIconName(given.icon)) return fail(err.badInput(t.calloutIconUnknown));
     change.icon = given.icon;
   }
   if (given.color !== undefined) {

@@ -3,6 +3,7 @@ import { dropdownPosition } from "../actions/Dropdown";
 import { prefersMenuSheet } from "../actions/phone-sheet";
 import { dialogCore } from "../feedback/dialog-core";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { withBottomSheet } from "../layout/bottom-sheet-load";
 import { Avatar, type AvatarShape, type AvatarTone } from "./Avatar";
@@ -256,7 +257,7 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
           globalThis.reportError(error);
           // The sheet's code did not load: the same list opens beside the stack, and the next tap tries the sheet again.
           if (disposed.signal.aborted || !trigger.isConnected) return;
-          popover.showPopover();
+          showPopover(popover);
           standAbovePopover(popover);
           place();
         },
@@ -264,7 +265,7 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
       .finally(() => {
         sheetOpen = false;
         // The popover that opened in place of a sheet reports its own state.
-        if (!popover.matches(":popover-open")) setOpen(false);
+        if (!popover.matches(POPOVER_OPEN)) setOpen(false);
       });
   };
 
@@ -273,11 +274,11 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
       openSheet();
       return;
     }
-    if (popover.matches(":popover-open")) {
-      popover.hidePopover();
+    if (popover.matches(POPOVER_OPEN)) {
+      hidePopover(popover);
       return;
     }
-    popover.showPopover();
+    showPopover(popover);
     standAbovePopover(popover);
     place();
   };
@@ -327,7 +328,7 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
           titleId={titleId}
           hint={props.hint}
           choose={(person) => {
-            if (open()) popover.hidePopover();
+            if (open()) hidePopover(popover);
             person.onSelect?.();
           }}
         />

@@ -81,6 +81,7 @@ import heatExample from "./heat";
 import hitExample from "./hit";
 import iconExample from "./icon";
 import iconInputExample from "./icon-input";
+import iconPickerExample from "./icon-picker";
 import illustrationExample from "./illustration";
 import imageInputExample from "./image-input";
 import inlineExample from "./inline";
@@ -242,6 +243,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   hit: hitExample,
   icon: iconExample,
   "icon-input": iconInputExample,
+  "icon-picker": iconPickerExample,
   illustration: illustrationExample,
   "image-input": imageInputExample,
   inline: inlineExample,

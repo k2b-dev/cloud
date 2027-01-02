@@ -5,6 +5,7 @@
  */
 import { bindLayer } from "@ui-sdk/core";
 import { type Stand, standing } from "./popover";
+import { replaced } from "./presses";
 
 /** Names the moves of a step. A sheet whose height changes ends every move without a name (`holdSheetBottom`). */
 const STEP_MOVE = "k2-step";
@@ -149,7 +150,10 @@ const hold = (surface: HTMLElement) => {
     const end = top + height - EDGE;
     // where it is higher than the window has room for, its top shows
     const y = above ? Math.max(top + EDGE + tall, Math.min(edge, end)) : within(edge, top + EDGE, end - tall);
-    return new DOMRect(within(x, left + EDGE, left + width - EDGE - box.width), y, box.width, 0);
+    // Core places the panel anew only when this line or the height in whole pixels changes, and puts its top on a whole
+    // pixel. From 294.5 to 295.4 px it left the panel where it was, with its lower edge more than a pixel off. So above its
+    // button the line is as high as the part of a pixel in the height, which moves nothing by itself.
+    return new DOMRect(within(x, left + EDGE, left + width - EDGE - box.width), y, box.width, above ? tall % 1 : 0);
   };
   const stand: Stand = {
     anchor: { getBoundingClientRect: line },
@@ -280,12 +284,16 @@ const show = (control: HTMLElement, surface: HTMLElement) => {
 const putBack = (places: Places) => {
   for (const [part, place] of places) part.scrollTop = place;
 };
-/** How far down in the content a control stands, wherever that is scrolled to. */
-const depth = (control: HTMLElement, surface: HTMLElement) =>
-  placesAround(control, surface).reduce(
-    (sum, [, place]) => sum + place,
-    control.getBoundingClientRect().top - surface.getBoundingClientRect().top,
-  );
+/**
+ * How far down in the content a control stands, wherever that is scrolled to. It is read from the layout, which a glide
+ * does not move: WebKit moves a gliding sheet on between two calls of `getBoundingClientRect`, so their difference said
+ * that the content had changed (#6799).
+ */
+const depth = (control: HTMLElement, surface: HTMLElement) => {
+  let sum = 0;
+  for (let part: Element | null = control; part instanceof HTMLElement && part !== surface; part = part.offsetParent) sum += part.offsetTop;
+  return sum;
+};
 
 /** Whether an on-screen keyboard covers a part of the sheet, as core says it. */
 const typing = (surface: HTMLElement) => !!surface.closest("[data-keyboard]");
@@ -358,10 +366,12 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   slide([step], surface, SLIDE);
   stay(surface, first, placesAround(first, surface));
   const unanswer = answersBack(step, back);
+  replaced();
   let left = false;
   return () => {
     if (left) return;
     left = true;
+    replaced();
     unanswer();
     const height = settle(surface);
     const active = document.activeElement;

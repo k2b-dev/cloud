@@ -19,6 +19,8 @@ export const filesIntegrationCommand = async (only: string[] = []): Promise<stri
     resolve(workspaceRoot, "scripts/fixtures/test-infra.ts"),
     "--preload",
     resolve(filesRoot, "test/integration-preload.ts"),
+    "--preload",
+    resolve(filesRoot, "test/solid-ssr-preload.ts"),
     ...(selected.length > 0 ? selected : all).map((file) => resolve(filesRoot, file)),
   ];
 };
@@ -35,7 +37,7 @@ if (import.meta.main) {
     if (args.includes("--list"))
       console.log(
         command
-          .slice(8)
+          .slice(10)
           .map((file) => relative(filesRoot, file))
           .join("\n"),
       );

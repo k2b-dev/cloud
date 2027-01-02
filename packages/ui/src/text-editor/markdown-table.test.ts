@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { ChangeSet, EditorState } from "@codemirror/state";
+import { ChangeSet, EditorState, Text } from "@codemirror/state";
 import { GFM, MarkdownParser, parser } from "@lezer/markdown";
 import * as Y from "yjs";
 import * as T from "./markdown-table";
-import { tableCheck, tableIssuesIn } from "./table";
+import { tableIssuesIn } from "./table";
+import { tableCheck } from "./table-html";
 import { parseLine } from "./table-scan";
 
 const table = (doc: string): T.Table => {
@@ -299,6 +300,43 @@ describe("literal display/source mapping", () => {
     expect(T.mappedCellChanges(raw, "", 0, deleted.desc)).toEqual([]);
     expect(T.applyChanges("", T.mappedCellChanges(raw, "Z", 0, deleted.desc))).toBe("Z");
   });
+
+  test("the grid maps an edit of a cell over what others wrote, and neither loses a letter", () => {
+    let seed = 6945;
+    const random = (below: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * below);
+    };
+    const letters = (count: number) => Array.from({ length: count }, () => "ab|\\ é"[random(7)]).join("");
+    const sorted = (text: string) => [...text].sort().join("");
+    for (let run = 0; run < 3000; run++) {
+      const raw = T.escapeCell(letters(random(8)));
+      const from = random(4);
+      const doc = `${"x".repeat(from)}${raw}yy`;
+      let others = ChangeSet.empty(doc.length);
+      for (let step = random(3); step > 0; step--) {
+        const start = random(others.newLength + 1);
+        const end = Math.min(others.newLength, start + random(4));
+        others = others.compose(ChangeSet.of({ from: start, to: end, insert: "RST".slice(0, random(4)) }, others.newLength));
+      }
+      const current = others.apply(Text.of([doc]));
+      const next = letters(random(8));
+      const local = ChangeSet.of(T.cellChanges(raw, next, from), doc.length);
+      const result = local.map(others.desc).apply(current).toString();
+      const what = JSON.stringify([doc, next, others.toJSON()]);
+      // The grid finds the caret with the others' change mapped over this one, so both ways lead to the same text.
+      expect([
+        what,
+        others
+          .map(local.desc, true)
+          .apply(local.apply(Text.of([doc])))
+          .toString(),
+      ]).toEqual([what, result]);
+      // The same letters as the public model has, which writes the own ones first where both replaced the same place.
+      const model = T.applyChanges(current.toString(), T.mappedCellChanges(raw, next, from, others.desc));
+      expect([what, sorted(result)]).toEqual([what, sorted(model)]);
+    }
+  });
 });
 
 describe("minimal structural operations", () => {
@@ -559,6 +597,22 @@ describe("approved table menu transformations", () => {
     expect(T.applyChanges(moved, T.moveColumn(table(moved), 1, 0))).toBe(source);
     expect(T.moveColumn(table(source), 0, 2)).toEqual([]);
     expect(T.moveColumn(table("| A | B |\n| --- | --- |\n| one |"), 0, 1)).toEqual([]);
+  });
+
+  test("a whole column moves with its pipe: the same text, and nothing of both cells stays", () => {
+    for (const source of [
+      "A | B | C\n--- | ---: | :---\none \\| two | =SUM(A) | keep",
+      "| A | B | C |\n| --- | --- | --- |\n| same | same |  |",
+    ])
+      for (const [from, to] of [
+        [0, 1],
+        [2, 1],
+      ] as const) {
+        const changes = T.moveWholeColumn(source, table(source), from, to);
+        expect(T.applyChanges(source, changes)).toBe(T.applyChanges(source, T.moveColumn(table(source), from, to)));
+        expect(changes.map((change) => source.slice(change.from, change.to).replaceAll("\\|", "").split("|").length)).toEqual([2, 2, 2]);
+      }
+    expect(T.moveWholeColumn("| A | B |\n| --- | --- |\n| 1 | 2 |", table("| A | B |\n| --- | --- |\n| 1 | 2 |"), 0, 2)).toEqual([]);
   });
 
   test("enabling a header fills its missing cells without losing later columns", () => {

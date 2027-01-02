@@ -1,6 +1,7 @@
 import type { Map as LiveMap } from "maplibre-gl";
 import { children, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Button, IconButton } from "../actions/Button";
+import { anySignal } from "../internal/any-signal";
 import { prefersReducedMotion } from "../motion";
 import { MapFootRow, MapGeometry, type MapScale, referenceScale, selectedMarker } from "./MapViewFrame";
 import {
@@ -103,7 +104,7 @@ export function MapView(props: MapViewProps): JSX.Element {
       if (capturing) throw new MapSnapshotError("busy");
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(new MapSnapshotError("timed_out")), timeout);
-      const signal = AbortSignal.any([controller.signal, lifetime.signal, ...(options.signal ? [options.signal] : [])]);
+      const signal = anySignal([controller.signal, lifetime.signal, ...(options.signal ? [options.signal] : [])]);
       const initial = revision;
       const initialGeneration = generation;
       const assertCurrent = () => {

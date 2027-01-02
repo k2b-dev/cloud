@@ -7,7 +7,8 @@ import {
   createCloudAiSearchSkillsTool,
   loadSelectedAiSkills,
 } from "./skill-tool";
-import { aiSkills } from "./skills";
+import { AiSkillAccessUnknownError, aiSkills } from "./skills";
+import { AiSelectedSkillGone } from "./turn-failure";
 
 afterEach(() => mock.restore());
 
@@ -30,6 +31,28 @@ test("explicit Skills respect tool scope, deduplicate and fail clearly after rev
   expect(load).toHaveBeenCalledTimes(1);
   load.mockResolvedValue(null);
   await expect(loadSelectedAiSkills(["Sk2345"], "next-turn", userResourceContext(subject), true)).rejects.toThrow("revoked");
+});
+
+test("only a Skill that is gone ends the turn; a failed read keeps its own error and is tried again", async () => {
+  const subject = userResourceContext({ type: "user", userId: "11111111-1111-4111-8111-111111111111" });
+  const outage = new Error("connection closed");
+  const names = new Map([["Gone22", "Letters"]]);
+  const load = spyOn(aiSkills, "loadForTurn").mockImplementation(async (_turn, selector) => {
+    if (typeof selector !== "string" && selector.id === "Gone22") return null;
+    throw outage;
+  });
+  const select = (ids: string[], shown = names) =>
+    loadSelectedAiSkills(ids, "turn", subject, true, null, shown).catch((error: unknown) => error);
+  expect(await select(["Down22"])).toBe(outage);
+  const gone = await select(["Down22", "Gone22"]);
+  expect(gone).toBeInstanceOf(AiSelectedSkillGone);
+  expect(gone).toMatchObject({ skills: ["Letters"] });
+  expect(await select(["Gone22"], new Map())).toMatchObject({ skills: [] });
+  // The model that asks for a Skill by itself hears the same as for one that does not exist.
+  load.mockRejectedValue(new AiSkillAccessUnknownError());
+  const tool = createCloudAiLoadSkillTool(subject);
+  if (tool.location !== "server") throw new Error("Expected server tool");
+  await expect(tool.run({ name: "letters" }, { turnId: "turn" } as never)).rejects.toThrow("is unavailable or access was revoked");
 });
 
 describe("load_skill", () => {

@@ -13,6 +13,7 @@ import {
   Show,
 } from "solid-js";
 import { isServer } from "solid-js/web";
+import { showPopover } from "../internal/top-layer";
 import { type PlaceRect, placeBelow } from "./behavior/place";
 import { useField } from "./controls";
 import { custom, Icon } from "./marks";
@@ -498,7 +499,7 @@ const CodePopup = (props: { id: string; popup: CodeFieldPopup; at: () => PlaceRe
   const foot = resolveChildren(() => props.popup.foot);
   onMount(() => {
     if (!element) return;
-    element.showPopover?.();
+    showPopover(element);
     const placing = placeBelow(props.at, element, { gap: 4, edge: EDGE });
     createEffect(on([() => props.popup.at, props.text], () => placing.place(), { defer: true }));
     onCleanup(() => placing.stop());

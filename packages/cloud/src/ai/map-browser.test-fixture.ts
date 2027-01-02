@@ -19,6 +19,7 @@ import { type AiMapContext, applyAiMap } from "./map-service";
 import type { AiMapStored } from "./map-store";
 export async function startMapBrowserFixture() {
   const fixtureDir = await mkdtemp(join(tmpdir(), "assistant-map-"));
+  registerSsrTestPlugin({ dev: true, rootDir: fixtureDir });
   const ui = resolve(import.meta.dir, "../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -62,7 +63,6 @@ export async function startMapBrowserFixture() {
   if (!mapCode) throw new Error("The map's code has no chunk of its own");
   const states = new Map<string, AiMapStored>();
   const followups = new Map<string, AiMapToolResult[]>();
-  registerSsrTestPlugin({ dev: true, rootDir: fixtureDir });
   const { renderMapFixture } = await import("./map-ssr.test-fixture");
   const calls: string[] = [];
   const commands: unknown[] = [];

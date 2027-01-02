@@ -1,4 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
+import { prepareNoTransformRouterTest } from "../../../../../scripts/fixtures/no-transform";
+
+prepareNoTransformRouterTest();
 
 // Pages that became areas of a record keep their old addresses: each leads to its new place with its whole query.
 // Admission is replaced only inside a child process, so the package's other suites keep the real middleware.
@@ -42,8 +45,6 @@ if (process.env.GATEWAY_MOVED_PAGES_CHILD !== "1") {
   }, 60_000);
 } else {
   const { auth } = await import("@k2b/cloud/server");
-  const { prepareNoTransformRouterTest } = await import("../../../../../scripts/fixtures/no-transform");
-  prepareNoTransformRouterTest();
   const requireRole = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
   const { router } = await import("./router");
   for (const [old, moved] of MOVED_PAGES)

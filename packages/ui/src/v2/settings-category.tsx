@@ -11,6 +11,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { isVisible } from "../internal/visible";
 import { Notice } from "./components";
 import { SectionLevel } from "./section-level";
 import { type FoldedSetting, SettingFold } from "./setting-fold";
@@ -115,7 +116,7 @@ const RareSettings = (props: { children: JSX.Element }) => {
         if (atWork) return;
         // the first wrong field that shows, on the whole page or in the whole dialog: it can stand before the fold
         const room = body?.closest("[role=dialog], .k2-pane") ?? document;
-        const wrong = [...room.querySelectorAll(".k2-field:has(> .k2-field-message[data-error])")].find((field) => field.checkVisibility());
+        const wrong = [...room.querySelectorAll(".k2-field:has(> .k2-field-message[data-error])")].find((field) => isVisible(field));
         // a picture or a group of choices marks no single control: its first one takes the focus
         const control =
           wrong?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? wrong?.querySelector<HTMLElement>("input, textarea, button");

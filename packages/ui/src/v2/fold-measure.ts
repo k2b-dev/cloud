@@ -9,9 +9,12 @@
  * them names anything outside their own body, so the server can send their text as the page's script.
  */
 
-/** The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. */
+/**
+ * The buttons a bar may fold into "…"; the one list for the fold and for `measureV2Layout`. A menu never folds; a
+ * `Button opensSide` does, also once its drawer has marked it `aria-haspopup`.
+ */
 export const foldable =
-  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+  '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side]), [popover]), :is(button, a).k2-chip:not([popover])';
 
 /**
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
@@ -50,7 +53,7 @@ export type BarFound = {
 export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, more: number): BarFound {
   // the buttons that fold (`foldable` above, kept in one text so this body stays its own)
   const plain =
-    '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup], [popover]), :is(button, a).k2-chip:not([popover])';
+    '.k2-btn:not([data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side]), [popover]), :is(button, a).k2-chip:not([popover])';
   // The people a head shows (an `Avatar` or its stack that is no button and no link) and a trend at the end (a `Spark`,
   // such as a status row's 30 days): they give way with the buttons, in their place in the end, but have no deed, so
   // the "…" lists nothing for them.
@@ -59,7 +62,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   const yieldsFirst = ".k2-spark";
   // What stands after the "…" that takes the folded buttons without folding itself: a closing ×, the primary, a menu
   // of its own (a symbol such as "Ansicht", or words such as "Filter"). A "…" that offers itself is no such menu.
-  const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
+  const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side])';
   // whether a part folds: a button of `plain`, or the menu of an action with further choices
   const folds = (part: Element) => part.matches(plain) || part.hasAttribute("data-k2-submenu");
   // a "…" of the end that takes the folded buttons as its first section

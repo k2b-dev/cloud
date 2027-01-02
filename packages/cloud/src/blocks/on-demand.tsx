@@ -64,7 +64,9 @@ export function onDemandView<Module>(load: () => Promise<Module>, takeOver?: typ
   const preload = async (): Promise<void> => {
     if (module()) return;
     const loaded = await start().catch(() => undefined);
-    if (loaded) setModule(() => loaded);
+    if (!loaded) return;
+    dismissNotice?.();
+    setModule(() => loaded);
   };
   let dismissNotice: (() => void) | undefined;
   /** Loads the code for a part on the page, which says when that fails. */

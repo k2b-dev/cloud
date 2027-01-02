@@ -255,9 +255,9 @@ try {
   if (inspectionOutput.includes("solid-js")) {
     throw new Error("packed chart inspection build requires Solid");
   }
-  // The single-export inspector measures 16,612 bytes after combining calm category
-  // bands with area totals. Keep ~2% headroom; catalogues/frameworks stay outside.
-  if (inspectionBytes > 17_000) {
+  // The single-export inspector measures 17,246 bytes with the popover helpers for
+  // Safari from 15.4 (#7493). Keep ~2% headroom; catalogues/frameworks stay outside.
+  if (inspectionBytes > 17_600) {
     throw new Error(`packed chart inspection browser build is too large: ${inspectionBytes} bytes`);
   }
 

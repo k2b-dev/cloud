@@ -120,10 +120,9 @@ suiteFor(
         integrityErrors: 1,
         run: { operation: "verify", state: "failed" },
       });
-      // A verified duplicate of the original bytes must not unquarantine
-      // a damaged key or let new consumers attach to it.
+      // No new consumer can attach to a damaged key. A new copy of the same bytes
+      // takes its place instead (blob-repair.integration.test.ts).
       await expect(getStoredBlob(one.id)).rejects.toMatchObject({ code: "MAIL_STORAGE_UNAVAILABLE" });
-      await expect(storeReadableBlob(Readable.from(["first"]))).rejects.toMatchObject({ code: "MAIL_STORAGE_UNAVAILABLE" });
       expect(unwrap(await inspectMailObjects(operator))).toMatchObject({ integrityErrors: 1 });
       await file.write(backup);
       expect(await controlMailTransfer("resume")).toBe(true);

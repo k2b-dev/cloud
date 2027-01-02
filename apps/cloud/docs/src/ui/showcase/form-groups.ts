@@ -6,7 +6,7 @@ export const formGroups = [
   {
     id: "values",
     title: "Values and media",
-    names: ["Slider", "Rating", "ColorInput", "IconInput", "ImageInput", "SignatureInput", "QrScanner"],
+    names: ["Slider", "Rating", "ColorInput", "IconInput", "IconPicker", "ImageInput", "SignatureInput", "QrScanner"],
   },
   {
     id: "layout",

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, setSystemTime } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../../packages/ui/test/browser";
+import { normalizeMessageBodyHeight } from "./_components/mail-message-document";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
@@ -60,6 +61,31 @@ export const startReply = async (page: Page) => {
   const start = page.locator(".mail-start");
   if (await start.isVisible()) await start.getByRole("button", { name: "Antworten", exact: true }).click();
   await page.locator(".mail-write [contenteditable=true]").first().waitFor({ timeout: 9000 });
+};
+
+/**
+ * Waits until every mail text of the open conversation has its height. A text that takes it moves all messages below it,
+ * also away from under a tap that has begun: then nothing is pressed. A text outside the screen can be measured late, so
+ * each one comes into view here first, and not with the tap.
+ */
+export const textsStand = async (page: Page) => {
+  for (const text of await page.locator("[data-letter] iframe").all()) {
+    await text.scrollIntoViewIfNeeded();
+    const frame = await (await text.elementHandle())?.contentFrame();
+    if (!frame) continue;
+    await frame.waitForLoadState("load");
+    const deadline = performance.now() + 10_000;
+    for (;;) {
+      const needed = await frame.evaluate(async () => {
+        await document.fonts.ready;
+        return Math.ceil(document.querySelector("#mail-message-root")!.getBoundingClientRect().height + 2);
+      });
+      const has = await text.evaluate((element) => element.clientHeight);
+      if (has === normalizeMessageBodyHeight(needed)) break;
+      if (performance.now() > deadline) throw new Error(`The text of a message needs ${needed} px and has ${has} px`);
+      await Bun.sleep(25);
+    }
+  }
 };
 
 /** A conversation of the list (the reader's message heads are rows too). */

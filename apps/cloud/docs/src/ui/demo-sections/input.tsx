@@ -2452,7 +2452,7 @@ const demos: DemoSection = {
       <DemoCard
         id="text-editor"
         chip={{ kind: "component", name: "TextEditor", from: "@k2b/ui/text-editor" }}
-        description="Click a cell to type. Tab moves to the next cell; Enter appends a row. This local example does not save text."
+        description="Click a cell to select it, and type to replace its content. A second click or Enter opens it with its content; Enter then finishes and goes one row down. Tab goes to the next cell, and from the last one it adds a row. This local example does not save text."
         code={'<TextEditor label="Note" initialValue={markdown} maxLength={2_097_152} />'}
       >
         <TextEditor

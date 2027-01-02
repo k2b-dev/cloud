@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { fileDropRejectionMessage, partitionDroppedFiles, refusesDraggedTypes } from "./file-drop";
-import { resolveFileDropMessages } from "./file-drop-messages";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+
+const { resolveFileDropMessages } = await import("./file-drop-messages");
+const { fileDropRejectionMessage, partitionDroppedFiles, refusesDraggedTypes } = await import("./file-drop");
 
 const file = (name: string, type: string, size = 1) => new File([new Uint8Array(size)], name, { type });
 

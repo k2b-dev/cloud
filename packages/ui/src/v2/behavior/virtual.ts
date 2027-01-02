@@ -17,7 +17,7 @@ import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
-import { searchUsedAbove } from "./search-use";
+import { listMoved, searchUsedAbove } from "./search-use";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
@@ -330,6 +330,8 @@ export const useDrawnHeights = <Item extends object>(options: {
     // a form of the table out of the page's layout (hidden) keeps the heights it was last seen with
     if (!width) return;
     let changed = false;
+    /** The heights the rows are placed by until this measure, also those of the width before. */
+    const known = drawn;
     if (width !== drawnWidth) {
       changed = drawnWidth !== undefined;
       drawn = new WeakMap();
@@ -344,7 +346,7 @@ export const useDrawnHeights = <Item extends object>(options: {
       const stands = row.getBoundingClientRect().height;
       // a row out of the page's layout (hidden) says nothing about its height
       if (!stands) continue;
-      const placed = untrack(() => height(item));
+      const placed = known.get(item) ?? untrack(() => height(item));
       drawn.set(item, stands);
       grown += stands - placed;
       // one that stands as it was placed moves nothing
@@ -590,6 +592,12 @@ export const useVirtualRows = (options: {
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
   let retainedOffset: number | undefined;
+  /** The list's height on the page before its rows move, where it ends above the view. */
+  let passed: number | undefined;
+  /** The window that settles next goes by the heights the rows have on the page. */
+  let measured = false;
+  /** Somebody else has just set the offset (`moved`). */
+  let given = false;
   const sync = () => {
     const root = options.root();
     // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it
@@ -597,7 +605,10 @@ export const useVirtualRows = (options: {
     if (!core || !root || root.getClientRects().length === 0) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
-    if (!recycling) retainedOffset = scroller?.scrollTop;
+    if (!recycling) {
+      retainedOffset = standing();
+      passed = scroller && origin + core.size() <= scroller.scrollTop ? root.getBoundingClientRect().height : undefined;
+    }
     recycling = true;
     const version = ++recycleVersion;
     setSnapshot(core.items());
@@ -611,9 +622,23 @@ export const useVirtualRows = (options: {
       if (target && root?.contains(target) && document.activeElement === document.body) target.focus({ preventScroll: true });
       // Browsers can clamp scrollTop while in-flow spacers and keyed table rows move in separate DOM writes.
       // Zero cannot be clamped downward. Replaying it would erase a scroll restored by navigation after mount.
-      if (scroller && retainedOffset !== undefined && retainedOffset > 0 && scroller.scrollTop !== retainedOffset)
-        scroller.scrollTop = retainedOffset;
+      if (scroller && retainedOffset !== undefined && retainedOffset > 0 && scroller.scrollTop !== retainedOffset) {
+        // A list that ends above the view has no row to keep in place, and the browser may move the offset along with its
+        // height. Only an offset that lost more than the list did was clamped.
+        const least = passed === undefined ? undefined : retainedOffset + Math.min(0, (root?.getBoundingClientRect().height ?? 0) - passed);
+        if (least === undefined) scroller.scrollTop = retainedOffset;
+        else if (scroller.scrollTop < least - 1) scroller.scrollTop = least;
+      }
       retainedOffset = undefined;
+      passed = undefined;
+      // The rows are measured, and the list is too short for the place it was held at: it stands at its end now.
+      // Kept any longer, a page that comes later would pull the view back down to the old place.
+      const short = measured && cutOff();
+      measured = false;
+      if (short) {
+        heldAt = undefined;
+        readPosition();
+      }
     });
   };
   const total = () => {
@@ -683,15 +708,38 @@ export const useVirtualRows = (options: {
   // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
   // would hold the moved row where it stands now.
   let held: { key: unknown; start: number }[] = [];
+  /** The offset the rows are held at, which the scroller may have lost since (`standing`). */
+  let heldAt: number | undefined;
+  /** The list's length then: a next page that comes right after the cut makes the list longer before it is looked at. */
+  let heldSize = 0;
   // The scroller's offset right before rows change, read while the page still shows the old rows: a layout in the
   // middle of the change can shorten the list for a moment (an open row's details that move from far above to a row at
   // the end), and the browser then pulls the offset back. A scroll before the change, also one a script made in the
   // same task, is in it.
   let before: number | undefined;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
-  const hold = (offset = scroller?.scrollTop) =>
+  /**
+   * The end of the page came up from under the view since the rows were held: the drawn rows stand lower now, as in a
+   * list that gets wider, and the browser pulled the offset back to the new end, before any code of the list ran. Only
+   * that puts the view higher and at the end at once. Until the list has measured those rows, the page can have lost no
+   * more than what they stood for, so further from the end the scroller's height is not read: not in each frame of a
+   * scroll up.
+   */
+  const cutOff = () =>
+    untrack(() => {
+      if (!core || !scroller || heldAt === undefined || restore()) return false;
+      const offset = scroller.scrollTop;
+      if (offset >= heldAt) return false;
+      const drawn = snapshot().reduce((sum, item) => sum + item.size, 0);
+      if (origin + heldSize - heldAt - scroller.clientHeight > drawn) return false;
+      return Math.abs(scroller.scrollHeight - scroller.clientHeight - offset) <= 1;
+    });
+  /** Where the list stands: the scroller's offset, or the one the rows are held at while the end has cut it off. */
+  const standing = () => (cutOff() ? heldAt : scroller?.scrollTop);
+  const hold = (offset = standing()) =>
     untrack(() => {
       held = [];
+      heldAt = undefined;
       if (!options.key || offset === undefined || !scroller || !inSight()) return;
       const top = offset - origin;
       if (top <= 0 && !options.paging?.()?.loadPrevious) return;
@@ -711,7 +759,8 @@ export const useVirtualRows = (options: {
         let high = at.length;
         while (low < high) {
           const mid = (low + high) >>> 1;
-          if (at[mid]! < top) low = mid + 1;
+          // the browser rounds an offset: a row that stands at the view's top can lie a part of a pixel above it
+          if (at[mid]! < top - 1) low = mid + 1;
           else high = mid;
         }
         for (index = low; index < at.length && !row(index); index++);
@@ -724,6 +773,8 @@ export const useVirtualRows = (options: {
       held = [{ key: options.key(index), start: at[index]! }];
       if (next < at.length) held.push({ key: options.key(next), start: at[index]! });
       if (previous >= 0) held.push({ key: options.key(previous), start: at[previous]! });
+      heldAt = offset;
+      heldSize = core?.size() ?? 0;
     });
   /**
    * After rows came or went: the offset that leaves the held row where it was, by how far it moved in the list (so a
@@ -744,6 +795,36 @@ export const useVirtualRows = (options: {
         return offset + moved;
       }
     });
+  const startIn = (view: HTMLElement) =>
+    (options.root()?.getBoundingClientRect().top ?? 0) +
+    view.scrollTop -
+    (view === document.documentElement ? 0 : view.getBoundingClientRect().top);
+  /** The list's width when it was measured last. */
+  let width = 0;
+  const turned = () => Math.abs((options.root()?.getBoundingClientRect().width ?? 0) - width) >= 0.01;
+  /**
+   * Reads where the list starts in its scroller. Only in the step that gives the list another width, as a record that
+   * opens beside it, the list makes up for a start that moved, as words above it that wrap now: the rows stay, and come
+   * back to their place with the old width. The browser does that for some lists (v2.css), but not past the end of the
+   * page; where the offset is no longer the one the rows were held at, it did, or a person scrolled. At any other time the
+   * list takes the new start as it is and moves nothing.
+   */
+  const locate = () => {
+    if (!scroller || !inSight()) return;
+    const start = startIn(scroller);
+    const moved = start - origin;
+    if (Math.abs(moved) < 0.01) return;
+    const at = before ?? retainedOffset ?? scroller.scrollTop;
+    const own = heldAt !== undefined && turned() && !untrack(restore) && (cutOff() || Math.abs(at - heldAt) < 1);
+    origin = start;
+    if (!own) return;
+    heldAt! += moved;
+    // an update of the rows that still runs goes on from there
+    if (before !== undefined) before += moved;
+    if (retainedOffset !== undefined) retainedOffset += moved;
+    scroller.scrollTop = heldAt!;
+    listMoved(options.root()!);
+  };
   const readPosition = () => {
     // out of sight the scroller shows other content: its offset is not the list's place
     const root = options.root();
@@ -755,8 +836,8 @@ export const useVirtualRows = (options: {
     const top = held[0];
     saved =
       top && (typeof top.key === "string" || typeof top.key === "number")
-        ? { offset: scroller.scrollTop, count: options.count(), row: top.key, at: scroller.scrollTop - origin - top.start }
-        : { offset: scroller.scrollTop, count: options.count() };
+        ? { offset, count: options.count(), row: top.key, at: (heldAt ?? offset) - origin - top.start }
+        : { offset, count: options.count() };
     return true;
   };
   const read = () => {
@@ -764,7 +845,12 @@ export const useVirtualRows = (options: {
     if (readPosition()) sync();
   };
   const schedule = () => {
-    if (!frame) frame = requestAnimationFrame(read);
+    // a cut offset is no place of the person's: the rows that stand lower are measured first, and the place is kept
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      if (cutOff() && measureWindow) measureWindow();
+      else read();
+    });
   };
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
@@ -805,7 +891,7 @@ export const useVirtualRows = (options: {
             scrolls(parent.parentElement);
           // Horizontal overflow computes vertical auto too; only constrained flex scrollports own later overflow, and the
           // panel of a popover: it slides in, so a place in the page measured on its way is wrong once it stands.
-          const viewport = parent.matches(".k2-scroll, .k2-dialog-body, .k2-pop, .k2-pop-body");
+          const viewport = parent.matches(".k2-scroll, .k2-dialog-body, .k2-pop, .k2-pop-body, .k2-icons-grid");
           if (scrolls(parent) && (tableViewport || viewport || overflowsVertically(parent, 1))) return parent;
           parent = parent.parentElement;
         }
@@ -825,6 +911,7 @@ export const useVirtualRows = (options: {
       let disconnect: (() => void) | undefined;
       let target: HTMLElement | Window | undefined;
       const onScroll = () => {
+        locate();
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
@@ -860,6 +947,37 @@ export const useVirtualRows = (options: {
         const y = event.clientY - box.top - scroller.clientTop;
         if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
       };
+      let placing = 0;
+      // What stands above the list in its scroller moves its start without a new size for the list. The start is read again
+      // then, so the next step that changes the list's width finds the one the page showed before it (`locate`). A
+      // ResizeObserver would not do: where another one changes such a box in its own delivery, the browser reports a loop.
+      let looking = 0;
+      const look = () => {
+        cancelAnimationFrame(looking);
+        looking = requestAnimationFrame(() => {
+          if (scroller && inSight() && Math.abs(startIn(scroller) - origin) >= 0.01) measure();
+        });
+      };
+      /** What changes the height of a box without a change in the page's elements. */
+      const SETTLED = ["transitionend", "animationend", "load"];
+      let watched: HTMLElement | undefined;
+      const watchAbove = () => {
+        above.disconnect();
+        for (const type of SETTLED) watched?.removeEventListener(type, look, true);
+        watched = scroller;
+        for (const type of SETTLED) watched?.addEventListener(type, look, true);
+        for (let element: HTMLElement | null = root; element && element !== scroller; element = element.parentElement) {
+          for (let box = element.previousElementSibling; box; box = box.previousElementSibling)
+            above.observe(box, { attributes: true, characterData: true, childList: true, subtree: true });
+          if (element.parentElement) above.observe(element.parentElement, { childList: true });
+        }
+      };
+      const above = new MutationObserver((changes) => {
+        if (changes.some(({ target }) => target.contains(root))) watchAbove();
+        look();
+      });
+      /** How far into the list each scroller stood that the list had before. */
+      const left = new WeakMap<HTMLElement, number>();
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
@@ -868,9 +986,20 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("wheel", abandon);
         target?.removeEventListener("touchmove", abandon);
         target?.removeEventListener("pointerdown", grabbed);
+        // near its top the list holds nothing, and the place of an earlier time is none either
+        if (scroller && heldAt !== undefined) left.set(scroller, heldAt - origin);
+        else if (scroller) left.delete(scroller);
         scroller = next;
+        // the offset of another scroller says nothing about this one, and nor does the start in it
+        heldAt = undefined;
+        origin = startIn(next);
+        // A narrow page scrolls as a whole, and the wide one its column again: the browser brings back the column's old
+        // offset, moved by what changed above the list in between. An offset just given to the list (`moved`) stays.
+        const was = given ? undefined : left.get(next);
+        if (was !== undefined && next.scrollTop > 0 && !restore()) next.scrollTop = origin + was;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
+        watchAbove();
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
         target.addEventListener("wheel", abandon, { passive: true });
@@ -882,14 +1011,16 @@ export const useVirtualRows = (options: {
         const shown = root.getClientRects().length > 0;
         if (shown) connect(chooseScroller());
         setVisible(shown);
-        if (!shown) held = [];
+        if (!shown) {
+          held = [];
+          heldAt = undefined;
+        }
         if (!shown || !scroller) return;
+        locate();
+        width = root.getBoundingClientRect().width;
         options.measure?.();
-        origin =
-          root.getBoundingClientRect().top +
-          scroller.scrollTop -
-          (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
         engine()?.refresh();
+        measured = true;
         read();
       };
       measureWindow = measure;
@@ -899,7 +1030,11 @@ export const useVirtualRows = (options: {
       const place = renamed ? undefined : mounted() ? placeOf(shownKey) : firstPlace();
       if (place) setRestore(place);
       if (!restore() && !renamed) setRestore(initialPlace());
-      const stop = core?.subscribe(sync);
+      // rows drawn by a new window are held at once: by the start from before they would be held at a wrong place
+      const stop = core?.subscribe(() => {
+        locate();
+        sync();
+      });
       measure();
       setMounted(true);
       window.addEventListener("pagehide", save);
@@ -912,7 +1047,6 @@ export const useVirtualRows = (options: {
       // as they are. A list that shows again stands there already with the window it kept; when it comes back to the
       // place stored under its name (a record's tab back to its list), the scroller goes there in this delivery: an
       // offset moves no box, and it is the offset that window was drawn for.
-      let placing = 0;
       const observer = new ResizeObserver(() => {
         const back = restore();
         if (back && scroller && !visible() && root.getClientRects().length > 0) scroller.scrollTop = back.offset;
@@ -933,9 +1067,6 @@ export const useVirtualRows = (options: {
           if (scroller) disconnect = core?.connect(scroller);
           // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
           for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
-          // what stands above the list in its column (its tiles, its search) moves its start without a new size for it
-          for (const box of root.closest(".k2-scroll")?.querySelectorAll(":scope > :is(.k2-above, .k2-filters)") ?? [])
-            observer.observe(box);
         };
       });
       /**
@@ -948,13 +1079,17 @@ export const useVirtualRows = (options: {
         const row = element?.closest<HTMLElement>("[data-virtual-index]");
         return row && root.contains(row) ? row : undefined;
       };
+      /** Holds the focused row, unless the start of the list just moved: who moves the offset for that compares it first. */
+      const refocused = () => {
+        if (scroller && Math.abs(startIn(scroller) - origin) < 0.01) hold();
+      };
       const focusIn = (event: FocusEvent) => {
         const row = owner(event.target);
         // the focus landed outside the rows: a pin kept for a closing popup goes now
         if (!row) return setFocus(undefined);
         const index = Number(row.dataset.virtualIndex);
         setFocus({ index, key: options.key?.(index) });
-        hold();
+        refocused();
       };
       const focusOut = (event: FocusEvent) => {
         if (recycling || owner(event.relatedTarget)) return;
@@ -965,7 +1100,7 @@ export const useVirtualRows = (options: {
         queueMicrotask(() => {
           if (owner(document.activeElement)) return;
           setFocus(undefined);
-          hold();
+          refocused();
         });
       };
       // on the document: the focus in a row's popup at the page's end is outside the list
@@ -985,7 +1120,10 @@ export const useVirtualRows = (options: {
         save();
         if (frame) cancelAnimationFrame(frame);
         cancelAnimationFrame(placing);
+        cancelAnimationFrame(looking);
         observer.disconnect();
+        above.disconnect();
+        for (const type of SETTLED) watched?.removeEventListener(type, look, true);
         disconnect?.();
         stop?.();
         target?.removeEventListener("scroll", onScroll);
@@ -1013,7 +1151,7 @@ export const useVirtualRows = (options: {
     // Keep its pending offset across that update. WebKit may already have clamped scrollTop.
     before = untrack(() => {
       if (!held.length || !scroller || !inSight()) return;
-      return recycling && retainedOffset ? retainedOffset : scroller.scrollTop;
+      return recycling && retainedOffset ? retainedOffset : standing();
     });
   });
   createEffect((previous: { at: number[]; last: number; end: number } | undefined) => {
@@ -1040,12 +1178,16 @@ export const useVirtualRows = (options: {
         setSnapshot(core.items());
         return;
       }
+      if (held.length) locate();
       const offset = keep();
       before = undefined;
+      // none of the held rows is left, so there is no place to come back to either
+      if (offset === undefined) heldAt = undefined;
       // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
       // sets it again once the window stands
       if (scroller && offset !== undefined && scroller.scrollTop !== offset) scroller.scrollTop = offset;
       engine()?.refresh();
+      measured = true;
       sync();
       if (offset !== undefined) retainedOffset = offset;
       hold(offset);
@@ -1228,6 +1370,18 @@ export const useVirtualRows = (options: {
       queueMicrotask(() => {
         if (!visible()) measureWindow?.();
       });
+    },
+    /** The offset that is set again once the rows that change now have settled. */
+    pending: () => (recycling ? retainedOffset : undefined),
+    /**
+     * The list stands elsewhere in its column, or another box scrolls it, now at `offset`. It takes its place from there at
+     * once: until the next frame it would draw the rows of the place before.
+     */
+    moved: (offset: number) => {
+      given = true;
+      measureWindow?.();
+      given = false;
+      if (recycling) retainedOffset = offset;
     },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,

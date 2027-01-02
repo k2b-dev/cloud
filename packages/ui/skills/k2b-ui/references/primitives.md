@@ -66,7 +66,13 @@ and the active dialog share a scroll region.
 
 Use a regular List with `Row select={{ mode: "row", selected, onChange }}` to let
 the checkbox cover the row. Put a named `Button icon="chevron-right"` in `end`
-for details. A listbox option cannot contain another control. Keep the selection
+for details. A button, a menu or a link in the row keeps its own press, and every
+other place of the row chooses it. What is seen of a control always belongs to
+that control. Its area is 40 px wide and high where nothing stands beside it, and
+less where another control leaves less room: two controls right above each other
+share the height of the row, so put a second one in `end`. A press on a disabled
+button does nothing. A listbox option cannot
+contain another control. Keep the selection
 in `createCollectionSelection({ checklist: true, ids })`. The presentation alone
 never changes what a press does.
 
@@ -275,16 +281,30 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line draws its own copy. Not for a pane whose content scrolls itself (a
   large table), and not in a phone's sheet (`phone="sheet"`), whose head
   stays with its grip. Recipe: `record-scroll.tsx`.
-  A pane whose column is a table that scrolls itself (`Table virtual` or
-  `Table sticky`) under a `RecordHead` needs no prop: on a wide screen the
-  head gives way to the rows as they scroll, pixel for pixel, down to its
-  line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
-  fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
-  pane's `status` and the column head stand under it. The server's page and
-  the first frame keep the whole head; with less motion a wide screen keeps
-  it. On the phone the head, its tabs, the `status` and the way back scroll
-  away with the rows, pixel for pixel, and come back (also with less
-  motion: it follows the finger).
+  A `Table sticky`, or a `Table virtual` alone in the column, under a
+  `RecordHead` scrolls itself and needs no prop: on a wide screen the
+  head gives way to the rows as they scroll, pixel for pixel, down to
+  its line of 60 px (sign, name, deeds; the quiet line, facts, problem
+  and note fade out, the sign goes to 32 px, the name to 16 px). Its
+  `tabs`, the pane's `status` and the column head stand under it. The
+  server's page and the first frame keep the whole head; with less
+  motion a wide screen keeps it. On the phone the head, its tabs, the
+  `status` and the way back scroll away with the rows, pixel for pixel,
+  and come back (also with less motion: it follows the finger). Other
+  content in the column, such as a search field or a notice above a
+  `Table sticky`, moves up with the head's lower edge and stays, so the
+  rows can be read in a low window too. A `Table virtual` beside other
+  content scrolls with the column: the head stays whole on a wide screen
+  and scrolls away on the phone. With two large tables in one column
+  each `Table sticky` scrolls in its own part, which has room for at
+  least four rows, and each `Table virtual` stands in full height and
+  scrolls with the column; the head then stays whole on a wide screen
+  and scrolls away with the column on the phone. The pane reads
+  all that from the layout while the page is open: the head can arrive
+  after the table or change to another record's, and what is hidden or
+  has no height does not count. The column head and the group's row stay
+  in view either way, and content that comes or goes above scrolled rows
+  moves none of them.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -305,7 +325,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   in the main column's head or status row changes the stacked form: the
   column opens as a drawer from the end, on the phone as a sheet.
   The head, status, content and foot move together and retain their state.
-  Close with the × button or Escape. After a successful choice, call
+  Close with the × button or Escape; it closes by itself only when the
+  split has room for the column again. The button may stand in the "…" of
+  its bar: the column opens from there and hands the focus back to it.
+  After a successful choice, call
   `closeSide(event.currentTarget)` or pass a ref inside the context column.
   This leaves a column beside the main pane in place.
 - A detail that grows on a large screen is the same part: under the
@@ -602,12 +625,17 @@ For day, week and year views, or to create events by dragging over free time,
 use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 
 - Give each event a unique `id`, `title` and `start` (date key, local wall
-  time or instant). A date key defaults to `allDay`. The optional `end` is
-  exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
+  time or instant). A date key defaults to `allDay`. With `allDay: false` it
+  is an entry of that day without a time, such as a delivery or a deadline:
+  no time and no "All day" appear, and it stands after the all-day entries
+  and before the timed ones. The optional `end` is exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
 - `onDayActivate(date)` receives a date key. An event opens its `href`
   or calls `onEventActivate(event)`. `selected` is the open event's ID.
   `renderEvent(event)` supplies inline title content without controls.
   App actions belong in `toolbar`, editing in the app.
+- The names of the weekdays stay below the month line while the page, pane
+  or dialog scrolls. On a phone, one `toolbar` button with a symbol and up to
+  12 letters stays on that line; without room it drops the symbol.
 - A day shows three events and a button for all of them. Below 800 px
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
@@ -855,7 +883,10 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and the title breaks only when it is longer than its part.
   Follow [row wrapping](look.md#4-rows-keep-one-height). Keep the full
   accessible name even when a fixed slot truncates it.
-- Without `end`, `marks` appear at the end of line two in a two-line row.
+- Without `end`, `marks` appear at the end of line two in a two-line row. While
+  they hold nothing (`marks={late && <Chip>…</Chip>}`), line two uses the whole
+  width. A `Tools` or an `Inline` with nothing in it draws nothing and counts as
+  nothing, here and in every other place.
   Reserve a third line only when content needs it.
 - `states` (chips that must be read whole, such as the checks of a domain:
   colour, symbol, word): under the lines on the title's text edge; they
@@ -1420,6 +1451,8 @@ A value may be an action: a text `Button`, or a `Menu` named by the current
 value, both with `flush`, alone or in an `Inline`. Its words stand on the
 label's baseline and the row keeps its 32 px. On a touch screen it takes a
 tap on 44 px; the row is that high only where the label stands beside it.
+A linked value is 44 px high on a touch screen too, and its first line stands
+on the label's baseline.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID, an address) in monospace, broken after its
@@ -1445,7 +1478,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, for what belongs to the app), `href`
-(underlined words that lead somewhere; blue is only for the main action),
+(words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
@@ -1453,12 +1486,15 @@ table in a list of names), `wideOnly` (words the phone leaves out, such as
 a count beside a head's actions; never the only place of what a person
 needs).
 Every value that refers to a person, place, document or other destination
-uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
-an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
-suppresses the underline until hover/focus: keep a value link to words
-when it must stay underlined. No `Text href` inside a linked `Row` or
+uses `Text href`: it renders an `a` and keeps the surrounding ink. Its place
+decides whether the line under it shows at rest: not when the link stands
+alone, always in a sentence ([content links](look.md#content-links)). A
+`Text` around the link, such as one for its weight, changes nothing. Any other
+element beside the link counts as words, even an empty one. Do not
+add a blue tone, a line or a rule that hides one. A link that leads with its
+`Mark` counts as alone everywhere. No `Text href` inside a linked `Row` or
 `Cells.Cell`; each thing is linked once per screen. Overview numbers use
-a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+a quiet “›” only for a target elsewhere.
 A state word, `Chip` or count with a state tone is not a reference: keep
 its dot and word in their tone, without `Text href`; the tile/head links.
 A standalone `Text href` in a column, its `Inline` row or a `Facts` value
@@ -2101,13 +2137,25 @@ For mutation outcomes follow [Changes](data.md#changes).
   change and unmount the field when the visit ends, including on loss of
   visibility in a protected session. A signature alone proves no identity.
 - `IconInput` in a `Field` or `Setting` selects one Tabler icon by name.
-  The built-in catalogue sends its full class, such as `"ti ti-book"`, to
-  `onChange`. Clearing sends `null`. Set `clearable={false}` to keep a choice.
+  It sends its full class, such as `"ti ti-book"`, to `onChange`. Clearing
+  sends `null`. Set `clearable={false}` to keep a choice. It suggests 338
+  icons with German and English words; the search also finds every other
+  icon of the font, and "All icons" opens the whole list in the same
+  window. `recent` takes the classes chosen last, the newest first, for one
+  line above the suggestions; the application stores them.
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. A phone
   opens a sheet. Search, arrow keys and Enter work in either layout.
   In a `Popover` the picker takes the place of the content, with an arrow
   back, and no second window opens. Set nothing for it.
+- `IconPicker`: the same picker without a field, for a panel of your own,
+  such as a tab beside an `EmojiPicker`: `value`, `onPick(value)` with the
+  full class, `recent`. It fills its container (at least 320 px) and
+  closes nothing: close the panel in `onPick`, and move the focus to its
+  search when the panel opens. Escape leads back from "All icons", then
+  clears the search; only the next one reaches your panel.
+- A server checks a chosen icon with `isIconName("book")` from
+  `@k2b/ui/icon-names`. It takes the bare name, without `ti ti-`.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
@@ -3357,4 +3405,4 @@ The workspace supplies its own detail motif. Leave quiet lines to the shared con
 
 ### Retain pane and table widths
 
-Give `Pane.Split` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed panes keep their own widths.
+Give `Pane.Split` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. In such a page a column may be an island of its own: its line moves the same, the width stays when the island draws it again, and a line with no column to move shows no grip. Prefer an island over a `.client.tsx` there; the server counts no room for a column it does not draw. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed panes keep their own widths.

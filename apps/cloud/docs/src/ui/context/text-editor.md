@@ -45,9 +45,79 @@ set through `mode="source"` or opened by **Check Markdown**, shows a switch
 back to the formatted view. Neither view rewrites the document.
 `mode="plain"` shows unformatted text.
 
-Click a table cell to type. Tab and Shift+Tab move between cells; Tab from the
-last cell appends a row. Enter moves down, appends from a nonempty last row,
-or leaves an empty last row. Escape returns to the text after the table.
+One click selects a table cell, and typing replaces its content. A second
+click, a double click, Enter or F2 opens the cell with the caret in its text.
+These keys work in a table:
+
+| Key | Cell selected | Typing over a cell | Cell open |
+| --- | --- | --- | --- |
+| Arrow keys | Next cell; from the first or last row into the text | Finish and go to the next cell | Move in the text |
+| Shift+Arrow | Select several cells | Select letters | Select letters |
+| Ctrl/⌘+Arrow | Edge of the table | Move in the text | Move in the text |
+| Home, End | First or last cell of the row | Move in the text | Move in the text |
+| Tab, Shift+Tab | Next or previous cell | Finish and go on | Finish and go on |
+| Enter | Open the cell | Finish and go down | Finish and go down |
+| Delete, Backspace | Empty the selected cells | Delete a letter | Delete a letter |
+| Ctrl/⌘+A | Select the table | Select the text | Select the text |
+| Escape | Go to the text below the table | Bring the old content back | Bring the old content back |
+
+Tab from the last cell adds a row, above a row of totals. Dragging also selects
+several cells. Copy, cut, paste and Delete work on all of them. Copied cells
+hold their text for a spreadsheet and keep their formulas for a table in the
+editor. A paste that is larger than the table adds rows and columns. Writing in
+one cell is one undo step. Bold, italic and the other inline formats apply to
+the whole content of the selected cells, or to the letters selected in an open
+cell. Escape keeps what somebody else wrote in the cell meanwhile.
+An open cell is open again after undo, a search or a menu of the toolbar.
+
+What a person types stays with its cell when its row or column moves, also when
+somebody else moves it, once or several times. The editor follows a cell only
+while it is certain which one it is. Otherwise `onRecovery` receives the whole
+text a moment after the last letter, and `onError` receives `cellRemoved`. This
+happens when:
+
+- somebody deletes the cell, its row, its column or its table;
+- rows and columns move in one single change, so nothing around the cell stays;
+- somebody writes in the same row or column in the change that moves it, or in
+  the cell itself while the person's last letters are on their way;
+- the cells around it are empty, so nothing tells its new place from another one;
+- several moves meet while the last letters are on their way, and some of them do
+  not reach the cell;
+- the part of the editor that loads later is not there yet. Then the last letters
+  can also stay beside the text of a neighboring cell.
+
+In all these cases, only letters that this person typed leave the note. The
+words that the cell held before stay there, and so does what others wrote in it.
+If the editor does not know which letters are theirs, for example after an undo,
+it takes out nothing. The text then stands in the note and in `onRecovery`.
+
+When several moves overlap with letters on their way, the server can copy a part
+of them into another place before the rest arrives. The editor takes such parts
+out where it knows them. If it cannot place every letter, `onRecovery` receives
+the whole text, and parts of it can stay in the table. The message says so.
+
+When the text came back, Tab and Enter go on in the table from where the cell
+was, so the next word goes into a cell. An arrow key selects the cell that stands
+there now. If the table is gone, these keys lead into the text, also when another
+table stands next to it. Until the part of the editor that loads later is there,
+they can lead to the first cell of a table or to the notice.
+
+The editor never selects a neighboring cell in place of one that is gone. It
+moves the selection by itself in two cases, and only if the person has not
+pressed or typed anything since:
+
+- after an undo or redo, to the cell that it changed;
+- after an action of the menu or a paste that adds a column, to its result.
+
+What a person types while such a paste is on its way to the server waits, and
+then goes into the cell where they typed it. If they typed it over a pasted cell,
+the paste stays and `onRecovery` receives the text.
+
+A person who had only selected the cell and types nothing gets no message.
+Letters that wait for the person's own move of a row or a column go into the
+cell when the move is done. They come back in the same way if the cell holds
+something else by then, or if the editor became read-only.
+
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
 Alt+ArrowUp/ArrowDown moves the active row; Alt+ArrowLeft/ArrowRight moves its
@@ -84,6 +154,10 @@ paragraphs when the host leaves room for the grip gutter.
 **Show as table** returns to the cell at the source caret after confirmation.
 Invalid or stale drafts remain editable and copyable. A collaborative host must
 authorize structural source changes; ordinary cell edits use its text binding.
+
+Text next to a table stays text: when a person types, pastes or deletes there,
+the editor keeps an empty line between the text and the table. That includes a
+line that begins with `|`.
 `host.tabMovesFocus()` lets a host preserve a personal Tab-for-focus preference.
 
 Paste tab-separated cells from a spreadsheet or an HTML table. The first row
@@ -101,11 +175,30 @@ HTML paste preserves paragraphs, nested lists and literal Markdown characters
 from the copied text. Ordinary lists stay compact; multiple paragraphs within
 one item retain their paragraph breaks. The cursor scrolls into view after paste.
 
-The HTML sanitizer starts loading when the editor receives focus. A paste that
-arrives before loading finishes follows its original position through typing
-and unrelated edits. If its selected text is replaced, the person moves the
-selection or focus, editing becomes unavailable, or loading fails, the editor
-keeps the pasted text in its copyable recovery surface.
+The HTML sanitizer, the conversion of pasted tables, and the menu actions and
+formats of a table are not in the editor's first part. They start loading when
+the page is loaded and shows a table, or when the editor receives focus.
+Selecting cells, typing, every key that moves between cells, and a new row at
+the end work before that. Until then a second click opens a cell with the caret
+at its end.
+
+A paste that arrives before loading finishes follows its original position
+through typing and unrelated edits. If its selected text is replaced, the person
+moves the selection or focus, or editing becomes unavailable, the editor keeps
+the pasted text in its copyable recovery surface, and the person can type on. It does the same if the person
+types in the selected cell first, or if anything in the table changes while a
+paste waits to go over cells. If loading fails, it does the
+same for HTML and for a paste into a table; plain text goes into the prose as it
+is. Pasted images without text do not wait. Files in a paste that waits reach
+`onDroppedImages` and the `paste` listeners of the page around the editor once,
+whatever becomes of the text. A menu action or a format waits as well, and
+follows the selected cell when somebody else changes the table
+meanwhile. A format goes around what the person types while it waits. The menu
+action does not run then. It calls `onError` with `structureFailed`, as both do
+if loading fails or the person selects another cell first, and the next attempt
+loads again. A row or column that somebody else moves before loading finishes
+counts as deleted while a person writes in it: the text comes back through
+`onRecovery`.
 
 Pasting code into a fenced,
 indented or inline code region preserves the clipboard's plain text, including
@@ -153,7 +246,9 @@ A collaborative host supplies these members in `host`:
   that cell after the confirmed replacement. Without this
   method, structural drafts remain local with a visible explanation.
 
-Cell focus does not set CodeMirror's `view.hasFocus`. A collaboration adapter
+Each table has one input field, which lies over the selected or open cell and
+keeps the focus. The cells are only drawn, so an extension must not write into
+them. Cell focus does not set CodeMirror's `view.hasFocus`. A collaboration adapter
 uses `host.onCellSelection(selection)` to publish the cell's mapped source
 selection; `null` means cell editing ended. The adapter then restores its
 normal prose focus behavior. Binding `view.state.selection` alone is not
@@ -249,11 +344,13 @@ authorization.
 The length limit refuses only edits that make an over-limit text longer, so a
 text above the limit can still be shortened.
 
-If a cell disappears during composition, an unmaterialized cell loses its
-position after another edit, or the length limit rejects input,
+If somebody else removes the cell while a person writes in it, or the length
+limit rejects input,
 the editor preserves that input in a read-only field for copying. Closing a
-notice does not discard it. Editing pauses until the person has copied and
-dismissed the preserved input, so another rejected edit cannot overwrite it.
+notice does not discard it. The person can go on writing meanwhile, and input
+that has to be preserved later is added below the first. Only after the length
+limit rejected input, editing pauses until the person has copied and dismissed
+it, because every further letter would be rejected as well.
 
 `onReady` receives the engine controller after mount. UI labels and inserted column names inherit the
 UI locale. Direct engine consumers can supply `textEditorFormatLabels.of({
@@ -272,8 +369,10 @@ server authorization, convergence checks or send ordering.
 Supply a descriptive `label`; the editor uses it as the accessible name of
 its text input. Formatting controls have labels, and the source view's switch
 back exposes its selected state. Table cells support the keyboard navigation described
-above; the context-menu key or Shift+F10 opens the cell menu, and each cell
-announces that key through `aria-keyshortcuts`. Tab from prose leaves the editor.
+above; the context-menu key or Shift+F10 opens the cell menu. The input field
+of the table says the column, the row and the content of the selected cell, and
+says them again when the selection moves. In a read-only table each cell
+announces the menu key through `aria-keyshortcuts`. Tab from prose leaves the editor.
 
 Loading and recovery messages use status regions. Rejected input remains in
 a read-only field so the person can copy it before continuing. Keep the
@@ -290,5 +389,5 @@ binding or controller. Unmounting the component destroys its editor. Direct
 `createTextEditor` consumers must call `destroy` themselves.
 
 The component inherits the UI locale and light or dark theme. A browser
-module can load lazily without loading the editor on other pages. HTML paste
-loads its sanitizer on demand, as described above.
+module can load lazily without loading the editor on other pages. The
+sanitizer and the menu actions of a table load on their own, as described above.

@@ -184,3 +184,125 @@ domTest.each(["before", "after"] as const)(
     }
   },
 );
+
+/** Open notices. A dismissed one stays until its exit ends, marked `data-closing`. */
+const notices = (dom: ReturnType<typeof createDomTestHarness>) => dom.document.querySelectorAll("[data-k2b-toast]:not([data-closing])");
+/** Parts whose code fails until the test lets it through, with no notice from an earlier test on the page. */
+const cutParts = async () => {
+  const { onDemandView } = await import("./on-demand");
+  const { toast } = await import("@k2b/ui");
+  toast.dismissAll();
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const cut = () => {
+    let offline = true;
+    const part = onDemandView(async () => {
+      if (offline) throw new Error("offline");
+      return { Field };
+    });
+    const show = (root: HTMLElement) =>
+      render(
+        () => (
+          <part.View name="note" pending={(failed) => <p>{failed() ? "Not available" : "Waiting"}</p>}>
+            {(loaded) => <loaded.Field />}
+          </part.View>
+        ),
+        root,
+      );
+    const online = () => {
+      offline = false;
+    };
+    return { ...part, show, online };
+  };
+  const restore = () => {
+    toast.dismissAll();
+    warned.mockRestore();
+  };
+  return { cut, restore, close: () => toast.dismissAll() };
+};
+
+domTest("the notice goes when loading ahead brings the code, and a load that fails again adds none", async () => {
+  const dom = createDomTestHarness();
+  const { cut, restore } = await cutParts();
+  const part = cut();
+  const dispose = part.show(dom.root);
+  try {
+    await tick();
+    expect(dom.root.textContent).toBe("Not available");
+    const [notice] = notices(dom);
+    await part.preload();
+    await tick();
+    expect([...notices(dom)]).toEqual([notice!]);
+    part.online();
+    await part.preload();
+    await tick();
+    expect(dom.root.querySelector("form")).not.toBeNull();
+    expect(notices(dom)).toHaveLength(0);
+  } finally {
+    dispose();
+    restore();
+    await dom.cleanup();
+  }
+});
+
+domTest("the notice goes when loading ahead brings the code of a part that was closed, and nothing opens", async () => {
+  const dom = createDomTestHarness();
+  const { cut, restore } = await cutParts();
+  const part = cut();
+  const dispose = part.show(dom.root);
+  try {
+    await tick();
+    expect(notices(dom)).toHaveLength(1);
+    dispose();
+    part.online();
+    await part.preload();
+    await tick();
+    expect(dom.root.innerHTML).toBe("");
+    expect(notices(dom)).toHaveLength(0);
+  } finally {
+    restore();
+    await dom.cleanup();
+  }
+});
+
+domTest("a part takes away only its own notice", async () => {
+  const dom = createDomTestHarness();
+  const { cut, restore } = await cutParts();
+  const [earlier, later] = [cut(), cut()];
+  const disposes = [earlier, later].map((part) => part.show(dom.root.appendChild(dom.document.createElement("div"))));
+  try {
+    await tick();
+    expect(notices(dom)).toHaveLength(1);
+    earlier.online();
+    await earlier.preload();
+    await tick();
+    expect(notices(dom)).toHaveLength(1);
+  } finally {
+    for (const dispose of disposes) dispose();
+    restore();
+    await dom.cleanup();
+  }
+});
+
+domTest("a part that failed earlier and left the page does not hold a later part's notice", async () => {
+  const dom = createDomTestHarness();
+  const { cut, restore, close } = await cutParts();
+  const [gone, later] = [cut(), cut()];
+  const leave = gone.show(dom.root);
+  let dispose = () => {};
+  try {
+    await tick();
+    close();
+    leave();
+    dispose = later.show(dom.root);
+    await tick();
+    expect(notices(dom)).toHaveLength(1);
+    later.online();
+    await later.preload();
+    await tick();
+    expect(notices(dom)).toHaveLength(0);
+  } finally {
+    dispose();
+    restore();
+    await dom.cleanup();
+  }
+});

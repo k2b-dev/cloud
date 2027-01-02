@@ -254,6 +254,37 @@ test("a late neighbouring edit does not restore an already undone own-only colum
   }
 });
 
+test("a change says that it is an undo or a redo of this person, and no other one does", async () => {
+  const f = await fixture();
+  const { own, peer } = f;
+  const told: boolean[] = [];
+  const tell = () => void told.push(own.history.isUndoing());
+  const next = () => told.splice(0);
+  own.text.observe(tell);
+  try {
+    await f.action(own, "colLeft");
+    expect(next()).toEqual([false]);
+    await f.action(peer, "colRight", 1);
+    expect(next()).toEqual([false]);
+    const undo = own.history.undo();
+    // It is on its way and has not changed anything yet.
+    expect([own.history.hasPending(), own.history.isUndoing()]).toEqual([true, false]);
+    await undo;
+    expect(next()).toEqual([true]);
+    await own.history.redo();
+    expect(next()).toEqual([true]);
+    own.text.insert(T.gridLine(T.findTables(own.text.toString())[0]!, 1)!.cells[0]!.from, "mine");
+    expect(next()).toEqual([false]);
+    await f.publish();
+    await own.history.undo();
+    expect(next()).toEqual([true]);
+    expect(own.history.isUndoing()).toBe(false);
+  } finally {
+    own.text.unobserve(tell);
+    f.destroy();
+  }
+});
+
 test("provider echo filtering sends only ordinary typing, never a structural inverse or session marker", async () => {
   const f = await fixture();
   const { own, peer } = f;

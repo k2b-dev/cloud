@@ -6,6 +6,7 @@ import { Field, Select } from "../v2/controls";
 import { DateInput, DateTimeInput } from "../v2/date-controls";
 import { FileDrop } from "../v2/file-drop";
 import { elementHost, emit, german, locale } from "./host";
+import { fieldInternals } from "./internals";
 
 type Value = string | string[] | File[];
 const stringOf = (value: Value) => (typeof value === "string" ? value : "");
@@ -24,7 +25,7 @@ export const fieldNames = [
 export function fieldElement() {
   return class extends elementHost() {
     static formAssociated = true;
-    internals = this.attachInternals();
+    internals = fieldInternals(this);
     current?: Value;
     defaultValue: Value = "";
     update?: (value: Value) => void;

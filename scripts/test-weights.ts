@@ -60,7 +60,7 @@ const github = (args: string[]): string => {
  * A job log holds colors, and a newer `gh` prints such a response only with an option that an older one does not know.
  * So `gh` only signs in here. The token goes to the API alone, never on to the storage it redirects the log to.
  */
-export const readJobLog = async (id: number): Promise<string> => {
+const readJobLog = async (id: number): Promise<string> => {
   const token = github(["auth", "token"]).trim();
   const api = process.env.GITHUB_API_URL || "https://api.github.com";
   let response: Response;

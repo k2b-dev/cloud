@@ -11,11 +11,8 @@ import type { LookPicker, NoteLookStore } from "./note-look";
 export function NoteSymbolGlyph(props: { icon: string | null | undefined; fallback?: string }) {
   const symbol = () => parseNoteIcon(props.icon);
   return (
-    <Show when={symbol()} fallback={props.fallback ? <i class={props.fallback} /> : null}>
-      {(shown) => {
-        const current = shown();
-        return current.kind === "emoji" ? <span class="nb-emoji">{current.emoji}</span> : <i class={`ti ti-${current.name}`} />;
-      }}
+    <Show when={symbol()} keyed fallback={props.fallback ? <i class={props.fallback} /> : null}>
+      {(shown) => (shown.kind === "emoji" ? <span class="nb-emoji">{shown.emoji}</span> : <i class={`ti ti-${shown.name}`} />)}
     </Show>
   );
 }

@@ -57,7 +57,7 @@ type Watched = {
 export const submenus = new WeakMap<Element, () => readonly MenuEntry[]>();
 
 /** What stands after the "…" that takes the folded buttons without folding itself (fold-measure.ts). */
-const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]';
+const neverFolds = '[data-variant="primary"], [data-floats], [data-closes], [aria-haspopup]:not([data-opens-side])';
 /** Whether a part is listed in the "…": a button of `foldable`, or the menu of an action with further choices. */
 const folds = (part: Element) => part.matches(foldable) || submenus.has(part);
 
@@ -232,7 +232,7 @@ const handTwin = () => {
   if (active && active !== gone && active !== document.body && !active.contains(gone)) return;
   const entry = [...watched].find((one) => one.bar.contains(gone));
   if (!entry) return;
-  [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} [aria-haspopup]`)]
+  [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} [aria-haspopup]:not([data-opens-side])`)]
     // a menu that is itself the twin (an action with `items`) is no "…"
     .filter((more) => !more.matches("[data-floats]") && more.getClientRects().length > 0)
     .at(-1)

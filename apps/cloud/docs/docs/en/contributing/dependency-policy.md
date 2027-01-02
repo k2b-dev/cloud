@@ -56,8 +56,7 @@ regression checks before including it in another group.
 `@tabler/icons-webfont` in `@k2b/ui` draws the icon font, and `@tabler/icons` in
 `@k2b/cloud` holds the single drawings. Update both to the same version;
 `packages/cloud/scripts/tabler-drawings.test.ts` checks it. Then write the list of
-icon names again with
-`bun apps/cloud/services/notebooks/scripts/tabler-names.ts --write`.
+icon names again with `bun packages/ui/scripts/icon-names.ts --write`.
 
 ## Root overrides
 

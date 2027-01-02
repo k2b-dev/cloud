@@ -15,11 +15,13 @@ let fixture: Awaited<ReturnType<typeof aiAreaBrowserFixture>>;
 let page: Page;
 let errors: string[];
 const catalog = aiFixtureCatalog();
-const conflict = (current: unknown) => ({
+/** `provider` runs the model that `current` is or belongs to. */
+const conflict = (current: unknown, provider?: unknown) => ({
   code: "conflict",
   current,
   changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
   changedAt: "2026-10-27T17:42:00.000Z",
+  provider,
 });
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -394,6 +396,8 @@ test("provider conflicts render, merge and discard without reading a cleared acc
   await page.getByRole("textbox", { name: /^Name/ }).fill("My connection");
   await save();
   await button("Merge and save").click();
+  // the address is another one, so the change waits for the next save
+  await save();
   await button("Discard my changes").waitFor();
   await button("Discard my changes").click();
   expect(await page.getByRole("textbox", { name: /^Name/ }).inputValue()).toBe(provider.label);
@@ -415,7 +419,7 @@ test.each([false, true])("model merges forward cache prices for server normaliza
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   await page.getByRole("textbox", { name: /^Display name/ }).fill("My model");
@@ -590,12 +594,15 @@ test.each([false, true])("variant merge forwards price overrides for server norm
     requests.push(route.request().postDataJSON());
     await json(
       route,
-      conflict({
-        ...variant,
-        revision: 4,
-        hint: "Remote hint",
-        pricing: { inputPerMillion: 2, outputPerMillion: 3, cacheReadPerMillion: 0.2 },
-      }),
+      conflict(
+        {
+          ...variant,
+          revision: 4,
+          hint: "Remote hint",
+          pricing: { inputPerMillion: 2, outputPerMillion: 3, cacheReadPerMillion: 0.2 },
+        },
+        catalog.providers[0],
+      ),
       409,
     );
   });
@@ -745,7 +752,7 @@ test("model conflict retry keeps edited icon and principal grants", async () => 
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}&state=modeldraft`);
   await page.getByRole("radio", { name: "Provider mark", exact: true }).check();
@@ -822,7 +829,7 @@ test("model conflict retry retains a locally changed access mode", async () => {
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   await page.getByRole("radio", { name: "Only selected people and groups", exact: true }).check();

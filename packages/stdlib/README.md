@@ -37,6 +37,8 @@ The SolidJS helpers need SolidJS 1.9. They do not work with SolidJS 2.
 
 The split is by **runtime requirement**, not import preference: `browser` modules touch DOM/OPFS/BroadcastChannel and would crash in Bun/Node if imported from the root entry. Use the subpath that matches the environment you're targeting.
 
+The scripts start in Safari 15.4 and later; the look is only tested in current browsers. ZIP archives, `compress` and `decompress` need Safari 16.4, and `OPFS.write` and `kvStore` need Safari 26.
+
 DATEV also supports writing and reading Debitoren/Kreditoren and German account
 labels, including CP1252 imports and per-row diagnostics. See
 [DATEV master data](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data).

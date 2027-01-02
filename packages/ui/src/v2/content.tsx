@@ -27,6 +27,7 @@ import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { wireSegmentedGlide } from "../internal/segmented-glide";
+import { signParts } from "../internal/words";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -55,7 +56,9 @@ import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { GroupSums, type SumColumn, sumIds, sumPlace, sumRules } from "./group-sums";
+import { holdsContent } from "./holds-content";
 import { linkOr } from "./link";
+import { linkAlone } from "./link-alone";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
@@ -104,7 +107,11 @@ export type TextProps = {
    * readable at 4.5:1 on the surface and on the app's tint: for what belongs to the app.
    */
   tone?: Status | "ai" | "draft" | "app";
-  /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
+  /**
+   * The words lead to this page and keep the ink of the text (blue is only the main action). In a sentence they are
+   * underlined. A link that stands alone, such as a fact or a name in a head, shows its line under the pointer and
+   * with the focus. The place decides; only an element of the application says it itself (`data-link-alone`).
+   */
   href?: string;
   onNavigate?: OnNavigate;
   /** With `href`: the page opens in a new tab, so a form beside the words keeps what was filled in (terms to accept). */
@@ -141,7 +148,8 @@ export const Text = (props: TextProps) => {
   // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
   // read once, when the Text is made)
   const icon = props.icon;
-  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  const words = resolveChildren(() => props.children);
+  const content = icon === undefined ? words : () => [<Icon name={icon} tone="subtle" />, words()];
   return (
     <Dynamic
       component={linkOr(props.href, "span")}
@@ -157,6 +165,7 @@ export const Text = (props: TextProps) => {
       data-mono={props.mono ? "" : undefined}
       data-icon={icon ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
+      data-links={linkAlone(words())}
     >
       {content()}
     </Dynamic>
@@ -303,19 +312,26 @@ export type InlineProps = {
 
 /**
  * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
- * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
+ * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end. With
+ * nothing in it (`{open && <Chip/>}`) it draws nothing.
  */
-export const Inline = (props: InlineProps) => (
-  <div
-    class="k2-inline"
-    data-k2-part="Inline"
-    data-flow={props.flow}
-    data-wrap={props.wrap || props.flow ? "" : undefined}
-    data-loose={props.loose ? "" : undefined}
-  >
-    {props.children}
-  </div>
-);
+export const Inline = (props: InlineProps) => {
+  const content = resolveChildren(() => props.children);
+  return (
+    <Show when={holdsContent(content)}>
+      <div
+        class="k2-inline"
+        data-k2-part="Inline"
+        data-flow={props.flow}
+        data-wrap={props.wrap || props.flow ? "" : undefined}
+        data-loose={props.loose ? "" : undefined}
+        data-links={linkAlone(content())}
+      >
+        {content()}
+      </div>
+    </Show>
+  );
+};
 
 export type ToolsProps = {
   /** Accessible name of a group, such as the list and tile choices in a pane's head. */
@@ -327,20 +343,25 @@ export type ToolsProps = {
 /**
  * The small place of a card's or a ported markup's deeds: its buttons stand at the small control size (28 px, 44 px to
  * touch on a touch screen), as in a bar, without a bar's height, padding or line, so they fit a card's corner or a
- * column's head.
+ * column's head. With nothing in it (`<Show when={false}>`) it draws nothing.
  */
-export const Tools = (props: ToolsProps) => (
-  <span
-    // a named choice of views in a head is drawn as a segmented control (v2.css)
-    ref={(element) => wireSegmentedGlide(element, () => element.matches(".k2-bar-end > .k2-tools[aria-label]"))}
-    class="k2-tools"
-    data-k2-part="Tools"
-    role="group"
-    aria-label={props.label}
-  >
-    {props.children}
-  </span>
-);
+export const Tools = (props: ToolsProps) => {
+  const deeds = resolveChildren(() => props.children);
+  return (
+    <Show when={holdsContent(deeds)}>
+      <span
+        // a named choice of views in a head is drawn as a segmented control (v2.css)
+        ref={(element) => wireSegmentedGlide(element, () => element.matches(".k2-bar-end > .k2-tools[aria-label]"))}
+        class="k2-tools"
+        data-k2-part="Tools"
+        role="group"
+        aria-label={props.label}
+      >
+        {deeds()}
+      </span>
+    </Show>
+  );
+};
 
 // ── Facts ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -375,15 +396,13 @@ export const FactGrid = (props: FactGridProps) => (
   </div>
 );
 
-/** After a run of the signs that join the parts of a technical value (an address, a path, a dotted name, an ID). */
-const signRun = /(?<=[/.?&=#:,;_@+-])(?=[^/.?&=#:,;_@+-])/;
 /**
  * A value read sign by sign may break after each run of its signs, so an address breaks between its parts and never
  * inside a word. A part longer than its line still breaks within it (`overflow-wrap: anywhere`). `<wbr>` is no
  * character: the value is selected and copied as it is. Other content stays as it is.
  */
 const signBreaks = (value: JSX.Element): JSX.Element => {
-  const parts = typeof value === "string" ? value.split(signRun) : [];
+  const parts = typeof value === "string" ? signParts(value) : [];
   return parts.length < 2 ? value : parts.flatMap((part, index) => (index === 0 ? [part] : [<wbr />, part]));
 };
 
@@ -482,40 +501,45 @@ export const Facts = (props: FactsProps) => {
       aria-busy={props.loading ? "true" : undefined}
     >
       <For each={pairs()}>
-        {(item) => (
-          <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
-            <dt>{item.label}</dt>
-            <dd>
-              {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
+        {(item) => {
+          const end = resolveChildren(() => item.end);
+          return (
+            <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
+              <dt>{item.label}</dt>
+              <dd>
+                {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
                   no box of its own in one without */}
-              <span class="k2-fact-main">
-                {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
-                <Show when={item.sign}>
-                  {(sign) => (
-                    <span class="k2-fact-sign">
-                      <span aria-hidden="true">{sign()}</span>
-                      <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
-                    </span>
-                  )}
-                </Show>
-                <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                  <HeldValue loading={props.loading}>{item.mono ? signBreaks(item.value) : item.value}</HeldValue>
-                  <Show when={item.hint}>
-                    <small>{item.hint}</small>
+                <span class="k2-fact-main">
+                  {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+                  <Show when={item.sign}>
+                    {(sign) => (
+                      <span class="k2-fact-sign">
+                        <span aria-hidden="true">{sign()}</span>
+                        <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                      </span>
+                    )}
+                  </Show>
+                  <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
+                    <HeldValue loading={props.loading}>{item.mono ? signBreaks(item.value) : item.value}</HeldValue>
+                    <Show when={item.hint}>
+                      <small>{item.hint}</small>
+                    </Show>
+                  </span>
+                  {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
+                  <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
+                    <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
                   </Show>
                 </span>
-                {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
-                <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
-                  <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
+                {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
+                <Show when={ends()}>
+                  <span class="k2-fact-end" data-link-alone={linkAlone(end())}>
+                    {end()}
+                  </span>
                 </Show>
-              </span>
-              {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
-              <Show when={ends()}>
-                <span class="k2-fact-end">{item.end}</span>
-              </Show>
-            </dd>
-          </div>
-        )}
+              </dd>
+            </div>
+          );
+        }}
       </For>
     </dl>
   );
@@ -525,7 +549,7 @@ export const Facts = (props: FactsProps) => {
     <Show
       when={media()}
       fallback={
-        <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
+        <Show when={props.inline && holdsContent(end)} fallback={list("Facts")}>
           <div class="k2-facts-line" data-k2-part="Facts">
             {list()}
             <div class="k2-facts-end">{end()}</div>
@@ -1002,7 +1026,8 @@ export type RowProps = {
    * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
    * selected keys that become unavailable, and skip unavailable rows when applying a range.
    * With `mode: "row"`, the checkbox is always visible and covers the row. This replaces `onOpen` and `href`.
-   * Put a named detail button in `end` to give it a separate target.
+   * Put a named detail button in `end` to give it a separate target. A button, a menu or a link in the lines or the
+   * marks keeps its own press too; every other place of the row chooses it.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
@@ -1157,6 +1182,9 @@ export const Row = (incoming: RowProps) => {
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
+  const title = resolveChildren(() => text()[0]);
+  const second = resolveChildren(() => text()[1]);
+  const third = resolveChildren(() => text()[2]);
   // a task's tick is its lead: such a row is ticked off, not chosen
   const selection = createMemo(() => (props.tick ? undefined : props.select));
   const chosen = () => {
@@ -1170,7 +1198,7 @@ export const Row = (incoming: RowProps) => {
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
   const ownTitle = createUniqueId();
-  const title = () => props.titleId ?? ownTitle;
+  const titleId = () => props.titleId ?? ownTitle;
   const message = () => (lines() === 3 && props.href !== undefined && props.message ? scope?.messages : undefined);
   const reason = createUniqueId();
   const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
@@ -1323,13 +1351,13 @@ export const Row = (incoming: RowProps) => {
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
-      data-time={time() !== undefined ? "" : undefined}
+      data-time={holdsContent(time) ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
       data-beside={props.action && props.actionBeside ? "" : undefined}
-      data-marks={marks() !== undefined ? "" : undefined}
-      data-states={states() !== undefined ? "" : undefined}
+      data-marks={holdsContent(marks) ? "" : undefined}
+      data-states={holdsContent(states) ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
-      data-end={end() !== undefined || props.action ? "" : undefined}
+      data-end={holdsContent(end) || props.action ? "" : undefined}
     >
       {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
           for touch; → and ← on the row do the same. A press on it chooses nothing. */}
@@ -1362,7 +1390,7 @@ export const Row = (incoming: RowProps) => {
               class="k2-row-open"
               tabindex={value() !== undefined ? -1 : undefined}
               data-k2-slot="open"
-              aria-labelledby={title()}
+              aria-labelledby={titleId()}
               aria-describedby={whyNot()}
               aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
               aria-description={deeds?.hint}
@@ -1381,7 +1409,7 @@ export const Row = (incoming: RowProps) => {
             href={props.href ?? ""}
             // a result is one option: its words name it, and the link over them would say its title twice
             aria-hidden={walk?.result ? "true" : undefined}
-            aria-labelledby={message() ? `${title()} ${ownTitle}-subject ${ownTitle}-state` : title()}
+            aria-labelledby={message() ? `${titleId()} ${ownTitle}-subject ${ownTitle}-state` : titleId()}
             aria-describedby={whyNot()}
             aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
             aria-description={
@@ -1399,7 +1427,7 @@ export const Row = (incoming: RowProps) => {
                   <span class="k2-row-l1">
                     <span
                       class="k2-row-title"
-                      id={title()}
+                      id={titleId()}
                       ref={(el) =>
                         hints().watch(el, () => (
                           <span class="k2-message-contact">
@@ -1410,17 +1438,17 @@ export const Row = (incoming: RowProps) => {
                         ))
                       }
                     >
-                      {text()[0]}
+                      {title()}
                     </span>
-                    <Show when={meta() !== undefined}>
+                    <Show when={holdsContent(meta)}>
                       <span class="k2-row-meta">{meta()}</span>
                     </Show>
                   </span>
                   <span class="k2-message-snippet">
                     <span class="k2-row-l2" id={`${ownTitle}-subject`} ref={(el) => hints().watch(el, () => el.textContent)}>
-                      {text()[1]}
+                      {second()}
                     </span>
-                    <span class="k2-row-l3">{text()[2]}</span>
+                    <span class="k2-row-l3">{third()}</span>
                   </span>
                 </>
               )}
@@ -1482,7 +1510,7 @@ export const Row = (incoming: RowProps) => {
               <input
                 class="k2-mark-input"
                 type="checkbox"
-                aria-labelledby={title()}
+                aria-labelledby={titleId()}
                 checked={tick().done}
                 disabled={tick().disabled}
                 aria-busy={tick().saving ? "true" : undefined}
@@ -1516,7 +1544,7 @@ export const Row = (incoming: RowProps) => {
         <Show when={chosen()}>
           {(select) => (
             <MarkCheck
-              labelledBy={title()}
+              labelledBy={titleId()}
               reasonId={reason}
               checked={select().selected}
               unavailable={select().unavailable}
@@ -1542,36 +1570,42 @@ export const Row = (incoming: RowProps) => {
         }
       >
         <span class="k2-row-l1">
-          <span class="k2-row-title" id={title()}>
-            {text()[0]}
+          <span class="k2-row-title" id={titleId()} data-link-alone={linkAlone(title())}>
+            {title()}
           </span>
-          <Show when={meta() !== undefined}>
-            <span class="k2-row-meta">{meta()}</span>
+          <Show when={holdsContent(meta)}>
+            <span class="k2-row-meta" data-link-alone={linkAlone(meta())}>
+              {meta()}
+            </span>
           </Show>
         </span>
         <Show when={lines() > 1}>
-          <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
-            {text()[1]}
+          <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined} data-link-alone={linkAlone(second())}>
+            {second()}
           </span>
         </Show>
         <Show when={lines() > 2}>
-          <span class="k2-row-l3">{text()[2]}</span>
+          <span class="k2-row-l3" data-link-alone={linkAlone(third())}>
+            {third()}
+          </span>
         </Show>
       </Show>
-      <Show when={time() !== undefined}>
-        <span class="k2-row-time">{time()}</span>
+      <Show when={holdsContent(time)}>
+        <span class="k2-row-time" data-link-alone={linkAlone(time())}>
+          {time()}
+        </span>
       </Show>
-      <Show when={end() !== undefined || props.action}>
-        <span class="k2-row-end">
+      <Show when={holdsContent(end) || props.action}>
+        <span class="k2-row-end" data-link-alone={linkAlone(end())}>
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
-          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title()} />}</Show>
+          <Show when={props.action}>{(action) => <ActionButton action={action()} about={titleId()} />}</Show>
           {end()}
         </span>
       </Show>
-      <Show when={marks() !== undefined}>
+      <Show when={holdsContent(marks)}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
-      <Show when={states() !== undefined}>
+      <Show when={holdsContent(states)}>
         <span class="k2-row-states">{states()}</span>
       </Show>
     </div>
@@ -2012,7 +2046,7 @@ const PhoneRow = (props: RowProps & { shortcuts?: readonly RowAction[]; deeds?: 
             end()
           )
         }
-        endOnHover={!!own.deeds && !own.shortcuts?.length && !end()}
+        endOnHover={!!own.deeds && !own.shortcuts?.length && !holdsContent(end)}
       />
     </RowDeeds.Provider>
   ));
@@ -2115,23 +2149,32 @@ export function Table<T>(incoming: TableProps<T>) {
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
   // has a phone form; a hydrating page keeps what the server sent.
-  const [phoneShown, setPhoneShown] = createSignal(isServer || sharedConfig.context !== undefined);
+  // `undefined`: the table does not know yet which form shows. Only the layout says it, so the table asks right after it
+  // mounted, and its rows come in the same step (#7625).
+  const [phoneShown, setPhoneShown] = createSignal<boolean | undefined>(
+    isServer || sharedConfig.context !== undefined || typeof ResizeObserver === "undefined" || undefined,
+  );
+  // That question lays out the page. An empty frame would make it shorter than it is, and the browser would pull back a
+  // column that somebody had scrolled already. So until the answer the frame is higher than any list; no paint shows it.
+  // Its margin takes the height back: text below would move away with it, and a browser that follows that text too.
+  const phoneRoom = (sign = "") => (phoneShown() === undefined ? `${sign}1000000px` : undefined);
   const watchPhone = (element: HTMLElement) => {
     if (untrack(phoneShown)) return;
-    if (typeof ResizeObserver === "undefined") {
-      setPhoneShown(true);
-      return;
-    }
-    const reveal = () => {
-      if (element.getClientRects().length === 0) return;
-      setPhoneShown(true);
-      observer.disconnect();
-    };
-    const observer = new ResizeObserver(reveal);
-    // History restores scroll before the first resize notification. A visible phone list must already have its height.
-    if (props.scrollKey) onMount(reveal);
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
+    // A width, not only a box: the document of a behavior test has no layout and gives every element an empty box.
+    const shows = () => element.offsetWidth > 0;
+    onMount(() => {
+      const now = shows();
+      setPhoneShown(now);
+      if (now) return;
+      // it reports before the paint that shows the form: a column that gets narrow, a tab or a dialog that opens
+      const observer = new ResizeObserver(() => {
+        if (!shows()) return;
+        setPhoneShown(true);
+        observer.disconnect();
+      });
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    });
   };
   const t = useTreeMessages();
   const ui = useUiMessages();
@@ -2246,8 +2289,8 @@ export function Table<T>(incoming: TableProps<T>) {
         lines={2}
         lead={shape.form?.avatar && !selection() ? "avatar" : shape.form?.mark ? "mark" : undefined}
         selection={!!selection()}
-        time={time() !== undefined}
-        marks={marks() === undefined ? false : marks}
+        time={holdsContent(time)}
+        marks={holdsContent(marks) ? marks : false}
       />
     );
   };
@@ -3558,7 +3601,8 @@ export function Table<T>(incoming: TableProps<T>) {
     sign?: ReturnType<typeof createCellSign>,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
-    const line = (content: () => JSX.Element, second = false) => {
+    const line = (made: () => JSX.Element, second = false) => {
+      const content = resolveChildren(made);
       // two elements: without a sign the content is the line's only child, and Solid can move a drawn text into the row's
       // link (#7658); beside a sign it cannot, so the text moves one step later there (`linked` below)
       const shown =
@@ -3571,6 +3615,7 @@ export function Table<T>(incoming: TableProps<T>) {
             data-cell-sign=""
             data-cell-lead={sign.leads() ? "" : undefined}
             data-cell-control={sign.alone() ? "" : undefined}
+            data-link-alone={linkAlone(content())}
             ref={(element) => sign.watch(element)}
           >
             <Show when={sign.icon()}>
@@ -3591,6 +3636,7 @@ export function Table<T>(incoming: TableProps<T>) {
             // the first column names the row, in every table and whatever its rows do
             data-name={!second && column === columns()[lead()] ? "" : undefined}
             data-cell-sign={column.icon ? "" : undefined}
+            data-link-alone={linkAlone(content())}
           >
             {content()}
           </span>
@@ -3741,10 +3787,11 @@ export function Table<T>(incoming: TableProps<T>) {
     );
   });
 
-  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
-  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
-  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
-  // takes its place and gives the head back whole.
+  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
+  // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
+  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts). The head can come later than the table, so only
+  // the table's place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty
+  // state takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const place = scroller();
@@ -3773,22 +3820,22 @@ export function Table<T>(incoming: TableProps<T>) {
     if (element.parentElement) observer.observe(element.parentElement);
     onCleanup(() => observer.disconnect());
   });
+  // the kind alone: rows that change must not start the modules anew, which would take the rows' offset with them
+  const large = createMemo(() => (empty() ? undefined : virtualized() ? "virtual" : grid() ? "grid" : undefined));
   createEffect(() => {
     const rows = scroller();
-    if (!rows || empty() || !(virtualized() || grid())) return;
+    if (!rows || !large()) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    // under the search of the list the table scrolls with its column, so the record's head stays as it is
-    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
-    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
-    const stops: (() => void)[] = [];
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    let stop: (() => void) | undefined;
     let gone = false;
-    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
-      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
+    void import("./pane-table-share").then(({ watchTableShare }) => {
+      if (!gone) stop = watchTableShare(pane, column, rows, (phone) => (phone ? phoneWindow : windowed));
     });
     onCleanup(() => {
       gone = true;
-      for (const stop of stops) stop();
+      stop?.();
     });
   });
 
@@ -4329,7 +4376,11 @@ export function Table<T>(incoming: TableProps<T>) {
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={props.group && !treeConfig() ? "" : undefined}
-            style={virtualized() && virtual()?.phoneRowHeight ? { "--k2-phone-row": `${phoneRowHeight()}px` } : undefined}
+            style={custom({
+              "min-height": phoneRoom(),
+              "margin-bottom": phoneRoom("-"),
+              "--k2-phone-row": virtualized() && virtual()?.phoneRowHeight ? `${phoneRowHeight()}px` : undefined,
+            })}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);

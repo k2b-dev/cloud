@@ -5,11 +5,12 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { FailedLine } from "../_area/FailedLine";
 import { connectionLost, withReason } from "../_area/failure";
 import { revealError, revealField } from "../_area/reveal-error";
-import { type AiAdminConflict, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
+import { aiAdminApi, aiSlug, asAiModelConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderTypeInfo, aiSlotLabel } from "./presentation";
+import { providerMoved, storedProvider } from "./provider-dialogs";
 import { failureReason, refusedWithName, type VariantRefused, variantRefused, variantRefusedByServer } from "./refusals";
 
 const EFFORTS = ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -72,6 +73,10 @@ export function VariantDialog(props: {
   const t = () => aiAreaMessages.resolve([locale()]).t;
   const toast = useToast();
   const [base, setBase] = createSignal(props.variant);
+  const [provider, setProvider] = createSignal(props.provider);
+  // the provider the person checks before the variant goes to it
+  const [unchecked, setUnchecked] = createSignal<AiProvider | null>(null);
+  let uncheckedNotice: HTMLDivElement | undefined;
   const [draft, setDraft] = createSignal(toDraft(props.variant));
   const [custom, setCustom] = createSignal(
     Boolean(props.variant?.reasoningEffort && !EFFORTS.some((effort) => effort === props.variant?.reasoningEffort)),
@@ -94,7 +99,7 @@ export function VariantDialog(props: {
     // the output limit and the prices stand here only while the variant has its own
     revealField(Object.values(fields), () => fail(withReason(t().saveFailedShort, refusedWithName(t(), fields))));
   };
-  const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelVariant> | null>(null);
+  const [conflict, setConflict] = createSignal<ReturnType<typeof asAiModelConflict<AiModelVariant>>>(null);
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
   };
@@ -154,6 +159,7 @@ export function VariantDialog(props: {
       }
 
       setError("");
+      setUnchecked(null);
       const current = intent.base;
       const slug = aiSlug(value.label);
       const fields = variantRefused(t(), current ? json : { ...json, slug }, props.model);
@@ -184,7 +190,7 @@ export function VariantDialog(props: {
         return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        const found = asAiConflict(failure, AiVariantSchema);
+        const found = asAiModelConflict(failure, AiVariantSchema);
         const fields = variantRefusedByServer(t(), failure);
         if (found) setConflict(found);
         else if (fields) refuse(fields);
@@ -247,7 +253,8 @@ export function VariantDialog(props: {
       <Show when={conflict()}>
         {(current) => (
           <ConflictNotice<Draft>
-            conflict={current()}
+            conflict={current().conflict}
+            moved={providerMoved(provider(), current().provider) && current().provider}
             fields={[
               { key: "label", label: t().variantName },
               { key: "reasoningEffort", label: t().thinkingLevel, format: (value) => effortLabel(t(), String(value ?? "")) },
@@ -264,22 +271,37 @@ export function VariantDialog(props: {
             ]}
             base={toDraft(base())}
             mine={draft()}
-            theirs={toDraft(current().current)}
+            theirs={toDraft(current().conflict.current)}
             busy={saving()}
             onMerge={(merged) => {
-              const theirs = current().current;
+              const { conflict, provider: now } = current();
+              const moved = providerMoved(provider(), now);
               setConflict(null);
-              setBase(theirs);
+              setBase(conflict.current);
+              setProvider(now);
               setDraft(merged);
-              void save(merged, theirs.revision);
+              // a model that another provider runs now gets nothing before the person has seen that provider
+              if (!moved) return void save(merged, conflict.current.revision);
+              setUnchecked(now);
+              revealError(() => uncheckedNotice);
             }}
             onDiscard={() => {
-              const theirs = current().current;
+              const theirs = current().conflict.current;
+              setProvider(current().provider);
               setConflict(null);
               setBase(theirs);
               setDraft(toDraft(theirs));
             }}
           />
+        )}
+      </Show>
+      <Show when={unchecked()}>
+        {(now) => (
+          <div ref={uncheckedNotice}>
+            <Notice tone="bad" title={t().changesNotSaved}>
+              {`${t().checkModelProvider} ${storedProvider(t(), now())}`}
+            </Notice>
+          </div>
         )}
       </Show>
       <Show when={usageLoading() || (slots() ?? []).length > 0}>
@@ -313,7 +335,7 @@ export function VariantDialog(props: {
       >
         <Input value={draft().label} placeholder={t().variantNamePh} disabled={saving()} onInput={(label) => update({ label })} />
       </Field>
-      <Field label={t().thinkingLevel} hint={t().effField({ p: aiProviderTypeInfo(props.provider.type).effortField })}>
+      <Field label={t().thinkingLevel} hint={t().effField({ p: aiProviderTypeInfo(provider().type).effortField })}>
         <Select
           value={effortValue()}
           disabled={saving()}

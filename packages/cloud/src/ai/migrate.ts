@@ -2675,6 +2675,32 @@ export const migrateAiModelClassesInTransaction = async (db: typeof sql): Promis
       variant_id TEXT REFERENCES ai.model_variants(id), revision INTEGER NOT NULL DEFAULT 1,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL
     )`;
+  // Each revision of a provider, a model or a variant is a number that none of them had before, also not one that was
+  // deleted since. Nothing keeps the last number of a deleted one. Before this sequence they counted their saves from 1,
+  // so it starts far above every count a page may still show. The database gives the number for every save, because a
+  // release that adds 1 by itself may write to these tables too, during an update or after going back: its rows would get
+  // ahead of the sequence, which would then give out their numbers again.
+  await db`CREATE SEQUENCE IF NOT EXISTS ai.catalog_revision AS INTEGER START WITH 1000000`;
+  const counting = await db<{ name: string }[]>`SELECT table_name AS name FROM information_schema.columns
+    WHERE table_schema='ai' AND table_name IN ('providers','models','model_variants') AND column_name='revision'
+      AND column_default NOT LIKE '%catalog_revision%'`;
+  for (const { name } of counting)
+    await db.unsafe(`ALTER TABLE ai.${name} ALTER COLUMN revision SET DEFAULT nextval('ai.catalog_revision')`);
+  await db`
+    CREATE OR REPLACE FUNCTION ai.next_catalog_revision() RETURNS trigger AS $$
+    BEGIN
+      NEW.revision := nextval('ai.catalog_revision');
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql`;
+  for (const name of ["providers", "models", "model_variants"])
+    await replaceTrigger(
+      db,
+      `ai.${name}`,
+      "ai_catalog_next_revision",
+      `CREATE TRIGGER ai_catalog_next_revision BEFORE UPDATE OF revision ON ai.${name} ` +
+        "FOR EACH ROW EXECUTE FUNCTION ai.next_catalog_revision()",
+    );
   await db`ALTER TABLE ai.providers DROP CONSTRAINT IF EXISTS providers_data_boundary_check`;
   await db`ALTER TABLE ai.providers ADD CONSTRAINT providers_data_boundary_check CHECK(data_boundary IN ('hosted','private','restricted'))`;
   await db`ALTER TABLE ai.models DROP CONSTRAINT IF EXISTS models_kind_check`;

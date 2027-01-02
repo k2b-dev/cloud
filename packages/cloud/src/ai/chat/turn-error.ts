@@ -3,10 +3,15 @@ import { aiChatMessages } from "./messages";
 
 /**
  * Whether a new message can pick up the work. A full context, a used-up quota, or lost access would fail the next
- * turn the same way; the reason then names the next step itself.
+ * turn the same way; the reason then names the next step itself. So it does for a selected Skill that is gone: "continue"
+ * would answer without it, and the person chose it for a reason.
  */
 export const aiTurnErrorCanContinue = (error: AiTurnError): boolean =>
-  !error.code.startsWith("host_") && error.code !== "context_full" && error.code !== "quota_exhausted" && error.code !== "not_allowed";
+  !error.code.startsWith("host_") &&
+  error.code !== "context_full" &&
+  error.code !== "quota_exhausted" &&
+  error.code !== "not_allowed" &&
+  error.code !== "skill_unavailable";
 
 /** What the chat shows under the title: the reason, and that the results so far are kept when the work can go on. */
 export const aiTurnErrorDescription = (error: AiTurnError, locale: string): string => {

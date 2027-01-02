@@ -92,7 +92,7 @@ const twoPeople = {
     const walker = document.createTreeWalker(view(ada).contentDOM, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const start = node.textContent?.indexOf(text) ?? -1;
-      if (start < 0 || !node.parentElement?.closest("table, .k2b-ste-table-source")) continue;
+      if (start < 0 || !node.parentElement?.closest("table, .k2b-ste-field, .k2b-ste-table-source")) continue;
       const range = document.createRange();
       range.setStart(node, start + offset);
       range.setEnd(node, start + offset + 1);

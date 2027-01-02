@@ -43,11 +43,12 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { revealError, revealField } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
-import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
+import { aiAdminApi, asAiModelConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderState, aiSlotLabel, isAiModelClass } from "./presentation";
+import { providerMoved, storedProvider } from "./provider-dialogs";
 import { AiProviderNotice } from "./provider-notice";
 import {
   failureReason,
@@ -201,6 +202,7 @@ export default function ModelDetail(props: {
   const t = () => aiAreaMessages.resolve([locale()]).t;
   const toast = useToast();
   const [base, setBase] = createSignal(props.model);
+  const [provider, setProvider] = createSignal(props.provider);
   const [draft, setDraft] = createSignal(toDraft(props.model));
   const saving = () => saveMutation.loading();
   const testing = () => testMutation.loading();
@@ -239,9 +241,9 @@ export default function ModelDetail(props: {
     (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) =>
       model.variants.some((variant) => variant.id === props.assignments[slot]),
     );
-  const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
+  const [conflict, setConflict] = createSignal<ReturnType<typeof asAiModelConflict<AiModelDetailData>>>(null);
 
-  const providerState = () => aiProviderState(props.provider);
+  const providerState = () => aiProviderState(provider());
   const audio = () => draft().kind === "transcription" || draft().kind === "live-transcription";
   const chat = () => draft().kind === "chat";
   const pricing = (value: Draft) =>
@@ -318,7 +320,7 @@ export default function ModelDetail(props: {
         return;
       }
       const fields = modelRefused(t(), patch, {
-        provider: props.provider,
+        provider: provider(),
         variants: current.variants,
         slots: slotsOf(current),
         outputTokenLimit: current.outputTokenLimit,
@@ -341,7 +343,7 @@ export default function ModelDetail(props: {
         return reloadAiArea();
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        const found = asAiConflict(failure, DetailSchema);
+        const found = asAiModelConflict<AiModelDetailData>(failure, DetailSchema);
         const fields = modelRefusedByServer(t(), failure);
         if (found) setConflict(found);
         else if (fields) refuse(fields);
@@ -356,7 +358,7 @@ export default function ModelDetail(props: {
     mutation: async (_: void, { abortSignal }) => {
       try {
         await readAiAdmin(
-          await aiAdminApi.providers[":id"].test.$post({ param: { id: props.provider.id } }, { init: { signal: abortSignal } }),
+          await aiAdminApi.providers[":id"].test.$post({ param: { id: provider().id } }, { init: { signal: abortSignal } }),
           t().loadFailed,
         );
         return reloadAiArea();
@@ -386,9 +388,9 @@ export default function ModelDetail(props: {
   const unpricedChat = () => chat() && !hasBillableAiPricing(pricing(draft()));
   const kinds = () => [
     { value: "chat", label: t().kindChat },
-    ...(props.provider.type === "openai-compatible" ? [{ value: "decision", label: t().kindDecision }] : []),
+    ...(provider().type === "openai-compatible" ? [{ value: "decision", label: t().kindDecision }] : []),
     // Audio is unavailable on providers without a data-protection commitment.
-    ...(props.provider.dataBoundary === "restricted"
+    ...(provider().dataBoundary === "restricted"
       ? []
       : [
           { value: "transcription", label: t().kindAudio },
@@ -449,13 +451,13 @@ export default function ModelDetail(props: {
       }
     >
       <AiProviderNotice
-        providerId={props.provider.id}
-        providerLabel={props.provider.label}
+        providerId={provider().id}
+        providerLabel={provider().label}
         state={providerState()}
-        status={props.provider.status}
-        statusCode={props.provider.statusCode}
-        statusMessage={props.provider.statusMessage}
-        checkedAt={props.provider.statusCheckedAt}
+        status={provider().status}
+        statusCode={provider().statusCode}
+        statusMessage={provider().statusMessage}
+        checkedAt={provider().statusCheckedAt}
       />
       {/* what the model did in the last 14 days, from the usage the page reads (identity B: key facts of the open object) */}
       <Cells>
@@ -485,7 +487,8 @@ export default function ModelDetail(props: {
       <Show when={conflict()}>
         {(current) => (
           <ConflictNotice<Draft>
-            conflict={current()}
+            conflict={current().conflict}
+            moved={providerMoved(provider(), current().provider) && current().provider}
             fields={CONFLICT_FIELDS.map((key) => ({
               key,
               format:
@@ -533,17 +536,22 @@ export default function ModelDetail(props: {
             }))}
             base={toDraft(base())}
             mine={draft()}
-            theirs={toDraft(current().current)}
+            theirs={toDraft(current().conflict.current)}
             busy={saving()}
             onMerge={(merged) => {
-              const theirs = current().current;
+              const { conflict, provider: now } = current();
+              const moved = providerMoved(provider(), now);
               setConflict(null);
-              setBase(theirs);
+              setBase(conflict.current);
+              setProvider(now);
               setDraft(merged);
-              void save(merged, theirs);
+              // a model that another provider runs now gets nothing before the person has seen that provider
+              if (!moved) void save(merged, conflict.current);
+              else if (dirty()) setError({ title: t().changesNotSaved, reason: `${t().checkModelProvider} ${storedProvider(t(), now)}` });
             }}
             onDiscard={() => {
-              const theirs = current().current;
+              const theirs = current().conflict.current;
+              setProvider(current().provider);
               setConflict(null);
               setBase(theirs);
               setDraft(toDraft(theirs));
@@ -757,7 +765,7 @@ export default function ModelDetail(props: {
 
       <Section icon="lock-access" title={t().access} summary={t().accessSub}>
         <Show
-          when={props.provider.dataBoundary !== "restricted"}
+          when={provider().dataBoundary !== "restricted"}
           fallback={
             <>
               <Notice tone="warn" icon="shield-off">

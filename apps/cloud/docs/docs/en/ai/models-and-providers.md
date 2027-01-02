@@ -5,7 +5,7 @@ section: AI
 order: 1020
 description: Configure models and providers without exposing credentials to application clients.
 tags: [ai, models, providers]
-updated: 2026-12-27
+updated: 2027-01-01
 ---
 
 # Models and providers
@@ -26,9 +26,11 @@ entry point executes server work and must not be bundled into a client.
 
 In **Administration → AI → Models**, choose **Add provider**. If the provider
 was created but its key or headers could not be saved, retry to finish those
-steps. The dialog keeps the created provider and its current revision. Each provider
-ID and model ID exists once. The API answers a second one with status 400 and the
-code `id_taken`.
+steps. The dialog keeps the created provider and its current revision. If someone else
+changes its address or type meanwhile, or deletes it and creates it again under the same
+ID, the dialog shows the address that is stored now and keeps the key and headers you
+typed. It sends them only when you save again. Each provider ID and model ID exists once.
+The API answers a second one with status 400 and the code `id_taken`.
 
 Use `cld admin ai providers add --input-file provider.json --yes`. For example:
 
@@ -324,10 +326,19 @@ header twice, also in another spelling. Reads expose names only.
 
 Updates require the current row's `revision`. A stale revision returns HTTP
 409 with `code: "conflict"`, the full current object, `changedBy` and
-`changedAt`. Read that object before deciding what to save again. In the
+`changedAt`. For a model or a variant, the answer also has `provider`, the one
+that runs it now. Read both before deciding what to save again. Take the
+revision from the last answer and never calculate it: a provider, model or
+variant gets a new number with each save, and the numbers have gaps. No number is
+used twice, so a change made for a provider that was deleted and created again
+under the same ID also returns 409 and stores nothing. In the
 administration editor, changes to different fields merge automatically.
 Choose between the displayed values for fields both people changed; **Your
-value** is the default. Budget rules merge against the rule originally read,
+value** is the default. If such a conflict finds that the provider has
+another address or type now, or was created again, the editor shows the provider
+that is stored now and keeps your changes. It sends them only when you save
+again. A refused deletion also shows what is stored now and waits until you press
+the button again. Budget rules merge against the rule originally read,
 while preserving other rules added in the meantime.
 
 Inspect `/api/admin/core/ai/models/:id/usage` before deleting a model. Delete

@@ -7,7 +7,7 @@ import { isolateYjsHistory } from "./history";
 import { remoteCursors } from "./remote-cursors";
 
 export { steadyPress } from "../steady-press";
-export { groupUndoSteps, isolateYjsHistory } from "./history";
+export { groupUndoSteps, isolateYjsHistory, withoutUndoStep } from "./history";
 export { resolveTextCursor } from "./relative-cursor";
 export { REMOTE_CARET_IDLE_CLASS, REMOTE_CARET_LABEL_IDLE_MS, remoteCursors } from "./remote-cursors";
 

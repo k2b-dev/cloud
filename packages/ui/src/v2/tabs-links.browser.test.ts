@@ -86,7 +86,7 @@ const entries = (page: Page) =>
     ),
   );
 
-test("links stand after the views behind one line with 24 px on each side, and the focus mark keeps to the link's words", async () => {
+test("links stand after the views behind one line with 24 px on each side, and the focus ring keeps to the link's words", async () => {
   const page = await browser.newPage({ viewport: { width: 800, height: 400 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -119,18 +119,18 @@ test("links stand after the views behind one line with 24 px on each side, and t
       mkdirSync(shots, { recursive: true });
       await page.locator("#room").screenshot({ path: join(shots, "tabs-links-light-640.png") });
     }
-    // reached by the Tab key: the focus mark lies under the words, not under the line
+    // reached by the Tab key: the focus ring lies around the words, after the line and the room behind it
     await page.getByRole("button", { name: /Verlauf/ }).focus();
     await page.keyboard.press("Tab");
     await settled(page);
     expect(await kunde.evaluate((element) => element === document.activeElement)).toBe(true);
-    const mark = await kunde.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { shadow: style.boxShadow, image: style.backgroundImage, size: style.backgroundSize };
+    const ring = await kunde.evaluate((element) => {
+      const style = getComputedStyle(element, "::after");
+      return { shadow: style.boxShadow, start: style.left, end: style.right };
     });
-    expect(mark.shadow).toBe("none");
-    expect(mark.image).toContain("linear-gradient");
-    expect(mark.size).toBe("calc(100% - 25px) 2px");
+    expect(ring.shadow).toContain("0px 0px 0px 3px");
+    // 3 px before the words, which start 25 px after the tab's edge, and 3 px after them
+    expect([ring.start, ring.end]).toEqual(["22px", "-3px"]);
     if (shots) await page.locator("#room").screenshot({ path: join(shots, "tabs-links-focus-light-640.png") });
     expect(errors).toEqual([]);
   } finally {
