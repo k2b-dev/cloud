@@ -1,9 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { FloatingWindow, type FloatingWindowRect, type FloatingWindowState, toast, useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createSignal, For, onCleanup, onMount, type Setter } from "solid-js";
-import { apiClient } from "../../api/client";
 import type { MailDraft, SenderIdentity } from "../../contracts";
-import { readApiError } from "./api-response";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
 import MailInlineDraft, { type InlineDraftData } from "./MailInlineDraft";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
@@ -17,6 +15,7 @@ import {
   writeComposeWindows,
 } from "./mail-compose-windows";
 import { showDeliveryToast } from "./mail-delivery-toast";
+import { takeDeliveryBack, watchWriting } from "./mail-delivery-undo";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
 import { MailComposeFrameV2, MailComposeSendV2 } from "./v2/MailComposeFrameV2";
 import { mailV2Messages } from "./v2/mail-v2-messages";
@@ -124,19 +123,25 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     if (options.returnFocus && entry.returnFocus?.isConnected) entry.returnFocus.focus({ preventScroll: true });
   };
 
-  /** Undo of a send and a change of a scheduled one both bring the draft back, into its window. */
+  /**
+   * Undo of a send and a change of a scheduled one both bring the draft back, into its window. For a person who has turned
+   * to writing meanwhile, the window waits as a bar at the bottom and leaves them the caret.
+   */
   const reopenFromDelivery = async (submissionId: string) => {
     try {
-      const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"].cancel.$post({
-        param: { mailboxId: props.mailboxId, scheduledSendId: submissionId },
-        json: { disposition: "draft" },
+      const { draftId, written } = await takeDeliveryBack({
+        mailboxId: props.mailboxId,
+        submissionId,
+        failed: t().reopenFailed,
+        unanswered: t().reopenUnanswered,
       });
-      if (!response.ok) throw new Error(await readApiError(response, t().reopenFailed));
-      const result = await response.json();
-      props.onDraftsChanged();
-      open(result.draftId, { fresh: false });
+      if (!written) open(draftId, { fresh: false });
+      else if (!windows().some((entry) => entry.draftId === draftId))
+        setWindows((list) => [...list, create(draftId, { restored: { draftId, state: "minimized" }, returnFocus: null })]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t().reopenFailed, { title: t().reopenFailedTitle });
+    } finally {
+      props.onDraftsChanged();
     }
   };
 
@@ -195,8 +200,9 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
       });
     },
     // Another draft takes this window's place, such as a saved copy of unsaved input or the rest of a shared draft.
-    openDraft: (draftId) => {
-      const next = create(draftId, { restored: { draftId, state: entry.state(), rect: entry.rect(), origin: entry.origin } });
+    openDraft: (draftId, written) => {
+      const state = written ? "minimized" : entry.state();
+      const next = create(draftId, { restored: { draftId, state, rect: entry.rect(), origin: entry.origin } });
       controls.delete(entry.key);
       setWindows((list) => list.map((candidate) => (candidate === entry ? next : candidate)));
     },
@@ -225,6 +231,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     return gone;
   };
 
+  watchWriting();
   onMount(() => {
     const media = window.matchMedia(SHEET_QUERY);
     const updateSheet = () => setSheet(media.matches);

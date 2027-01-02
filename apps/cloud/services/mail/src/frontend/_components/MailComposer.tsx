@@ -82,7 +82,7 @@ import { mailDraftCollaborationCopy, openMailDraftCollaborationDialog } from "./
 import MailDraftRecoveryNotice from "./MailDraftRecoveryNotice";
 import MailInlineSignature from "./MailInlineSignature";
 import { hasQuotableText, MailQuoteCard, type MailQuoteOriginal, type MailQuoteOriginalState } from "./MailQuoteCard";
-import MailRecipientInput, { type MailRecipientField } from "./MailRecipientInput";
+import MailRecipientInput, { type MailRecipientField, type UnfinishedRecipient } from "./MailRecipientInput";
 import { chooseScheduledSendTime } from "./MailScheduleDialog";
 import MailSenderUnavailableNotice from "./MailSenderUnavailableNotice";
 import { readMailUserPreferences, writeMailComposerPanes } from "./MailSettingsStore";
@@ -100,6 +100,7 @@ import { defaultSignatureTemplateId, type MailComposerSignatures, signatureOptio
 import { createMailComposerTransition } from "./mail-composer-transition";
 import { useMailContactDirectory } from "./mail-contact-directory-context";
 import { type MailDelivery, showDeliveryToast } from "./mail-delivery-toast";
+import { turnedSince } from "./mail-delivery-undo";
 import { copySharedDraft } from "./mail-draft-document-actions";
 import { confirmSharedDraftRecipients } from "./mail-draft-document-confirmation";
 import { createDraftWriters } from "./mail-draft-document-presence";
@@ -139,15 +140,23 @@ export type MailInlineDraftControls = {
   sendAt: (scheduledAt: string) => void;
   /** Moves the caret back into the text, at its end. */
   focusText: () => void;
+  /** Gives the text the focus with the caret where it stands. */
+  resume: () => void;
   detach?: () => void;
   /** Where the caret and selection stand in the text now, to hand them along when the draft moves. */
   selection: () => DraftTextSelection | undefined;
   /** The editor is there and the draft takes input. */
   ready: Accessor<boolean>;
-  /** The text as the editor holds it now. */
-  text: () => string;
-  /** True once someone typed or changed anything here. */
+  /** The text, once someone changed what will be stored. Half an address alone does not count: it is no text. */
+  typedText: () => string;
+  /** True once someone typed or changed anything here, half an address too. Discard can be used from then on. */
   changed: () => boolean;
+  /** Everything a person writes or chooses in the reply, recipients and subject too, to compare it with a later state. */
+  content: () => string;
+  /** The recipients that somebody has begun to type, for the editor that takes the place of this one. */
+  unfinishedRecipients: () => UnfinishedRecipients;
+  /** A step of the draft runs, such as a dialog or a send. */
+  inUse: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
   /** Takes over what someone wrote in a plain field before the editor stood, with its selection, and the focus on request. */
@@ -156,6 +165,17 @@ export type MailInlineDraftControls = {
   quoteText: (text: string) => void;
   /** Saves what is typed and gives the edit lease back; the draft stays mounted and takes input again later. */
   release: () => Promise<void>;
+  /**
+   * The same before the host changes the draft on the server. False while another step owns the draft, such as a send;
+   * rejects with the reason when the draft cannot be saved.
+   */
+  handBack: () => Promise<boolean>;
+  /** The live document behind the text has ended, such as after the server replaced it: no letter reaches it any more. */
+  ended: Accessor<boolean>;
+  /** What the draft's own notice says while it cannot be saved or edited, such as that it was changed elsewhere. */
+  trouble: Accessor<string | null>;
+  /** The uploads that an earlier visit left unfinished and that still stand here. */
+  unfinishedUploads: () => UnfinishedDraftUpload[];
   /** Forgets this device's copy of a draft that was never created on the server. */
   forgetLocal: () => void;
   /**
@@ -164,6 +184,10 @@ export type MailInlineDraftControls = {
    */
   settleMaterialization: () => Promise<void>;
 };
+
+type RecipientPlace = "to" | "cc" | "bcc";
+/** Text in the recipient fields of a reply that is no recipient yet. `writing` names the field that had the caret. */
+export type UnfinishedRecipients = Partial<Record<RecipientPlace, UnfinishedRecipient>> & { writing?: RecipientPlace };
 
 /**
  * The reply box under a conversation (Mail v5): always open, one reply draft. The box owns the mode menu, the internal
@@ -178,6 +202,14 @@ export type MailReplyBoxHost = {
   suspended: Accessor<boolean>;
   /** Another send holds the reply place: typing stays local, and Send waits. */
   holdCreate: Accessor<boolean>;
+  /** Another reply draft stands in the reply place; the notice offers it, and this text stays on the device. */
+  occupiedBy: Accessor<string | null>;
+  /** The box changes this reply between Reply, Reply all and Forward: it takes no input until that is decided. */
+  changing: Accessor<"running" | "open" | false>;
+  /** Text that moves into a fresh seed, typed before the reply was changed. */
+  text?: string;
+  /** Recipients that somebody had begun to type before the reply was changed. */
+  unfinished?: UnfinishedRecipients;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
   autofocus: boolean;
   /** A draft that started as a local seed now exists on the server. */
@@ -206,8 +238,11 @@ export type MailReplyBoxHost = {
 export type MailComposerHost = {
   /** The draft left this place: saved and released, discarded, sent, or moved to its own window. */
   leave: (outcome: "closed" | "discarded" | "sent" | "moved") => void;
-  /** Another draft takes this place, such as a saved copy of unsaved input or the rest of a shared draft. */
-  openDraft: (draftId: string) => void;
+  /**
+   * Another draft takes this place, such as a saved copy of unsaved input or the rest of a shared draft. `written`: the
+   * person has turned to writing since they asked for it, so the host offers it instead.
+   */
+  openDraft: (draftId: string, written?: boolean) => void;
   /** True when this click created the draft: collapsing it unchanged discards it again. */
   fresh: boolean;
   fullscreen: Accessor<boolean>;
@@ -325,7 +360,7 @@ export default function MailComposer(props: {
   const [cc, setCc] = createSignal(formatMailRecipients(initialContent.cc));
   const [bcc, setBcc] = createSignal(formatMailRecipients(initialContent.bcc));
   const [subject, setSubject] = createSignal(initialContent.subject);
-  const [body, setBody] = createSignal(initialContent.body);
+  const [body, setBody] = createSignal(props.host?.box?.text ?? initialContent.body);
   const [format, setFormat] = createSignal<"plain" | "markdown">(initialContent.format);
   const [priority, setPriority] = createSignal(initialContent.priority);
   const [requestDeliveryReceipt, setRequestDeliveryReceipt] = createSignal(initialContent.requestDeliveryReceipt);
@@ -338,7 +373,10 @@ export default function MailComposer(props: {
     if (requestReadReceipt()) options.push(t().readReceipt);
     return options;
   });
-  const [showCc, setShowCc] = createSignal(Boolean(initialContent.cc.length || initialContent.bcc.length));
+  const unfinishedBefore = props.host?.box?.unfinished;
+  const [showCc, setShowCc] = createSignal(
+    Boolean(initialContent.cc.length || initialContent.bcc.length || unfinishedBefore?.cc || unfinishedBefore?.bcc),
+  );
   // Whoever opens Cc or Bcc types an address next: the field that was asked for takes the focus once it stands.
   const copyFocus: Partial<Record<"cc" | "bcc", () => void>> = {};
   const focusCopy = (field: "cc" | "bcc") => queueMicrotask(() => copyFocus[field]?.());
@@ -420,6 +458,7 @@ export default function MailComposer(props: {
     onClosedUnsaved: () => toast.error(t().closedUnsaved, { title: t().draftNotSavedTitle }),
     onSeedClosing: (saved) => props.host?.box?.closing(saved),
     holdCreate: () => props.host?.box?.holdCreate() ?? false,
+    occupiedBy: () => props.host?.box?.occupiedBy() ?? null,
     onMaterialized: (materialized) => {
       props.host?.box?.materialized(materialized);
       if (props.initialSeed && props.host?.box) clearInitialSeed();
@@ -486,9 +525,9 @@ export default function MailComposer(props: {
     draftSession.allowNavigation();
     props.host.leave(outcome);
   };
-  const openOtherDraft = (draftId: string) =>
+  const openOtherDraft = (draftId: string, written = false) =>
     props.host
-      ? props.host.openDraft(draftId)
+      ? props.host.openDraft(draftId, written)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
   const savedInputDraftId = () => {
     const current = draft();
@@ -580,7 +619,8 @@ export default function MailComposer(props: {
       leaveTo(launch.href);
     },
   });
-  const saveLifecycleCopy = mutations.create<MailDraft, void>({
+  const saveLifecycleCopy = mutations.create<MailDraft, void, { written: () => boolean }>({
+    onBefore: () => ({ written: turnedSince() }),
     mutation: async () => {
       if (isShared()) {
         const recovered = await shared()?.recover();
@@ -600,10 +640,10 @@ export default function MailComposer(props: {
       if (!response.ok) throw new Error(await readApiError(response, t().saveAsNewFailed));
       return await response.json();
     },
-    onSuccess: (created) => {
+    onSuccess: (created, context) => {
       const current = draft();
       if (current) draftSession.forgetJournal(current.id, { closed: Boolean(lifecycleTransition()) });
-      openOtherDraft(created.id);
+      openOtherDraft(created.id, context?.written());
     },
     onError: (error) => prompts.error(error.message),
   });
@@ -684,14 +724,26 @@ export default function MailComposer(props: {
     if (error) setPreviewError(error.message);
   });
   createEffect(on(previewQuery.data, () => setPreviewError(undefined), { defer: true }));
+  /**
+   * The reply box changes who gets this reply, and the server has replaced its live document for that. The text here is
+   * saved and the editor of the changed reply takes over from it, so this end is no news: no notice, and the caret stays.
+   */
+  const replacing = () => Boolean(props.host?.box?.changing() && sharedState()?.terminal);
+  /** What the text hears of its live document: not that it ended while another one takes over from it. */
+  const textState = () => {
+    const state = sharedState();
+    return state && replacing() ? { ...state, error: false } : state;
+  };
   const canEditDraft = createMemo(
     () =>
       verifiedIdentities().length > 0 &&
       status() !== "preparing" &&
-      status() !== "readonly" &&
-      (isShared() ? Boolean(shared() && !sharedState()?.terminal) : !leaseConflict()),
+      (status() !== "readonly" || replacing()) &&
+      (isShared() ? Boolean(shared() && (!sharedState()?.terminal || replacing())) : !leaseConflict()),
   );
-  const editable = createMemo(() => canEditDraft() && composerTransition.active() === null);
+  /** A step owns the draft for a moment: the composer's own, or the reply box that changes who gets the reply. */
+  const stepRuns = () => composerTransition.active() !== null || Boolean(props.host?.box?.changing());
+  const editable = createMemo(() => canEditDraft() && !stepRuns());
   // A page the server drew holds no input until its browser runs; the opening draft takes it from then on.
   const [mounted, setMounted] = createSignal(false);
   onMount(() => setMounted(true));
@@ -700,7 +752,7 @@ export default function MailComposer(props: {
    * Text, subject, and recipients take input: also while the draft still opens, because their caret stands from the
    * first moment and every key pressed there counts. Actions wait for `editable`; they need the opened draft.
    */
-  const writable = createMemo(() => (canEditDraft() || (opening() && mounted())) && composerTransition.active() === null);
+  const writable = createMemo(() => (canEditDraft() || (opening() && mounted())) && !stepRuns());
   /**
    * A short pause, not a read-only draft: the draft sends, or waits for a dialog. Text and fields keep the caret, the
    * focus, a phone keyboard, and their toolbar; only input waits.
@@ -750,9 +802,10 @@ export default function MailComposer(props: {
         const length = element.view.state.doc.length;
         const clamp = (value: number) => Math.max(0, Math.min(length, value));
         element.view.dispatch({ selection: { anchor: clamp(handed.anchor), head: clamp(handed.head) }, scrollIntoView: true });
-        element.view.focus();
-        return;
       }
+      // Somebody who was typing a recipient goes on there.
+      if (unfinishedBefore?.writing && replyRecipients.get(unfinishedBefore.writing)?.resume()) return;
+      if (handed) return element.view.focus();
       // A new message inside the flow starts where it begins: with its recipients.
       const recipients =
         props.host && composerIntent() === "new" && to().length === 0
@@ -1101,13 +1154,29 @@ export default function MailComposer(props: {
   });
 
   /** Recipient fields in screen order; Send first takes what each one still holds as typed text. */
-  const recipientFields = new Set<MailRecipientField>();
+  const [recipientFields, setRecipientFields] = createSignal<readonly MailRecipientField[]>([]);
   const registerRecipientField = (field: MailRecipientField) => {
-    recipientFields.add(field);
-    return () => recipientFields.delete(field);
+    setRecipientFields((fields) => [...fields, field]);
+    return () => void setRecipientFields((fields) => fields.filter((other) => other !== field));
   };
+  /** The fields of a reply by name, because their unfinished text goes along when another editor takes its place. */
+  const replyRecipients = new Map<RecipientPlace, MailRecipientField>();
+  const registerReplyRecipient = (place: RecipientPlace) => (field: MailRecipientField) => {
+    replyRecipients.set(place, field);
+    const end = registerRecipientField(field);
+    return () => {
+      replyRecipients.delete(place);
+      end();
+    };
+  };
+  /** Where somebody wrote last in the reply: the text or one of its fields. */
+  let writtenLast: Element | null = null;
+  const notePlace = (event: FocusEvent) => {
+    if (event.target instanceof Element && event.target.matches("input, textarea, [contenteditable=true]")) writtenLast = event.target;
+  };
+  const writingRecipient = () => [...replyRecipients].find(([, field]) => field.owns(writtenLast) && field.pending());
   const commitRecipientFields = () => {
-    for (const field of recipientFields) if (!field.commitPending()) throw new ComposeRecipientPending();
+    for (const field of recipientFields()) if (!field.commitPending()) throw new ComposeRecipientPending();
   };
 
   /**
@@ -1117,7 +1186,7 @@ export default function MailComposer(props: {
    */
   const markMissingRecipient = () => {
     if (to().length + cc().length + bcc().length > 0) return false;
-    const field = [...recipientFields].find((candidate) => candidate.required);
+    const field = recipientFields().find((candidate) => candidate.required);
     return field ? field.requireRecipient(t().addRecipient) : false;
   };
   const validateDelivery = () => {
@@ -1726,11 +1795,9 @@ export default function MailComposer(props: {
       let seedDiscardConfirmed = false;
       if (!draft()) {
         // A new message that never reached the server lives only on this device: typed input goes for good.
-        const changed =
-          serializeMailDraftContent(content()) !== initialSerializedContent || [...recipientFields].some((field) => field.pending());
         const confirmed =
           quiet ||
-          !changed ||
+          !changedHere() ||
           (await prompts.confirm(t().discardUnsavedDescription, {
             title: t().discardDraftQuestion,
             confirmText: t().discardDraft,
@@ -1890,7 +1957,14 @@ export default function MailComposer(props: {
   };
 
   /** Inline: Esc and "Collapse". A draft this click created and nobody changed goes away; any other draft is saved and released. */
-  const initialSerializedContent = serializeMailDraftContent(content());
+  const initialSerializedContent = serializeMailDraftContent({ ...content(), body: initialContent.body });
+  /** Something that the draft stores is not as it was when this editor opened. */
+  const contentChanged = () => serializeMailDraftContent(content()) !== initialSerializedContent;
+  /**
+   * The one answer to "did somebody write here?". Half an address counts although no draft can store it. What keeps the
+   * editor open and what lets it be discarded both ask this, so nobody is held in a reply that cannot be discarded.
+   */
+  const changedHere = () => contentChanged() || recipientFields().some((field) => field.pending());
   const initialRevision = props.initialDraft?.revision ?? null;
   // Unchanged means unchanged everywhere: the input, the stored draft (no other session wrote it), no conflict.
   const untouched = () =>
@@ -1898,7 +1972,7 @@ export default function MailComposer(props: {
     !draftSession.revisionConflict() &&
     !isShared() &&
     draft()?.revision === initialRevision &&
-    serializeMailDraftContent(content()) === initialSerializedContent &&
+    !changedHere() &&
     (draft()?.attachments.length ?? 0) === 0 &&
     uploads().length === 0;
   const collapse = async (options?: { preserveDraft?: boolean }) => {
@@ -1920,6 +1994,10 @@ export default function MailComposer(props: {
       ),
     ),
   );
+  const unfinishedUploads = () => {
+    const open = new Set(uploads().map((upload) => upload.uploadId));
+    return (props.unfinishedUploads ?? []).filter((upload) => open.has(upload.id));
+  };
   let openReplyWindow: (() => void) | undefined;
   props.host?.register({
     detach: () => openReplyWindow?.(),
@@ -1927,13 +2005,24 @@ export default function MailComposer(props: {
     send: () => void sendOrSayWhy({}),
     sendAt: (scheduledAt) => void sendOrSayWhy({ scheduledAt }),
     focusText: () => focusEditorAtEnd(),
+    resume: () => {
+      if (!untrack(() => writingRecipient()?.[1].resume())) editorController?.view.focus();
+    },
     selection: () => {
       const main = editorController?.view.state.selection.main;
       return main ? { anchor: main.anchor, head: main.head } : undefined;
     },
     ready: () => editable() && Boolean(readyEditor()),
-    text: () => untrack(body),
-    changed: () => untrack(() => serializeMailDraftContent(content()) !== initialSerializedContent),
+    typedText: () => untrack(() => (contentChanged() ? body() : "")),
+    changed: () => untrack(changedHere),
+    content: () => untrack(() => serializeMailDraftContent(content())),
+    unfinishedRecipients: () =>
+      untrack(() => {
+        const unfinished: UnfinishedRecipients = { writing: writingRecipient()?.[0] };
+        for (const [place, field] of replyRecipients) unfinished[place] = field.unfinished() ?? undefined;
+        return unfinished;
+      }),
+    inUse: () => untrack(() => composerTransition.active() !== null),
     appendText: (text) => {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
@@ -1950,6 +2039,19 @@ export default function MailComposer(props: {
       const current = untrack(draft);
       if (current && untrack(lease)) await releaseLease(current).catch(() => releaseLeaseOnExit());
     },
+    handBack: async () => {
+      if (uploadsInProgress()) throw new Error(t().finishUploadsBeforeClose);
+      if (composerTransition.active() !== null) return false;
+      if (!lease() && !isShared() && !hasUnsavedChanges()) return true;
+      const saved = await persist();
+      if (disposed || composerTransition.active() !== null) return false;
+      if (!saved) throw new Error(statusMessage() || t().draftCouldNotBeSaved);
+      await releaseLease(saved).catch(() => releaseLeaseOnExit());
+      return true;
+    },
+    ended: () => Boolean(sharedState()?.terminal),
+    trouble: () => ((status() === "error" || status() === "readonly") && !replacing() ? collaborationStatus() : null),
+    unfinishedUploads,
     forgetLocal: () => {
       if (!props.initialSeed || untrack(draft)) return;
       draftSession.abandonSeed();
@@ -2191,8 +2293,7 @@ export default function MailComposer(props: {
     });
     // A suggestion from Gustav stays plum until someone types or changes anything, recipients included.
     const suggestionUntouched = () =>
-      (Boolean(draft()?.suggestion) && serializeMailDraftContent(content()) === initialSerializedContent) ||
-      (suggestionSending() && composerTransition.active() === "send");
+      (Boolean(draft()?.suggestion) && !changedHere()) || (suggestionSending() && composerTransition.active() === "send");
     /** A reply quotes the message it answers; the card under the signature shows what goes along. */
     const quotedMessageId = () => {
       const intent = composerIntent();
@@ -2297,7 +2398,7 @@ export default function MailComposer(props: {
             opening={senderSettingsOpening()}
           />
         </Show>
-        <Show when={(status() === "error" || status() === "readonly") && !ownSendCloses()}>
+        <Show when={(status() === "error" || status() === "readonly") && !ownSendCloses() && !replacing()}>
           <div
             class="mail-inline-draft-notice"
             data-tone={status() === "error" || connectionUnavailable() ? "danger" : "neutral"}
@@ -2400,7 +2501,11 @@ export default function MailComposer(props: {
             />
           )}
         </Show>
-        <Show when={sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses())}>
+        <Show
+          when={
+            sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses() && !replacing())
+          }
+        >
           <div class="mail-inline-draft-notice" data-tone="neutral" role="status">
             <span class="min-w-0 flex-1">{restNoticeText()}</span>
             <Show when={sharedState()?.restCopied !== "closed"}>
@@ -2582,14 +2687,13 @@ export default function MailComposer(props: {
           draftSession.allowNavigation();
           setLargeFailed(false);
           const main = editorController?.view.state.selection.main;
-          const open = new Set(uploads().map((upload) => upload.uploadId));
           box.detach(
             saved.id,
             large
               ? {
                   // The text as it stands here: the server confirms a shared draft's keys before `saved` shows them.
                   draft: { ...saved, ...content() },
-                  uploads: (props.unfinishedUploads ?? []).filter((upload) => open.has(upload.id)),
+                  uploads: unfinishedUploads(),
                   selection: main && { anchor: main.anchor, head: main.head },
                 }
               : undefined,
@@ -2606,7 +2710,6 @@ export default function MailComposer(props: {
       const [subjectOpen, setSubjectOpen] = createSignal(Boolean(box.frame));
       const [emojiAnchor, setEmojiAnchor] = createSignal<HTMLElement | null>(null);
       let emojiButton: HTMLButtonElement | undefined;
-      const changedHere = () => serializeMailDraftContent(content()) !== initialSerializedContent;
       // Another send holds the place, or a colleague's reply draft took it: the text has no draft of its own.
       const holdActive = () => !draft() && (box.holdCreate() || Boolean(draftSession.occupiedReplyDraftId()));
       // While the place is not free, the box keeps what is typed for this conversation, also across navigation.
@@ -2615,8 +2718,8 @@ export default function MailComposer(props: {
       createEffect(() => {
         const text = body();
         if (!holdActive()) return;
-        if (changedHere()) bufferedHere = true;
-        if (bufferedHere) box.buffer(changedHere() ? text : "");
+        if (contentChanged()) bufferedHere = true;
+        if (bufferedHere) box.buffer(contentChanged() ? text : "");
       });
       const activeUploads = () => uploads().filter((upload) => !upload.error);
       const uploadPercent = () => {
@@ -2649,6 +2752,9 @@ export default function MailComposer(props: {
       /** The quiet status at its fixed place: what is happening to the text right now. */
       const boxStatus = (): { icon: string; text: string; tone?: "busy" } | null => {
         if (readingInvitation()) return { icon: "ti-loader-2", text: t().invitationReading, tone: "busy" };
+        const change = box.changing();
+        if (change === "open") return { icon: "ti-help-circle", text: r().modeSwitchOpen };
+        if (change) return { icon: "ti-loader-2", text: r().modeSwitching, tone: "busy" };
         const percent = uploadPercent();
         if (percent !== null) return { icon: "ti-upload", text: r().uploading({ percent }), tone: "busy" };
         if (!online()) return { icon: "ti-cloud-off", text: r().offline };
@@ -2658,7 +2764,7 @@ export default function MailComposer(props: {
         // A shared draft that is not ready says why Send waits, at the status's fixed place.
         if (tableNeedsCheck()) return { icon: "ti-loader-2", text: r().tableReason, tone: "busy" };
         if (sharedWaits() && shared()) return { icon: "ti-loader-2", text: r().sharedReason, tone: "busy" };
-        if (holdActive() && (draft() || changedHere())) return { icon: "ti-device-laptop", text: r().savedHere };
+        if (holdActive() && (draft() || contentChanged())) return { icon: "ti-device-laptop", text: r().savedHere };
         return null;
       };
       const sendLaterItems = (): DropdownItem[] => {
@@ -2798,8 +2904,8 @@ export default function MailComposer(props: {
       ];
       if (box.frame) {
         const frame = box.frame;
-        const [copy, setCopy] = createSignal(false);
-        const [blindCopy, setBlindCopy] = createSignal(false);
+        const [copy, setCopy] = createSignal(Boolean(unfinishedBefore?.cc));
+        const [blindCopy, setBlindCopy] = createSignal(Boolean(unfinishedBefore?.bcc));
         const ccShown = () => copy() || cc().length > 0;
         const bccShown = () => blindCopy() || bcc().length > 0;
         openReplyWindow = () => void detachDraft();
@@ -2812,8 +2918,10 @@ export default function MailComposer(props: {
             data-intent={composerIntent()}
             data-suggestion={suggestionUntouched() ? "" : undefined}
             data-send-failed={sendFailure() ? "" : undefined}
+            onFocusIn={notePlace}
             hidden={box.suspended()}
             inert={box.suspended() ? true : undefined}
+            aria-busy={box.changing() ? true : undefined}
           >
             <FileDropTarget
               for={surface()}
@@ -2835,6 +2943,7 @@ export default function MailComposer(props: {
                   })
                   .join(", "),
               copies: () => cc().length + bcc().length,
+              unfinished: Boolean(unfinishedBefore?.to || unfinishedBefore?.cc || unfinishedBefore?.bcc),
               resume: () => editorController?.view.focus(),
               previewLabel: () => r().preview,
               preview: () => setInlinePreview((value) => !value),
@@ -2842,7 +2951,8 @@ export default function MailComposer(props: {
               to: (
                 <div class="mail-inline-draft-recipients mail-reply-box-recipients mail-reply-frame-to">
                   <MailRecipientInput
-                    register={registerRecipientField}
+                    register={registerReplyRecipient("to")}
+                    unfinished={unfinishedBefore?.to}
                     mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                     required
                     placeholder={t().recipients}
@@ -2887,7 +2997,8 @@ export default function MailComposer(props: {
                     <div class="mail-inline-draft-rows mail-copy">
                       <span class="mail-inline-draft-field-label">Cc</span>
                       <MailRecipientInput
-                        register={registerRecipientField}
+                        register={registerReplyRecipient("cc")}
+                        unfinished={unfinishedBefore?.cc}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                         focusRef={(focus) => {
                           copyFocus.cc = focus;
@@ -2905,7 +3016,8 @@ export default function MailComposer(props: {
                     <div class="mail-inline-draft-rows mail-copy">
                       <span class="mail-inline-draft-field-label">Bcc</span>
                       <MailRecipientInput
-                        register={registerRecipientField}
+                        register={registerReplyRecipient("bcc")}
+                        unfinished={unfinishedBefore?.bcc}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                         focusRef={(focus) => {
                           copyFocus.bcc = focus;
@@ -2988,7 +3100,7 @@ export default function MailComposer(props: {
                     <MailComposerEditor
                       hintMount={hintSlot}
                       shared={shared}
-                      sharedState={sharedState}
+                      sharedState={textState}
                       onTableCheck={setTableNeedsCheck}
                       format={format}
                       body={body}
@@ -3082,7 +3194,7 @@ export default function MailComposer(props: {
               status: (
                 <span
                   class="mail-inline-draft-status mail-reply-box-status"
-                  data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
+                  data-mail-save-status={box.changing() ? "changing" : readingInvitation() ? "reading" : saveStatus()}
                   role="status"
                   aria-live="polite"
                   title={boxStatus()?.text}
@@ -3137,9 +3249,11 @@ export default function MailComposer(props: {
           data-intent={composerIntent()}
           data-suggestion={suggestionUntouched() ? "" : undefined}
           data-send-failed={sendFailure() ? "" : undefined}
+          onFocusIn={notePlace}
           aria-label={t().inlineDraftLabel({ intent: inlineIntentLabel() })}
           hidden={box.suspended()}
           inert={box.suspended() ? true : undefined}
+          aria-busy={box.changing() ? true : undefined}
         >
           <FileDropTarget
             for={surface()}
@@ -3172,7 +3286,8 @@ export default function MailComposer(props: {
               {box.modeMenu()}
               <div class="mail-inline-draft-recipients mail-reply-box-recipients">
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("to")}
+                  unfinished={unfinishedBefore?.to}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   required
                   placeholder={t().recipients}
@@ -3249,7 +3364,8 @@ export default function MailComposer(props: {
               <div class="mail-inline-draft-rows">
                 <span class="mail-inline-draft-field-label">Cc</span>
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("cc")}
+                  unfinished={unfinishedBefore?.cc}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   placeholder={t().ccRecipients}
                   value={cc}
@@ -3259,7 +3375,8 @@ export default function MailComposer(props: {
                 />
                 <span class="mail-inline-draft-field-label">Bcc</span>
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("bcc")}
+                  unfinished={unfinishedBefore?.bcc}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   placeholder={t().bccRecipients}
                   value={bcc}
@@ -3311,7 +3428,7 @@ export default function MailComposer(props: {
               <MailComposerEditor
                 hintMount={hintSlot}
                 shared={shared}
-                sharedState={sharedState}
+                sharedState={textState}
                 onTableCheck={setTableNeedsCheck}
                 format={format}
                 body={body}
@@ -3457,7 +3574,7 @@ export default function MailComposer(props: {
             </span>
             <span
               class="mail-inline-draft-status mail-reply-box-status"
-              data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
+              data-mail-save-status={readingInvitation() || box.changing() ? "reading" : saveStatus()}
               role="status"
               aria-live="polite"
               title={boxStatus()?.text}
@@ -3739,7 +3856,7 @@ export default function MailComposer(props: {
                 <MailComposerEditor
                   hintMount={hintSlot}
                   shared={shared}
-                  sharedState={sharedState}
+                  sharedState={textState}
                   onTableCheck={setTableNeedsCheck}
                   format={format}
                   body={body}
@@ -4005,7 +4122,7 @@ export default function MailComposer(props: {
             <MailComposerEditor
               hintMount={hintSlot}
               shared={shared}
-              sharedState={sharedState}
+              sharedState={textState}
               onTableCheck={setTableNeedsCheck}
               format={format}
               body={body}
@@ -4639,7 +4756,7 @@ export default function MailComposer(props: {
         <MailComposerEditor
           hintMount={hintSlot}
           shared={shared}
-          sharedState={sharedState}
+          sharedState={textState}
           onTableCheck={setTableNeedsCheck}
           format={format}
           body={body}

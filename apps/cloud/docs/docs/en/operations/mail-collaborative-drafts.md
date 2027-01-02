@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-25
+updated: 2027-01-01
 ---
 
 # Mail collaborative drafts
@@ -443,6 +443,21 @@ retirement. A definite snapshot rejection during dispatch releases its freeze
 immediately, so a content mismatch returns an editable draft without waiting for
 the lease to expire.
 
+A send is taken back in the notification or at the message itself: with
+**Undo**, with the button that cancels a planned or delayed send, or with a
+recovery draft after a failed one. One rule decides what happens when the answer
+arrives. If the person has done nothing where text goes since they pressed the
+button, the returned draft opens with the caret in it. Every key, paste, drop and
+press in such a place counts, and so does choosing how to answer.
+Otherwise their reply or internal note stays open with its caret, also when they
+chose it before the conversation has refreshed after the send. A notice says that
+another draft is there and offers to open it. The text of the other reply stays on
+the device. Once the returned reply is open, a line in the reply box offers that
+text again. A reply sent from its own window comes back as a bar at the bottom of
+the page. Where no reply box is open, the notification holds the link to the
+draft. If Mail does not answer within ten seconds, a message says so, and nothing
+in the reply box changes.
+
 A send command's stored result also records `undoUntil`, the Undo deadline
 Mail set, as an ISO time. The field is additive: results stored before this
 release lack it, and a rollback ignores it.
@@ -452,6 +467,43 @@ authority under document admission, publishes the platform's ordered generation
 marker, and anchors the replacement SQL snapshot to that cursor. A rolled-back
 replacement restores its previous generation marker. Editors reconnect to the
 replacement document; frozen and closed rooms reject replacement.
+
+The reply box takes no input during this change, because the server decides the
+new recipients. It shows "Changing the reply …" and keeps the focus and the
+caret at their place in the text. The editor does not report that its document was
+replaced, because the changed reply takes over from it. Letters in a recipient
+field that are no recipient yet go along: the field stays open with them, and with
+the caret if the person was typing there. The last choice counts: if
+someone chooses Reply while a change to Reply all still runs, the reply ends as
+Reply. The server refuses a change if a colleague wrote in the draft in that
+moment. Mail then reads the draft again and repeats the change with the new text.
+If another reply takes the place, such as one that **Undo** brings back,
+the change ends, and the new reply takes input at once.
+
+After an error the box says so and shows the recipients that the draft has. After
+ten seconds without an answer it says that Mail did not answer. The reply with
+its text, its recipients and its caret stays as it is, and the box takes input
+again. Nothing replaces it by itself later, because someone may be in any of its
+fields.
+
+The server can still carry out the change after that. Mail therefore remembers
+it until the draft was read with a newer revision. The next choice of the person
+settles it, also if they choose the way that the box shows already. If the change
+went through, Mail changes the draft back to the last choice. If it did not, Mail
+sends the change once more and then the last choice, so the late request meets a
+newer revision and is refused. If nobody chooses, the next save or send is refused
+because of the older revision, and the existing notice about a changed draft
+appears. So a message never goes to recipients that the box does not show.
+
+If the late change replaces a shared document, its text and fields stay on the
+screen with the caret, but take no letters, because nothing could store them. The
+box says "Recipients still open" until the person presses **Try again** or chooses
+how to answer. Half an address is still in its field after that, and the person can
+finish it.
+
+Half an address counts as something written, like a word in the text. **Reply** or
+**Forward** on another message then does not replace the reply, and **Discard reply**
+is available, also while the recipients are folded in.
 
 ## Capacity and deployment
 
