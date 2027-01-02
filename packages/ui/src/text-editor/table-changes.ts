@@ -530,3 +530,19 @@ export const formatCells = (
   write(fieldOf(wrap), now, { anchor, head });
   queueSelection(view);
 };
+
+/** Scrolls as little as a person needs to see the cell, which the first column and the bars of the page can cover. */
+export const bringIntoView = (view: EditorView, { scrollMargins }: TableTools, wrap: HTMLElement, cell: HTMLElement) => {
+  const bounds = wrap.getBoundingClientRect();
+  const box = cell.getBoundingClientRect();
+  if (cell.dataset.c !== "0") {
+    const frozen = bounds.left + (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0);
+    if (box.left < frozen) wrap.scrollLeft -= frozen - box.left;
+    else if (box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
+  }
+  const margins = view.state.facet(scrollMargins).map((margin) => margin(view));
+  const most = (side: "top" | "bottom") => Math.max(0, ...margins.map((margin) => margin?.[side] ?? 0));
+  cell.style.scrollMargin = `${most("top")}px 0 ${most("bottom")}px`;
+  cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+  cell.style.scrollMargin = "";
+};

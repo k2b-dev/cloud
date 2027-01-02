@@ -242,6 +242,9 @@ const draw = (view: EditorView, tools: TableTools, queue: Queue, keeps = true) =
     scans.set(view.state.doc, { ...scan, tables });
   }
   own(view, () => view.dispatch({ annotations: inTable.of(true) }));
+  // The person is somewhere else already, and the event of it comes later.
+  const active = view.dom.ownerDocument.activeElement;
+  if (choice && active && active !== view.dom.ownerDocument.body && !active.matches(".k2b-ste-field")) choice.held = false;
   if (!keeps || !choice || !at || choices.get(view) !== choice) return;
   const [now, to] = [spotOf(at.drawn ?? at, a!), spotOf(at.drawn ?? at, b!)];
   const wrap = findWrap(view, at.index);
@@ -645,11 +648,10 @@ const pump = async (view: EditorView, tools: TableTools, queue: Queue) => {
 
 /** Everything is in the note, or the editor is gone. From here on letters go into the note as they come. */
 const end = (view: EditorView, tools: TableTools, queue: Queue) => {
-  const { cellDisplayMap, cellOf, ChangeSet, choices, commit, recover, tablesIn, tableHost, textOf, unconfirmed, waits } = tools;
+  const { cellDisplayMap, cellOf, ChangeSet, choices, commit, recover, tablesIn, tableHost, textOf, waits } = tools;
   const choice = choices.get(view);
   queue.active = queue.running = false;
   waits.delete(view);
-  unconfirmed.delete(view);
   if (!view.dom.isConnected) {
     for (const step of leftOf(queue).left)
       if (step.kind === "text") for (const { text } of step.cells) recover(view, cellDisplayMap(text).text);
@@ -707,19 +709,20 @@ const begin = (view: EditorView, tools: TableTools): Queue => {
     },
     follow: () => {},
     clear: () => fillCells(view, tools, () => ""),
+    dictate: (text) => !!tools.choices.get(view)?.held && document.execCommand("insertText", false, text),
+    turn: (kind) => {
+      if (queue.asks) return false;
+      if (openWords(view, tools, queue)) tools.finish(view);
+      const { left } = leftOf(queue);
+      const back = kind === "undo" ? (left.at(-1) ?? queue.done.at(-1)) : undefined;
+      queue.steps.push({ kind });
+      draw(view, tools, queue);
+      if (back) goTo(view, tools, back.grid, back.kind === "text" ? back.cells[0]! : back);
+      void pump(view, tools, queue);
+      return true;
+    },
   };
   tools.waits.set(view, waiting);
-  tools.unconfirmed.set(view, (kind) => {
-    if (queue.asks) return false;
-    if (openWords(view, tools, queue)) tools.finish(view);
-    const { left } = leftOf(queue);
-    const back = kind === "undo" ? (left.at(-1) ?? queue.done.at(-1)) : undefined;
-    queue.steps.push({ kind });
-    draw(view, tools, queue);
-    if (back) goTo(view, tools, back.grid, back.kind === "text" ? back.cells[0]! : back);
-    void pump(view, tools, queue);
-    return true;
-  });
   view.state.facet(tools.tableHost)?.onWaiting?.(true);
   return queue;
 };

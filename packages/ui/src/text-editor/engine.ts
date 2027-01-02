@@ -9,7 +9,7 @@ import { commands } from "./format";
 import { formattedView } from "./formatted";
 import { markdown } from "./language";
 import { cleanPaste } from "./paste";
-import { hostOf, type TableHost, tableGrid, tableHost, unconfirmed } from "./table";
+import { hostOf, type TableHost, tableGrid, tableHost, waits } from "./table";
 
 export type TextEditorMode = "formatted" | "source" | "plain";
 export type TextEditorOptions = {
@@ -91,8 +91,8 @@ export function createTextEditor(options: TextEditorOptions) {
           ...options.host,
           onDroppedImages: options.onDroppedImages,
           // A step that the server did not confirm yet is taken back where it is drawn.
-          undo: () => view.state.readOnly || unconfirmed.get(view)?.("undo") || options.host.undo(),
-          redo: () => view.state.readOnly || unconfirmed.get(view)?.("redo") || options.host.redo(),
+          undo: () => view.state.readOnly || waits.get(view)?.turn?.("undo") || options.host.undo(),
+          redo: () => view.state.readOnly || waits.get(view)?.turn?.("redo") || options.host.redo(),
         }),
         EditorState.transactionFilter.of((tr) => {
           // Only growth is refused: an over-limit text stays editable so it can be shortened.

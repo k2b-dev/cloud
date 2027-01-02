@@ -173,10 +173,12 @@ export type Waiting = {
   follow: (update: ViewUpdate) => void;
   /** Empties the chosen cells, also those that the note does not have yet. */
   clear?: () => void;
+  /** Takes back or repeats the last step that the server has not confirmed yet; false when there is none. */
+  turn?: (step: "undo" | "redo") => boolean;
+  /** Takes dictated words into the field, because the note may not have its cell yet; false when nobody is in a cell. */
+  dictate?: (text: string) => boolean;
 };
-const waits = new WeakMap<EditorView, Waiting>();
-/** Takes the last step back, or does it again, when the server has not confirmed it yet; false for every other one. */
-export const unconfirmed = new WeakMap<EditorView, (step: "undo" | "redo") => boolean>();
+export const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();
 /** Where the person was when they asked for an undo. */
@@ -663,10 +665,6 @@ export const chosenText = (view: EditorView): { from: number; to: number } | nul
   return cell ? { from: cell.from, to: cell.to } : null;
 };
 
-/** Dictated words go into the field while the note may not have its cell yet. */
-export const writeWaiting = (view: EditorView, text: string): boolean =>
-  !!waits.get(view)?.picture && !!choices.get(view)?.held && document.execCommand("insertText", false, text);
-
 /** Begins to write in the chosen cell. */
 const begin = (view: EditorView, choice: Choice, over: boolean): Edit => {
   const cell = cellOf(tableOf(view), choice.a);
@@ -1090,26 +1088,12 @@ const choose = (view: EditorView, wrap: HTMLElement, a: Spot, b = a) => {
   show(view, wrap);
   // The field keeps the focus, so nothing else tells a screen reader that the cell is another one.
   if (moved) field.nextElementSibling!.textContent = field.getAttribute("aria-label");
-  bringIntoView(view, wrap, choice.b);
+  const cell = cellAt(wrap, choice.b.r, choice.b.c);
+  const parts = deferredParts();
+  if (cell && parts) parts.bringIntoView(view, tableTools, wrap, cell);
+  else cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
   tellCell(wrap, choice);
   queueSelection(view);
-};
-
-const bringIntoView = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) => {
-  const el = cellAt(wrap, r, c);
-  if (!el) return;
-  const bounds = wrap.getBoundingClientRect();
-  const box = el.getBoundingClientRect();
-  if (c) {
-    const frozen = bounds.left + (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0);
-    if (box.left < frozen) wrap.scrollLeft -= frozen - box.left;
-    else if (box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
-  }
-  const margins = view.state.facet(EditorView.scrollMargins).map((margin) => margin(view));
-  const most = (side: "top" | "bottom") => Math.max(0, ...margins.map((margin) => margin?.[side] ?? 0));
-  el.style.scrollMargin = `${most("top")}px 0 ${most("bottom")}px`;
-  el.scrollIntoView({ block: "nearest", inline: "nearest" });
-  el.style.scrollMargin = "";
 };
 
 /** Opens the chosen cell with the caret at `offset` in its source, or at the end. */
@@ -1143,9 +1127,10 @@ export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: 
 };
 
 /** Copies the visible table, or its Markdown, through the browser clipboard. */
-export const copyTable = async (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
-  await loadDeferredParts();
-  return deferredParts()!.copyTable(view, tableTools, wrap, format);
+export const copyTable = (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
+  const parts = deferredParts();
+  // A browser lets a page copy only within the press itself.
+  return parts ? parts.copyTable(view, tableTools, wrap, format) : loadDeferredParts().then(() => copyTable(view, wrap, format));
 };
 
 export const runMenuAction = (view: EditorView, wrap: HTMLElement, action: MenuAction) => {
@@ -1818,6 +1803,7 @@ const tableTools = {
   recover,
   renderCell,
   scans,
+  scrollMargins: EditorView.scrollMargins,
   selectionOffsets,
   setCellText: T.setCellText,
   show,
@@ -1830,7 +1816,6 @@ const tableTools = {
   Text,
   textOf,
   titleOf,
-  unconfirmed,
   waits,
   write,
   writeCells,

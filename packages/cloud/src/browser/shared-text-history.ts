@@ -53,7 +53,17 @@ const hasUncovered = (wanted: NativeFrame["insertions"], excluded: NativeFrame["
  * and their inverses are authorized by the server. Hosts route every history
  * entry point through this controller, including native editor key bindings.
  */
-export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager, onChange?: () => void, onRetainedColumn?: () => void) => {
+/** How long a step that the server has to take back waits for the own letters before it. */
+const LETTERS_MS = 3_000;
+
+/** `synced`: whether the server has every own letter. Without it, the server takes a table action back right away. */
+export const createSharedTextActionHistory = (
+  doc: Y.Doc,
+  history: Y.UndoManager,
+  onChange?: () => void,
+  onRetainedColumn?: () => void,
+  synced: () => boolean = () => true,
+) => {
   const undo: Frame[] = [],
     redo: Frame[] = [];
   const remote = {};
@@ -532,6 +542,32 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       moving = false;
     }
   };
+  const nextStructural = (direction: "undo" | "redo") => next(direction === "undo" ? undo : redo)?.kind === "structure";
+  let turning: Promise<unknown> | undefined;
+  let failures = 0;
+  /** A person presses faster than the server answers. Each press is a step of its own, and a failure ends those after it. */
+  const turn = (direction: "undo" | "redo") => {
+    const before = failures;
+    const run = async () => {
+      if (failures !== before) return null;
+      const until = Date.now() + LETTERS_MS;
+      while (!disposed && nextStructural(direction) && !synced()) {
+        if (Date.now() > until) throw new Error("The editor must finish synchronizing before changing the table structure");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return move(direction);
+    };
+    const step = turning ? turning.then(run, run) : run();
+    turning = step;
+    const end = () => {
+      if (turning === step) turning = undefined;
+    };
+    step.then(end, () => {
+      failures++;
+      end();
+    });
+    return step;
+  };
   type Arrival = { update: Uint8Array; actionId?: string; cursor?: string; retained?: boolean };
   /** A table action of the server, and everything after it, that waits for the own letters that crossed it. */
   let waiting: Arrival[] = [];
@@ -588,17 +624,19 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   return {
     isRemoteOrigin: (value: unknown) => value === remote,
     hasPending: () => pending !== null,
+    /** Whether a table action or an own undo or redo is still under way. */
+    isBusy: () => pending !== null || turning !== undefined,
     /** True only while an own undo or redo changes the text, also one that the server wrote. False while it is on its way. */
     isUndoing: () => moving || answering === "history",
     /** True only while the answer to an own table action that is no undo or redo changes the text. */
     isAnswering: () => answering === "action",
     canUndo: () => !pending && undo.length > 0,
     canRedo: () => !pending && redo.length > 0,
-    nextStructural: (direction: "undo" | "redo") => next(direction === "undo" ? undo : redo)?.kind === "structure",
+    nextStructural,
     undoDepth: () => undo.length,
     redoDepth: () => redo.length,
-    undo: () => move("undo"),
-    redo: () => move("redo"),
+    undo: () => turn("undo"),
+    redo: () => turn("redo"),
     /**
      * Opens an undo step; the returned function closes it as one, also when a pause or another person's change came in
      * between. A table action in between keeps the steps apart.

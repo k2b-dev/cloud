@@ -52,7 +52,8 @@ const presentationData = (table: Table): PrettyTableData => {
 const noteOf = new WeakMap<Table, EditorState>();
 const tablesOfNote = StateField.define<null>({
   create: (state) => rememberTables(state),
-  update: (_, tr) => (tr.docChanged ? rememberTables(tr.state) : null),
+  // The grid also shows other tables for the same note, while the server works on an action in one of them.
+  update: (_, tr) => rememberTables(tr.state),
 });
 const rememberTables = (state: EditorState) => {
   for (const table of tablesIn(state)) noteOf.set(table, state);

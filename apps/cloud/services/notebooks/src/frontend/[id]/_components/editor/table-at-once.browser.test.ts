@@ -50,6 +50,15 @@ const open = async (rows = start, wait = 0) => {
   };
 };
 const cell = (page: Page, r: number, c: number) => page.locator(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`);
+/** Chooses this cell, if it is not chosen or open yet. False when somebody else has just taken it out of the table. */
+const press = async (page: Page, r: number, c: number) => {
+  const at = `${r},${c} `;
+  if ((await field(page)).startsWith(at)) return true;
+  await cell(page, r, c)
+    .click({ timeout: 1_000 })
+    .catch(() => {});
+  return (await field(page)).startsWith(at);
+};
 const act = (page: Page, action: MenuAction) => page.evaluate((action) => window.noteHarness.act(action), action);
 const hold = (page: Page, on: boolean) => page.evaluate((on) => window.noteHarness.hold(on), on);
 /** What the page shows: every cell, and the field in its place while the person writes. */
@@ -309,9 +318,12 @@ const walk = async (seed: number) => {
     const [r, c] = [1 + random(height - 1), random(width)];
     if (pick < 4) {
       const word = `w${seed}x${round}z`;
-      await cell(page, r, c).click();
+      const open = await field(page);
+      // The person goes on in the cell that is open, so this is no new word.
+      if (open.startsWith(`${r},${c} o`)) continue;
+      const there = await press(page, r, c);
       const now = await shown(page);
-      if (c === 0 || now[r]?.[c] === undefined) {
+      if (!there || c === 0) {
         log.push("skip");
         continue;
       }
@@ -337,7 +349,7 @@ const walk = async (seed: number) => {
       )[random(10)]!;
       if (action === "deleteRow" && height < 4) continue;
       if (action === "deleteCol" && (width < 4 || c === 0)) continue;
-      await cell(page, r, c).click();
+      if (!(await press(page, r, c))) continue;
       const now = await shown(page);
       if (action === "deleteRow") gone(now[r] ?? []);
       if (action === "deleteCol") gone(now.map((row) => row[c] ?? ""));
@@ -367,21 +379,31 @@ const walk = async (seed: number) => {
       if (moves === "moveRowDown" && pr >= theirs.length - 1) continue;
       if (moves === "moveRowUp" && pr < 2) continue;
       if (moves === "deleteRow") {
-        if (theirs.length < 4) continue;
-        gone(theirs[pr]!);
+        const row = theirs[pr]!.filter(Boolean);
+        if (theirs.length < 4 || !row.length) continue;
+        gone(row);
         // Words that are on their way into this row come back to the person or go with it.
-        for (const [word, { row }] of typed) if (row === theirs[pr]![0]) may.add(word);
+        for (const mine of await shown(page)) if (mine.some((text) => row.includes(text))) gone(mine);
       }
-      await page.evaluate(([action, c, r]) => window.noteHarness.peerTable(action, c, r), [moves, pc, pr] as const);
-      log.push(`peer ${moves} at ${pr},${pc}`);
+      // The server refuses it when the person has just changed the same place.
+      const done = await page.evaluate(
+        ([action, c, r]) =>
+          window.noteHarness.peerTable(action, c, r).then(
+            () => "",
+            () => " refused",
+          ),
+        [moves, pc, pr] as const,
+      );
+      log.push(`peer ${moves} at ${pr},${pc}${done}`);
     }
   }
-  await page.keyboard.press("Escape");
+  // Ends the writing as a click into the text does.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.evaluate(() => window.noteHarness.setServer("apply"));
   await sent(page);
   const now = await notes(page);
   const rows = tableOf(now.mine);
-  const about = { seed, log, rows, back: now.back };
+  const about = { seed, log: log.join("; "), text: rows.map((row) => row.join(" | ")), back: now.back };
   expect({ ...about, drawn: await shown(page) }).toEqual({ ...about, drawn: rows });
   expect({ ...about, same: now.theirs === now.mine }).toEqual({ ...about, same: true });
   expect({ ...about, even: rows.every((row) => row.length === rows[0]!.length) }).toEqual({ ...about, even: true });

@@ -219,7 +219,8 @@ for (const how of ["Tab and a word", "three pasted rows"] as const)
         return;
       }
       await cell(page, 4, 1).click();
-      const rows = apply(start, ["moveColRight", 1, 0]).with(4, ["Pack", "q1", "p1"]);
+      // The moved column is the last one at once, so the second pasted column stands in a new one behind it.
+      const rows = apply(start, ["moveColRight", 1, 0]).map((row) => [...row, ""]);
       await answersLater(page, async () => {
         await page.keyboard.press("Alt+ArrowRight");
         await page.evaluate(() => {
@@ -228,7 +229,7 @@ for (const how of ["Tab and a word", "three pasted rows"] as const)
           document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
         });
       });
-      await ends(page, [...rows, ["", "q2", "p2"], ["", "q3", "p3"]], way, way);
+      await ends(page, [...rows.with(4, ["Pack", "5", "p1", "q1"]), ["", "", "p2", "q2"], ["", "", "p3", "q3"]], way, way);
     });
   }, 120_000);
 

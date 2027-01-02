@@ -275,7 +275,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     });
   };
   const actionHistory = opts.undoManager
-    ? createSharedTextActionHistory(doc, opts.undoManager, pendingChanged, opts.onRetainedColumn)
+    ? createSharedTextActionHistory(doc, opts.undoManager, pendingChanged, opts.onRetainedColumn, () => !unconfirmed.size)
     : null;
 
   const send = (request: SharedTextProviderRequest): boolean => {
@@ -908,12 +908,12 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
       connect();
     },
     undo: () => {
-      if (actionHistory?.nextStructural("undo") && (isDisposed || isTerminated || !replayReady || needsFullResync || unconfirmed.size))
+      if (actionHistory?.nextStructural("undo") && (isDisposed || isTerminated || !replayReady || needsFullResync))
         return Promise.reject(new Error("The editor must finish synchronizing before changing the table structure"));
       return actionHistory?.undo() ?? Promise.resolve(null);
     },
     redo: () => {
-      if (actionHistory?.nextStructural("redo") && (isDisposed || isTerminated || !replayReady || needsFullResync || unconfirmed.size))
+      if (actionHistory?.nextStructural("redo") && (isDisposed || isTerminated || !replayReady || needsFullResync))
         return Promise.reject(new Error("The editor must finish synchronizing before changing the table structure"));
       return actionHistory?.redo() ?? Promise.resolve(null);
     },
@@ -935,7 +935,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     /** Whether server actions are possible at all, also while earlier input is still on its way. */
     isLive,
     /** Server actions wait for replay coverage and all local updates to be echoed. */
-    canStructure: (): boolean => isLive() && unconfirmed.size === 0 && !actionHistory?.hasPending(),
+    canStructure: (): boolean => isLive() && unconfirmed.size === 0 && !actionHistory?.isBusy(),
     generation: (): string | null => generation,
     beginAction: (actionId: string) => {
       if (isDisposed || isTerminated || !replayReady || generation === null || needsFullResync || unconfirmed.size || !actionHistory)

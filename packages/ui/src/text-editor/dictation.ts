@@ -2,7 +2,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { type Range, type RangeSet, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import type { DictationTarget } from "../inputs/dictation/types";
-import { chosenText, writeWaiting } from "./table";
+import { chosenText, waits } from "./table";
 
 type DictationState = {
   /** Where the next words land; `null` while no dictation is open. */
@@ -119,7 +119,7 @@ export function codeMirrorDictationTarget(editorView: () => EditorView | undefin
       const mark = current?.state.field(dictationField).mark;
       // A view that turned read-only takes no more words; the host ends the dictation.
       if (!current || mark === null || mark === undefined || current.state.readOnly) return;
-      if (writeWaiting(current, text)) return;
+      if (waits.get(current)?.dictate?.(text)) return;
       let chunk = text;
       const chosen = sessionStart ? chosenText(current) : null;
       if (chosen?.to === mark && chosen.to > chosen.from && chunk.trim()) {

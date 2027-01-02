@@ -94,7 +94,7 @@ peerAwareness.on("update", ({ added, updated, removed }: { added: number[]; upda
 
 const [structureRevision, setStructureRevision] = createSignal(0);
 const bump = () => setStructureRevision((value) => value + 1);
-const actions = createSharedTextActionHistory(doc, undoManager, bump);
+const actions = createSharedTextActionHistory(doc, undoManager, bump, undefined, () => !unconfirmed.length);
 let online = true;
 let mode: ServerMode = "apply";
 let posts = 0;
@@ -331,7 +331,7 @@ function Harness() {
     provider: {
       isLive: () => online,
       isAnswering: () => actions.isAnswering(),
-      canStructure: () => online && !unconfirmed.length && !actions.hasPending(),
+      canStructure: () => online && !unconfirmed.length && !actions.isBusy(),
       restoreRevision: () => "1",
       beginAction: (id) => actions.begin(id),
       setInverseHandler: (handler) => actions.setInverseHandler(handler),
@@ -615,7 +615,7 @@ function Harness() {
         runMenuAction(view()!, wrap, action);
       },
       taken: () => taken,
-      sent: () => !tableWaits && !unconfirmed.length && !actions.hasPending(),
+      sent: () => !tableWaits && !unconfirmed.length && !actions.isBusy(),
       peerText: () => peer.getText("codemirror").toString(),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
