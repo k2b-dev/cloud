@@ -92,13 +92,13 @@ databaseTest(
     const params = { bypassAccess: true, noteId, limit: 1 };
     // Newer unknown rows (left by a rollback) are filtered before the limit: the first page is the newest supported event.
     const first = await list(params);
-    expect(first.items.map(({ id }) => id)).toEqual([editedId]);
+    expect(first.items.map(({ id }) => id)).toEqual([editedId!]);
     expect(first.nextCursor).not.toBeNull();
     const second = await list({ ...params, cursor: first.nextCursor! });
-    expect(second.items.map(({ id }) => id)).toEqual([createdId]);
+    expect(second.items.map(({ id }) => id)).toEqual([createdId!]);
     expect(second.nextCursor).toBeNull();
     const filtered = await list({ ...params, actions: ["note.created"] });
-    expect(filtered.items.map(({ id }) => id)).toEqual([createdId]);
+    expect(filtered.items.map(({ id }) => id)).toEqual([createdId!]);
     expect(filtered.nextCursor).toBeNull();
     expect(await list({ ...params, actions: [] })).toEqual({ items: [], nextCursor: null });
   },

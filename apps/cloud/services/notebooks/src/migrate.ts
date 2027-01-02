@@ -4,7 +4,7 @@ import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurre
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 import { deriveNoteTitle } from "./lib/note-title";
-import { type BackfilledShortIdTable, backfillShortIds } from "./lib/short-id";
+import { backfillShortIds, type ShortIdTable } from "./lib/short-id";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS notebooks`.simple();
@@ -600,7 +600,7 @@ export const migrate = async (): Promise<void> => {
   // The UNIQUE index above guarantees we never write duplicates.
   // Keep at the END of `migrate()` so the columns + indexes exist
   // before we try to populate them.
-  const tables: BackfilledShortIdTable[] = ["notebook", "note", "attachment", "comment"];
+  const tables: ShortIdTable[] = ["notebook", "note", "attachment", "comment"];
   for (const table of tables) {
     const filled = await backfillShortIds(table);
     if (filled > 0) console.log(`  ✓ short_id backfill: ${filled} ${table}(s)`);

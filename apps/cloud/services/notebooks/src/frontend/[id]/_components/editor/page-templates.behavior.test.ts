@@ -84,7 +84,16 @@ test("a note that turns read-only while the template loads stays as it is", asyn
   using editor = mount("# New Document\n");
   const lock = new Compartment();
   editor.view.dispatch({ effects: StateEffect.appendConfig.of(lock.of([])) });
-  const meeting = { id: "meeting-notes", name: "Meeting notes", description: null, icon: "ti ti-users", builtIn: true, updatedAt: null };
+  const meeting = {
+    id: "meeting-notes",
+    name: "Meeting notes",
+    description: null,
+    icon: "ti ti-users",
+    builtIn: true,
+    updatedAt: null,
+    isNote: false,
+    target: null,
+  };
   const applying = applyPageTemplateById(editor.view, "Book01", meeting, "en");
   editor.view.dispatch({ effects: lock.reconfigure(EditorState.readOnly.of(true)) });
   answerDraft();

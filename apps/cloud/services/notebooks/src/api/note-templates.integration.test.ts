@@ -343,7 +343,7 @@ suite("templates that are notes", () => {
     if (!listed.ok) throw new Error(listed.error.message);
     expect(listed.data.data.map((template) => template.id)).toEqual(list.map((template) => template.id));
 
-    const create = notebooksCapabilities.operations["note.create"];
+    const create = notebooksCapabilities.actions["note.create"];
     for (const templateId of [note.id, stored]) {
       // The browser and the CLI call this route.
       const made = await notebook.use(templateId);

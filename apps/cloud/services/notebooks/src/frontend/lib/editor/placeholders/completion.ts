@@ -17,7 +17,7 @@ const TYPED = /\{\{[ \t]*(\p{L}*)[ \t]*(?:([+\-−])[ \t]*(\d{0,4}))?$/u;
 export const placeholderChoices = (typed: string, sign: string | undefined, digits: string | undefined, locale: string): Placeholder[] => {
   const wanted = typed.toLocaleLowerCase(locale);
   const days = (sign && sign !== "+" ? -1 : 1) * (digits ? Number(digits) : PROPOSED_DAYS);
-  const all: Placeholder[] = PLACEHOLDER_NAMES.flatMap((name) =>
+  const all: Placeholder[] = PLACEHOLDER_NAMES.flatMap((name): Placeholder[] =>
     name === "date" ? [...(sign ? [] : [{ name, days: 0 }]), { name, days }] : sign ? [] : [{ name, days: 0 }],
   );
   return all.filter(

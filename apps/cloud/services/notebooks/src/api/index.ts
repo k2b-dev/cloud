@@ -431,7 +431,7 @@ const UpdatePageTemplateSchema = z
 const PageTemplateDraftSchema = z.object({
   name: z.string(),
   contentMd: z.string().describe("The template's Markdown with its placeholders filled in for the caller"),
-  look: z.object(NOTE_LOOK_FIELDS).describe("The template's symbol and cover, for a blank note that becomes its text"),
+  look: NoteSchema.pick({ icon: true, cover: true }).describe("The template's symbol and cover, for a blank note that becomes its text"),
   target: PageTemplateSchema.shape.target,
 });
 
@@ -2540,7 +2540,7 @@ const app = new Hono<AuthContext>()
         c,
         toPublicNoteResult(
           notebooksService.note.create({
-            data: { contentMd, position: data.position, notebookId, parentId },
+            data: { contentMd, position: data.position, notebookId, parentId: parentId ?? undefined },
             creatorId: user?.id ?? null,
             actor: getNotebookActivityActor(c),
             dateConfig: getDateConfig(c),

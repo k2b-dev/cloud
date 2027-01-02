@@ -27,6 +27,8 @@ export const toPlainText = (value: string): string => {
   let text = value.trim();
   // Markdown lets only a space or tab follow a list's mark; behind any other blank "26." is the day of a date.
   text = text.replace(/^\s{0,3}(?:>\s*|[-+*]\s+|\d+[.)][ \t]+)/, "");
+  // A sign behind a backslash is no mark: nothing below reads it, and the last step turns it back into itself.
+  text = text.replace(/\\([\\`*_[\]{}()#+.!~-])/g, (_, sign: string) => `&#${sign.charCodeAt(0)};`);
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/<[^>]+>/g, "");
@@ -34,7 +36,6 @@ export const toPlainText = (value: string): string => {
   text = text.replace(/~~([^~]+)~~/g, "$1");
   text = text.replace(/(\*\*|__)(.*?)\1/g, "$2");
   text = text.replace(/([*_])([^*_]+)\1/g, "$2");
-  text = text.replace(/\\([\\`*_[\]{}()#+.!~-])/g, "$1");
   text = text.replace(/&(?:#\d+|#x[\da-f]+|amp|apos|gt|lt|quot);/gi, decodeEntity);
   return text.replace(/\s+/g, " ").trim();
 };

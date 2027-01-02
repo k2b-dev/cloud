@@ -296,7 +296,16 @@ describe("notebook sidebar", () => {
         isNote: true,
         target: null,
       },
-      { id: "meeting-notes", name: "Meeting notes", description: "Agenda", icon: "ti ti-users", builtIn: true, updatedAt: null },
+      {
+        id: "meeting-notes",
+        name: "Meeting notes",
+        description: "Agenda",
+        icon: "ti ti-users",
+        builtIn: true,
+        updatedAt: null,
+        isNote: false,
+        target: null,
+      },
     ];
     const view = await mount(ctx(null, { permission: "write", pageTemplates: templates }));
     try {

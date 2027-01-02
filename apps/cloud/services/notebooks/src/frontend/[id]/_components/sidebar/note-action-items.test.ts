@@ -25,7 +25,7 @@ const sorted: (string | null)[] = [];
 const actions = {
   handleCreateNote: async () => "success",
   handleCreateFromTemplate: async () => "success",
-  handleSaveAsTemplate: async (target: SidebarNote) => {
+  handleSaveAsTemplate: (target: SidebarNote) => {
     savedAsTemplate.push(target.id);
   },
   handleMove: async () => undefined,

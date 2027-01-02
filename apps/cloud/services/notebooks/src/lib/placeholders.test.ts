@@ -18,7 +18,7 @@ const ALL = PLACEHOLDER_NAMES.map((name) => `{{${name}}}`).join(" · ");
 
 test("every placeholder is filled in, in the person's language", () => {
   expect(fill(ALL)).toBe("Dec 26, 2026 · 10:05 · Week 52 · December · 2026 · Ada Lovelace");
-  expect(fill(ALL, { ...base, locale: "de" })).toBe("26. Dez. 2026 · 10:05 · KW 52 · Dezember · 2026 · Ada Lovelace");
+  expect(fill(ALL, { ...base, locale: "de" })).toBe("26.\u00a0Dez. 2026 · 10:05 · KW 52 · Dezember · 2026 · Ada Lovelace");
   expect(fill("{{date+14}} {{date-7}} {{ date + 1 }} {{date+0}}")).toBe("Jan 9, 2027 Dec 19, 2026 Dec 27, 2026 Dec 26, 2026");
 });
 

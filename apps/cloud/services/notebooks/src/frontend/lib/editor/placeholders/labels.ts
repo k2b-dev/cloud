@@ -31,11 +31,10 @@ export const placeOfLabel = (label: Element, view: EditorView) => places.get(lab
 export const placeholderOfLabel = (label: HTMLElement): Placeholder | undefined =>
   placeholdersIn(label.dataset.placeholder ?? "")[0]?.placeholder;
 
-/** `at` is where the source starts in the text of its table cell or notice, `start` where that notice starts in the note. */
-const labelHtml = (source: string, placeholder: Placeholder, locale: string, at?: number, start?: number): string => {
+/** `place` is a label's own attribute: the level of its heading, or where its source starts in a table cell or notice. */
+const labelHtml = (source: string, placeholder: Placeholder, locale: string, place = ""): string => {
   const name = placeholderLabel(placeholder, locale);
   const { t } = placeholderMessages.resolve([locale]);
-  const place = at === undefined ? "" : ` data-offset="${at}"${start === undefined ? "" : ` data-from="${start + at}"`}`;
   return `<button type="button" class="nb-placeholder" contenteditable="false" data-placeholder="${escapeHtml(source)}" aria-haspopup="dialog" aria-label="${escapeHtml(t.changeNamed({ name }))}" title="${escapeHtml(t.filledIn)}"${place}>${escapeHtml(name)}</button>`;
 };
 
@@ -59,12 +58,13 @@ class Label extends HtmlWidget {
     private source: string,
     private placeholder: Placeholder,
     private locale: string,
+    private heading: number,
   ) {
     super();
   }
 
   override html() {
-    return labelHtml(this.source, this.placeholder, this.locale);
+    return labelHtml(this.source, this.placeholder, this.locale, this.heading ? ` data-heading="${Math.min(this.heading, 3)}"` : "");
   }
 
   protected override connect(label: HTMLElement) {
@@ -72,7 +72,7 @@ class Label extends HtmlWidget {
   }
 
   override eq(other: WidgetType) {
-    return other instanceof Label && other.source === this.source && other.locale === this.locale;
+    return other instanceof Label && other.source === this.source && other.locale === this.locale && other.heading === this.heading;
   }
 
   override ignoreEvent() {
@@ -87,6 +87,9 @@ export const isCode = (state: EditorState, pos: number, side: -1 | 1): boolean =
   }
 };
 
+/** What hides before the text of a heading. */
+export const HEADING_MARK = /^ {0,3}(#{1,6})[ \t]+/;
+
 const findLabels = (state: EditorState, locale: string): CursorZoneState => {
   const labels: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
@@ -97,7 +100,9 @@ const findLabels = (state: EditorState, locale: string): CursorZoneState => {
     const inner = { from: from + 1, to: to - 1 };
     ranges.push(inner);
     if (isCode(state, from, 1) || (caret?.empty && selectionIntersectsRange(caret, inner.from, inner.to))) continue;
-    labels.push(Decoration.replace({ widget: new Label(state.sliceDoc(from, to), placeholder, locale) }).range(from, to));
+    // The label stands beside the heading's own text, so it takes the size from here.
+    const heading = HEADING_MARK.exec(state.doc.lineAt(from).text)?.[1]!.length ?? 0;
+    labels.push(Decoration.replace({ widget: new Label(state.sliceDoc(from, to), placeholder, locale, heading) }).range(from, to));
   }
   const decorations = labels.length > 0 ? RangeSet.of(labels) : Decoration.none;
   return { decorations, atomicDecorations: decorations, ranges, hasSyntax: ranges.length > 0 };
@@ -129,6 +134,7 @@ const drawLabels = (locale: string, body: string, raw: string, start?: number): 
   const found = placeholdersIn(raw).filter(
     ({ from }) => !literal.some(({ index, 0: text }) => index <= from && from < index + text.length),
   );
+  const place = (at: number) => ` data-offset="${at}"${start === undefined ? "" : ` data-from="${start + at}"`}`;
   let next = 0;
   let equal = true;
   const html = mapHtmlText(body, /^<(?:code|pre|a|button)[\s>]/, (text) => {
@@ -141,7 +147,7 @@ const drawLabels = (locale: string, body: string, raw: string, start?: number): 
         equal = false;
         continue;
       }
-      drawn += escapeHtml(text.slice(last, from)) + labelHtml(source, match.placeholder, locale, match.from, start);
+      drawn += escapeHtml(text.slice(last, from)) + labelHtml(source, match.placeholder, locale, place(match.from));
       last = to;
     }
     return last ? drawn + escapeHtml(text.slice(last)) : null;

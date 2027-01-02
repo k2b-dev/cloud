@@ -42,7 +42,10 @@
   --k2-surface: var(--nb-paper);
 }
 
+/* Its buttons have the colours of the strip: the surface before them outranks the accent of the app. */
 .nb-template {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: none;
   align-items: center;
@@ -89,14 +92,14 @@
   display: flex;
   min-width: 0;
 }
-.nb-template-place .k2-btn {
+.notebook-document-surface[data-template] .nb-template .nb-template-place .k2-btn {
   height: 24px;
   min-width: 0;
   max-width: 100%;
   padding-inline: 7px;
+  border-color: var(--nb-strip-edge);
   border-radius: 5px;
   background: var(--nb-strip-field);
-  box-shadow: 0 0 0 1px var(--nb-strip-edge);
   color: var(--nb-strip-strong);
   font: inherit;
   font-weight: 500;
@@ -112,24 +115,26 @@
   align-items: center;
   gap: 8px;
 }
-.nb-template-use .k2-btn[data-variant="primary"] {
+.notebook-document-surface[data-template] .nb-template .nb-template-use .k2-btn[data-variant="primary"]:not([data-danger]) {
+  border-color: var(--nb-strip-deed);
   background: var(--nb-strip-deed);
   color: var(--nb-strip-deed-ink);
 }
-.nb-template-deeds > .k2-btn {
+.notebook-document-surface[data-template] .nb-template .nb-template-deeds > .k2-btn {
   color: var(--nb-strip-ink);
 }
 @media (hover: hover) and (pointer: fine) {
-  .nb-template-use .k2-btn[data-variant="primary"]:hover {
+  .notebook-document-surface[data-template] .nb-template .nb-template-use .k2-btn[data-variant="primary"]:not([data-danger], :disabled):hover {
+    border-color: var(--nb-strip-deed-hover);
     background: var(--nb-strip-deed-hover);
   }
 }
 .nb-template-placeholders {
   display: flex;
 }
-.nb-template-placeholders .k2-btn {
+.notebook-document-surface[data-template] .nb-template .nb-template-placeholders .k2-btn {
+  border-color: var(--nb-strip-edge);
   background: var(--nb-strip-field);
-  box-shadow: 0 0 0 1px var(--nb-strip-edge);
   color: var(--nb-strip-strong);
 }
 
@@ -169,31 +174,87 @@
     content: "";
   }
 }
-/* the list of placeholders, in the panel of a label and of the strip */
-.nb-placeholders {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* the sizes of the editor's headings (app.css, note.port.css) */
+.notebook-document-surface[data-template] .nb-placeholder[data-heading] {
+  font-size: calc(0.875em * 0.92);
+  font-weight: 600;
 }
+.notebook-document-surface[data-template] .nb-placeholder[data-heading="1"] {
+  font-size: calc(1.875em * 0.92);
+  letter-spacing: -0.01em;
+}
+.notebook-document-surface[data-template] .nb-placeholder[data-heading="2"] {
+  font-size: calc(1.125em * 0.92);
+}
+/* the list of placeholders, in the panel of a label and of the strip */
+.nb-placeholder-entry,
 .nb-placeholder-days {
-  display: grid;
-  grid-template-columns: 20px auto minmax(52px, 1fr) auto auto;
+  display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--k2-text);
-  font: 400 14px/20px var(--k2-font);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 5px;
 }
-.nb-placeholder-days > i {
+.nb-placeholder-entry {
+  cursor: pointer;
+}
+.nb-placeholder-entry > .nb-nm {
+  flex: 1;
+}
+:is(.nb-placeholder-entry, .nb-placeholder-days) > i {
+  flex: none;
   color: var(--k2-subtle);
-  font-size: 18px;
+  font-size: 16px;
 }
-.nb-placeholder-hint {
-  margin: 0;
-  color: var(--k2-subtle);
-  font: 400 12px/16px var(--k2-font);
+.nb-placeholder-entry > small {
+  flex: none;
 }
-.nb-placeholder-hint[data-invalid] {
+.nb-placeholder-entry[data-remove] {
+  margin-top: 6px;
   color: var(--k2-bad);
+}
+.nb-placeholder-entry[data-remove] > i {
+  color: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  .nb-placeholder-entry:hover {
+    background: var(--k2-n50);
+  }
+}
+.nb-placeholder-days {
+  flex-wrap: wrap;
+  padding-block: 2px;
+}
+.nb-placeholder-days > .k2-input {
+  flex: 1;
+  width: 0;
+  min-width: 54px;
+}
+@media (any-pointer: coarse) {
+  .nb-placeholder-entry {
+    min-height: 44px;
+  }
+  /* 44 px for a finger, without a higher strip */
+  .nb-template .k2-btn {
+    position: relative;
+  }
+  .nb-template .k2-btn::after {
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+    content: "";
+  }
+}
+/* the values stand at the right edge of the list a typed {{ opens, too */
+.notebook-document-surface[data-template] .cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: auto;
+}
+.nb-placeholder-invalid {
+  flex: 1 0 100%;
+  color: var(--k2-bad);
+  font: 400 12px/16px var(--k2-font);
 }
 
 .nb-template .nb-sr {

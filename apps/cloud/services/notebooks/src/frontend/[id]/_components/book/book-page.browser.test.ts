@@ -311,6 +311,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                 head: noteHeadOf(OVERVIEW_MD, lastChange),
                 now: "2026-10-16T17:30:00.000Z",
                 text: OVERVIEW_MD,
+                template: null,
                 early: earlyViewOf(OVERVIEW_MD, {
                   locale: "de",
                   editable: mode === "edit",

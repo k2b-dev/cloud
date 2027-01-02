@@ -55,10 +55,10 @@ const join = async (address: string, { width = 1440, theme = "light" }: Options 
   });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
-  if (theme === "dark") await page.addInitScript(() => document.documentElement.classList.add("dark"));
   const errors = pageErrors(page);
   await page.goto(address);
   await page.locator('.cm-content[contenteditable="true"]').waitFor();
+  if (theme === "dark") await page.evaluate(() => document.documentElement.classList.add("dark"));
   await settled(page);
   return { page, errors, close: () => context.close() };
 };
@@ -79,7 +79,7 @@ const arrives = async (expected: string, noteId = "note01") => {
   expect(site.text(noteId)).toBe(expected);
 };
 const labels = (page: Page) => page.locator(".cm-editor .nb-placeholder");
-const line = (page: Page, words: string) => page.locator(".cm-line", { hasText: words });
+const line = (page: Page, words: string | RegExp) => page.locator(".cm-line", { hasText: words });
 const list = (page: Page) => page.locator(".cm-tooltip-autocomplete li");
 const panel = (page: Page) => page.locator(".nb-placeholders");
 const strip = (page: Page) => page.locator(".nb-template");
@@ -167,7 +167,8 @@ for (const theme of ["light", "dark"] as const)
         on("placeholders", ".nb-template-placeholders .k2-btn"),
         on("use", '.nb-template-use .k2-btn[data-variant="primary"]'),
         on("more", ".nb-template-deeds > .k2-btn:last-child, .nb-template-deeds > :last-child .k2-btn", ".nb-template"),
-        on("label in the title", ".cm-line .nb-heading-1 .nb-placeholder, .cm-line .nb-placeholder"),
+        on("label in the title", '.cm-line .nb-placeholder[data-heading="1"]'),
+        on("label in a line", ".cm-line .nb-placeholder:not([data-heading])"),
         on("label in a cell", ".k2b-ste-cell .nb-placeholder"),
         { name: "text", selector: ".cm-line:nth-of-type(3)", ground: surface },
         { name: "line under the title", selector: ".nb-title-meta", ground: surface },
@@ -248,7 +249,7 @@ test("placeholders show as labels with their names in the person's language; cod
     const { page, close } = await open({ locale });
     try {
       expect(await labels(page).allTextContents()).toEqual([...names]);
-      expect(await line(page, "stay.").textContent()).toBe("{{date}} and {{title}} stay.");
+      expect(await line(page, "stay.").textContent()).toBe("`{{date}}` and {{title}} stay.");
       await arrives(TEXT);
     } finally {
       await close();
@@ -375,8 +376,8 @@ test("a press on a label changes it or takes it away, in the text, in a table an
   }
 }, 60_000);
 
-test("the strip's list inserts where the caret stood last, in a cell too, and at the end while it stood nowhere", async () => {
-  const text = "# Plan\n\nWrite here.\n\n| A | B |\n| --- | --- |\n| one | two |\n\nEnd";
+test("the strip's list inserts where the caret stands, in the title, a line and a cell", async () => {
+  let text = "# Plan\n\nWrite here.\n\n| A | B |\n| --- | --- |\n| one | two |\n\nEnd";
   const { page, errors, close } = await open({ text });
   const insert = async (name: RegExp) => {
     await strip(page).getByRole("button", { name: "Placeholders" }).click();
@@ -384,21 +385,23 @@ test("the strip's list inserts where the caret stood last, in a cell too, and at
     await panel(page).waitFor({ state: "detached" });
   };
   try {
+    // A template opens with the caret at the start of its title, before the mark of the heading.
     await insert(/^Year/);
-    await arrives(`${text}{{year}}`);
+    text = text.replace("# Plan", "# {{year}}Plan");
+    await arrives(text);
     await line(page, "Write here.").click();
     await page.keyboard.press("End");
     await insert(/^Time/);
-    await arrives(`${text.replace("here.", "here.{{time}}")}{{year}}`);
+    await arrives(text.replace("here.", "here.{{time}}"));
     // The person writes on at once.
     await page.keyboard.type("!");
-    await arrives(`${text.replace("here.", "here.{{time}}!")}{{year}}`);
+    await arrives(text.replace("here.", "here.{{time}}!"));
     const cell = page.locator(".k2b-ste-cell", { hasText: "two" });
     await cell.click();
     await page.keyboard.press("Enter");
     await page.keyboard.press("End");
     await insert(/^Month/);
-    await arrives(`${text.replace("here.", "here.{{time}}!").replace("two", "two{{month}}")}{{year}}`);
+    await arrives(text.replace("here.", "here.{{time}}!").replace("two", "two{{month}}"));
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -482,9 +485,9 @@ test("two people write in one template: no word is lost, and the labels of both 
   const address = site.serve({ text, template: { target: null } }, OTHERS);
   const [one, two] = await Promise.all([join(address), join(address)]);
   try {
-    await line(one.page, "here.").click();
+    await line(one.page, /^One/).click();
     await one.page.keyboard.press("End");
-    await line(two.page, "there.").click();
+    await line(two.page, /^Two/).click();
     await two.page.keyboard.press("End");
     await Promise.all([
       one.page.keyboard.type(" first words {{year}} done", { delay: 15 }),

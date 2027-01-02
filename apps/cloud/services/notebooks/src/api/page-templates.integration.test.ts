@@ -120,15 +120,15 @@ suite("Notebooks page templates", () => {
       const listed = (await (await asReader(`/${notebook.shortId}/page-templates`)).json()) as { id: string; builtIn: boolean }[];
       expect(listed.map((template) => template.id)).toEqual([own.id, "meeting-notes", "project-page", "decision-record"]);
 
-      // A new page from the template gets today's date and the caller's name; other placeholders stay as typed.
+      // The name given while saving is the title. A new page from the template gets the caller's name; unknown names stay as typed.
       const created = await asWriter(`/${notebook.shortId}/notes`, { method: "POST", body: { templateId: own.id } });
       expect(created.status).toBe(200);
       const note = (await created.json()) as { id: string; title: string };
       const content = (await notebooksService.note.getWithContentByShortId({ shortId: note.id }))?.contentMd ?? "";
-      expect(content).toMatch(/^# Weekly [A-Z][a-z]{2} \d{1,2}, \d{4}\n/);
+      expect(content).toMatch(/^# Weekly\n/);
       expect(content).toContain("- **By:** Wanda Writer\n");
       expect(content).toContain("- {{ unknown }}\n");
-      expect(note.title).toMatch(/^Weekly [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+      expect(note.title).toBe("Weekly");
       expect(
         (await asWriter(`/${notebook.shortId}/notes`, { method: "POST", body: { templateId: own.id, contentMd: "# Both" } })).status,
       ).toBe(400);

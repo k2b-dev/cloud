@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Button, Input, List, Row, Text } from "@k2b/ui/v2";
+import { Button, Canvas, Input } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import {
   PLACEHOLDER_MAX_DAYS,
@@ -44,57 +44,60 @@ export function PlaceholderList(props: {
   };
   const chosen = (placeholder: Placeholder) => !!props.current && placeholderSource(props.current) === placeholderSource(placeholder);
   const title = () => (props.current ? t().changePlaceholder : t().filledIn);
-  return (
-    <div class="nb-placeholders">
-      <Text type="meta">{title()}</Text>
-      <List label={title()} flush>
-        <For each={PLACEHOLDER_NAMES.map((name): Placeholder => ({ name, days: 0 }))}>
-          {(placeholder) => (
-            <Row
-              icon={placeholderIcon(placeholder)}
-              lines={[placeholderLabel(placeholder, locale())]}
-              meta={placeholderText(placeholder, now)}
-              current={chosen(placeholder)}
-              onOpen={() => props.onPick(placeholder)}
-            />
-          )}
-        </For>
-      </List>
-      <div class="nb-placeholder-days">
-        <i class="ti ti-calendar-plus" aria-hidden="true" />
-        <span aria-hidden="true">{t().dateAnd}</span>
-        <Input
-          label={`${t().dateAnd} ${t().days}`}
-          value={days()}
-          invalid={invalid()}
-          describedBy="nb-placeholder-days-hint"
-          align="end"
-          onInput={(value) => {
-            setDays(value);
-            setInvalid(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || isComposingKey(event)) return;
-            event.preventDefault();
-            pickDays();
-          }}
-        />
-        <span aria-hidden="true">{t().days}</span>
-        <Button onClick={pickDays}>{props.current ? t().change : t().insert}</Button>
-      </div>
-      <p
-        id="nb-placeholder-days-hint"
-        class="nb-placeholder-hint"
-        role={invalid() ? "alert" : undefined}
-        data-invalid={invalid() ? "" : undefined}
+  const entry = (placeholder: Placeholder) => (
+    <li>
+      <button
+        type="button"
+        class="nb-placeholder-entry"
+        aria-current={chosen(placeholder) ? "true" : undefined}
+        onClick={() => props.onPick(placeholder)}
       >
-        {invalid() ? t().daysInvalid({ max: PLACEHOLDER_MAX_DAYS }) : t().daysHint}
-      </p>
-      <Show when={props.onRemove}>
-        <Button variant="text" danger icon="trash" onClick={() => props.onRemove?.()}>
-          {t().remove}
-        </Button>
-      </Show>
-    </div>
+        <i class={`ti ti-${chosen(placeholder) ? "check" : placeholderIcon(placeholder)}`} aria-hidden="true" />
+        <span class="nb-nm">{placeholderLabel(placeholder, locale())}</span>
+        <small>{placeholderText(placeholder, now)}</small>
+      </button>
+    </li>
+  );
+  return (
+    <Canvas label={title()}>
+      <div class="nb-panel nb-placeholders">
+        <h4>{title()}</h4>
+        <ul>
+          {entry({ name: "date", days: 0 })}
+          <li class="nb-placeholder-days">
+            <i class="ti ti-calendar-plus" aria-hidden="true" />
+            <span aria-hidden="true">{t().dateAnd}</span>
+            <Input
+              label={`${t().dateAnd} ${t().days}`}
+              value={days()}
+              invalid={invalid()}
+              describedBy="nb-placeholder-days-hint"
+              align="end"
+              onInput={(value) => {
+                setDays(value);
+                setInvalid(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || isComposingKey(event)) return;
+                event.preventDefault();
+                pickDays();
+              }}
+            />
+            <span aria-hidden="true">{t().days}</span>
+            <Button onClick={pickDays}>{props.current ? t().change : t().insert}</Button>
+            <p id="nb-placeholder-days-hint" class={invalid() ? "nb-placeholder-invalid" : "nb-sr"} role={invalid() ? "alert" : undefined}>
+              {invalid() ? t().daysInvalid({ max: PLACEHOLDER_MAX_DAYS }) : t().daysHint}
+            </p>
+          </li>
+          <For each={PLACEHOLDER_NAMES.filter((name) => name !== "date")}>{(name) => entry({ name, days: 0 })}</For>
+        </ul>
+        <Show when={props.onRemove}>
+          <button type="button" class="nb-placeholder-entry" data-remove="" onClick={() => props.onRemove?.()}>
+            <i class="ti ti-trash" aria-hidden="true" />
+            <span class="nb-nm">{t().remove}</span>
+          </button>
+        </Show>
+      </div>
+    </Canvas>
   );
 }

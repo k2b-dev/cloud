@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { authorizedId } from "@k2b/cloud/server";
 import { isUniqueViolation, toPgTextArray } from "@k2b/cloud/services";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { publishNoteCreated } from "../app-events";
 import { fillPlaceholders } from "../lib/fill-placeholders";
@@ -305,7 +305,7 @@ const nameTaken = async (tx: TransactionSQL, notebookId: string, name: string, e
   ).length > 0;
 
 /** An error of a template rule inside `notes.create`, whose own failures carry no code. */
-type Refusal = { error: Extract<Result<never>, { ok: false }> | null };
+type Refusal = { error: ServiceError | null };
 
 /**
  * Saves a copy of a page of the notebook as a new template: its text, symbol, cover and files. New notes from it go
@@ -336,9 +336,9 @@ export const create = async (params: {
   });
   if (copies.contentMd.length > PAGE_TEMPLATE_MAX_LENGTH) return fail(err.badInput(t.pageTemplateTooLarge));
   const refusal: Refusal = { error: null };
-  const refuse = (error: Extract<Result<never>, { ok: false }>) => {
+  const refuse = (error: ServiceError) => {
     refusal.error = error;
-    return { ok: false as const, error: error.error.message, status: 409 as const };
+    return { ok: false as const, error: error.message, status: 409 as const };
   };
   const created = await notes.create({
     data: { notebookId, contentMd: copies.contentMd },
@@ -350,19 +350,17 @@ export const create = async (params: {
     template: { targetId: source.data.parentId },
     before: async (tx) => {
       const current = await lockTemplateNotebook(tx, params.permissions, notebookId, params.locale);
-      if (!current.ok) return refuse(current);
+      if (!current.ok) return refuse(current.error);
       const [count] = await tx<{ count: number }[]>`
         SELECT (SELECT COUNT(*) FROM notebooks.page_templates WHERE notebook_id = ${notebookId}::uuid)::int
           + (SELECT COUNT(*) FROM ${openNotes()} n WHERE n.is_template AND n.notebook_id = ${notebookId}::uuid)::int AS count`;
-      if ((count?.count ?? 0) >= PAGE_TEMPLATE_LIMIT)
-        return refuse(fail(err.conflict(t.pageTemplateLimit({ count: PAGE_TEMPLATE_LIMIT }))));
-      if (name !== undefined && (await nameTaken(tx, notebookId, name)))
-        return refuse(fail(err.conflict(t.pageTemplateNameTaken({ name }))));
+      if ((count?.count ?? 0) >= PAGE_TEMPLATE_LIMIT) return refuse(err.conflict(t.pageTemplateLimit({ count: PAGE_TEMPLATE_LIMIT })));
+      if (name !== undefined && (await nameTaken(tx, notebookId, name))) return refuse(err.conflict(t.pageTemplateNameTaken({ name })));
       await makeCopies(tx, { notebookId, ids: copies.ids, userId: params.createdBy });
       return null;
     },
   });
-  if (refusal.error) return refusal.error;
+  if (refusal.error) return fail(refusal.error);
   const summary = created.ok ? await get({ notebookId, templateId: created.data.shortId }) : null;
   return summary ? ok(summary) : fail(err.internal(t.pageTemplateSaveFailed));
 };
