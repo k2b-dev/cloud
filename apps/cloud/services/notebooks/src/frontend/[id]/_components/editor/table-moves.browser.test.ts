@@ -424,8 +424,9 @@ test("letters selected with the mouse in the line stay selected while another pe
   await page.mouse.up();
 }, 60_000);
 
+const OPEN_CELL = '.k2b-ste-field[data-state="open"]';
 test.each([
-  { writes: "in the cell", focused: '.k2b-ste-field[data-state="open"]' },
+  { writes: "in the cell", focused: OPEN_CELL },
   { writes: "in the line above the table", focused: ".k2b-ste-line-input" },
 ])(
   "undo, the search and a menu of the toolbar leave an open cell open, with the caret in its text: $writes",
@@ -465,7 +466,8 @@ test.each([
       const expected = structuredClone(rows);
       expected[1]![1] = name === "undo" ? long : `${long} abc`;
       await holds(page, expected, name);
-      await page.waitForFunction((focused) => document.activeElement?.matches(focused), focused);
+      // The search gives the focus back to the note, and the caret stands in the cell there.
+      await page.waitForFunction((focused) => document.activeElement?.matches(focused), name === "search" ? OPEN_CELL : focused);
       await page.keyboard.type("xyz");
       expected[1]![1] += "xyz";
       await holds(page, expected, name);

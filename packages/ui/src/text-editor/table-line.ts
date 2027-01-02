@@ -14,6 +14,8 @@
  *    copies it. A click into the other one takes the word as it stands into the note first; what the input method still
  *    sends to the old element no longer counts.
  *  - Pasting several lines or cells: the same as in the cell, so they go into the table from the chosen cell on.
+ *  - The search opens and closes: the focus comes back to the note, so the cell is open again with the caret at the same
+ *    letter.
  *  - Another person writes in the same cell: both texts are joined in the note. The element with the caret gets the result,
  *    with the caret at the same letter, and the other one copies it.
  *  - Another person deletes the cell: the text comes back to the person who wrote it. The line has no cell any more, so the

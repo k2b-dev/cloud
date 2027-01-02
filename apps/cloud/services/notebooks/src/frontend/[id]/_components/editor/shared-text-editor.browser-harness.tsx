@@ -467,6 +467,8 @@ function Harness() {
         // With the caret in a table the field of the table takes the focus at once, and the note never had it.
         if (document.activeElement !== current.contentDOM) {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          // The table closes its cell right after that.
+          await told();
           current.dispatch({ effects: refreshMarkdownDecorationsEffect.of() });
           return;
         }
