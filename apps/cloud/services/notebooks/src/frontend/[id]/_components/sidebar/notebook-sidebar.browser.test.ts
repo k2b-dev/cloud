@@ -893,6 +893,14 @@ describe("Notebook sidebar order by hand", () => {
       expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Added1?mode=write"]);
       // The editor puts the caret into the title of the note that this names.
       expect(await page.evaluate(() => sessionStorage.getItem("notebooks.selectInitialTitle"))).toBe("Added1");
+      // The second press of a slow double click meets ⋯ where + was: it opens no menu and takes no focus.
+      const more = (await page.getByRole("button", { name: "Actions for Examples" }).boundingBox())!;
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.mouse.move(more.x + 8, more.y + 8);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      expect(await page.getByRole("menu").count()).toBe(0);
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
       // A press on another row right afterwards counts again.
       await row(page, "Reels1").hover();
       await add(page, "Reels").click();

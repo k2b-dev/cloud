@@ -50,19 +50,17 @@ export function NoteRowMenu(props: { note: SidebarNote; title?: string; items: D
   const title = () => (props.title ?? props.note.title) || t().untitled;
   const label = () => t().noteActions({ title: title() });
   let add: HTMLButtonElement | undefined;
-  // The second click of a double click on "+" counts as part of the first. By then the row may have a branch, and ⋯ may
-  // stand where "+" was.
-  onMount(() =>
-    add?.closest(".k2b-app-workspace__sidebar-item-actions")?.addEventListener(
-      "click",
-      (event) => {
-        if (!(event instanceof MouseEvent) || event.detail <= 1) return;
-        event.preventDefault();
-        event.stopPropagation();
-      },
-      true,
-    ),
-  );
+  // The second press of a double click on "+" counts as part of the first. By then ⋯ may stand where "+" was, because the
+  // row has a branch now, and the title of the new note may have the caret: the press opens nothing and takes no focus.
+  const skipSecondPress = (event: Event) => {
+    if (!(event instanceof MouseEvent) || event.detail <= 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  onMount(() => {
+    const buttons = add?.closest(".k2b-app-workspace__sidebar-item-actions");
+    for (const press of ["mousedown", "click"]) buttons?.addEventListener(press, skipSecondPress, true);
+  });
   return (
     <AppWorkspace.SidebarItemActions visibility="hover">
       <Show when={props.onAddSubnote}>
