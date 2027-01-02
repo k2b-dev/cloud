@@ -1,7 +1,7 @@
 import type { SQL, SQLQuery } from "bun";
 import { listApps } from "../_internal/registry";
 import { isAccountOfObject, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
-import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contracts/shared";
+import { AuthenticatedPrincipalSchema, type ServiceAccountKind, type ServiceAccountOwnerWord } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
@@ -21,6 +21,7 @@ import {
 import { resolveDisplayNames } from "../server/services/access-display";
 import { accessRevision } from "../server/services/access-revision";
 import { authorizedId, createPermissionContext, defineFactLoader, defineRule } from "../server/services/permission-context";
+import { serviceAccountOwnerWordSql } from "../services/accounts/group-sql";
 import { evaluateAppAccess, usableAppIds } from "../services/app-access";
 import { logger } from "../services/logging";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
@@ -89,6 +90,8 @@ export type AiSkillAccess = {
   permission: AiSkillPermission;
   displayName?: string;
   avatarHash?: string | null;
+  /** Whose account a `service_account` principal is, see `AccessEntry.serviceAccountOwner`. */
+  serviceAccountOwner?: ServiceAccountOwnerWord;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
   /** The entry gives nothing now, see `AccessEntry.atRest`. */
@@ -158,6 +161,7 @@ type SkillAccessRow = {
   display_name: string | null;
   avatar_hash: string | null;
   service_account_kind: ServiceAccountKind | null;
+  service_account_owner_word: ServiceAccountOwnerWord | null;
   at_rest: boolean;
 };
 
@@ -488,7 +492,8 @@ const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillA
     SELECT skill_access.short_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
            a.permission, a.created_at, ${accessAtRest()} AS at_rest,
            COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
-           users.avatar_hash, service_accounts.kind AS service_account_kind
+           users.avatar_hash, service_accounts.kind AS service_account_kind,
+           ${serviceAccountOwnerWordSql(sql`service_accounts`)} AS service_account_owner_word
     FROM ai.skill_access skill_access
     JOIN auth.access a ON a.id = skill_access.access_id
     LEFT JOIN auth.users users ON users.id = a.user_id
@@ -512,6 +517,7 @@ const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillA
     permission: row.permission,
     displayName: row.display_name ?? undefined,
     ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
+    ...(row.service_account_owner_word ? { serviceAccountOwner: row.service_account_owner_word } : {}),
     serviceAccountKind: row.service_account_kind ?? undefined,
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: iso(row.created_at),

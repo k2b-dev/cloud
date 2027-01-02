@@ -98,7 +98,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_owner_mandate_policy() RETURNS trigger AS $$
     BEGIN
       -- Only the person widens the policy. The function that checks this says so here; an older version does not know it.
-      IF current_setting('cloud.checked_mandate_policy', true) IS DISTINCT FROM NEW.id::text AND EXISTS (
+      -- The steps that remove an application for good say so too: they only take it out of the policies.
+      IF COALESCE(current_setting('cloud.checked_mandate_policy', true), '') NOT IN (NEW.id::text, 'application_removed') AND EXISTS (
         SELECT 1 FROM auth.service_accounts WHERE id = NEW.subject_service_account_id AND account_access = 'owner'
       ) THEN
         RAISE EXCEPTION 'This version of Cloud cannot change the policy of this mandate' USING ERRCODE = '23514';

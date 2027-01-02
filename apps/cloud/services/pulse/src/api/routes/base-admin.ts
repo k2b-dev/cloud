@@ -1,4 +1,12 @@
-import { type AuthContext, auth, jsonResponse, REQUEST_IDLE_TIMEOUT_SECONDS, requiresAdmin, setRequestTimeout } from "@k2b/cloud/server";
+import {
+  AccessMutationBusyError,
+  type AuthContext,
+  auth,
+  jsonResponse,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  requiresAdmin,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
@@ -74,6 +82,7 @@ const routes = new Hono<AuthContext>()
   )
   .onError((error, c) => {
     if (error instanceof BaseAdminError || error instanceof StoreAdminError) return c.json({ code: error.code }, error.status);
+    if (error instanceof AccessMutationBusyError) return c.json({ code: "BASE_BUSY" }, 409);
     if (error instanceof BaseStoreError || error instanceof StoreQueryError)
       return c.json(
         { code: error instanceof BaseStoreError && error.code === "STORE_NOT_CONFIGURED" ? "STORE_NOT_CONFIGURED" : "STORE_UNAVAILABLE" },

@@ -53,6 +53,7 @@ const account = (id: number) => `30000000-0000-4000-8000-00000000000${id}`;
 const resting = (id: number): AccessEntry => ({
   ...person(id, `Automat ${id}`, "write"),
   principal: { type: "service_account", serviceAccountId: account(id) },
+  serviceAccountOwner: "person",
   serviceAccountOwnerName: "Anna",
   atRest: true,
 });

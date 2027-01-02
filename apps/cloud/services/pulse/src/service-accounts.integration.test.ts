@@ -141,7 +141,6 @@ suite("What service accounts reach in Pulse", () => {
   const highest: Partial<Record<Sort, Level[]>> = {
     own: ["read", "write"],
     "of a base": ["read", "write", "admin"],
-    "of a base with the older type": ["read", "write"],
     "of an object in another app": ["read", "write"],
     "of the organization": ["read", "write", "admin"],
     Code: ["read", "write"],
@@ -266,14 +265,7 @@ suite("What service accounts reach in Pulse", () => {
   };
   test("a change needs the level at the base and the limit of the sign-in", async () => {
     const base = await world.addBase(anna, `Workshop ${word}`);
-    for (const sort of [
-      "own",
-      "of a base",
-      "of a base with the older type",
-      "of an object in another app",
-      "of the organization",
-      "Code",
-    ] as const) {
+    for (const sort of ["own", "of a base", "of an object in another app", "of the organization", "Code"] as const) {
       const http = (status: number) => (sort === "Code" ? "no key" : status);
       const none = { ...refused, "rename the base": http(403), "share the base": http(403) };
       const edits = { ...none, "save an alert rule": 200, "create a source": 200 };
@@ -286,7 +278,7 @@ suite("What service accounts reach in Pulse", () => {
       expect((await raise("write")).status).toBe(200);
       expect(await changes(await world.signIn(account, anna), base)).toEqual(edits);
       for (const scopes of [["read"], ["pulse:read"]]) expect(await changes(await world.signIn(account, anna, scopes), base)).toEqual(none);
-      if (sort === "own" || sort === "Code" || sort === "of an object in another app" || sort === "of a base with the older type") {
+      if (sort === "own" || sort === "Code" || sort === "of an object in another app") {
         // An account of a person with rights of its own and Code never manage a base. The account of an object manages only this object.
         expect((await raise("admin")).status).toBe(sort === "own" || sort === "Code" ? 400 : 403);
         expect(await changes(await world.signIn(account, anna), base)).toEqual(edits);

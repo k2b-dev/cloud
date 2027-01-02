@@ -60,10 +60,11 @@ const createFixture = async (spaceIds: string[], userId: string, accountIds: str
     const id = crypto.randomUUID();
     accountIds.push(id);
     const name = `Assignment ${kind} ${id}`;
+    // An account of a Space carries its public ID.
     await sql`INSERT INTO auth.service_accounts (id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id)
       VALUES (${id}::uuid, ${name}, ${kind}, ${options.disabled ? "disabled" : "active"},
         ${kind === "user_delegated" ? userId : null}::uuid, ${kind === "resource_bound" ? "spaces" : null},
-        ${kind === "resource_bound" ? "space" : null}, ${kind === "resource_bound" ? (options.boundSpaceId ?? spaceId) : null})`;
+        ${kind === "resource_bound" ? "space" : null}, (SELECT short_id FROM spaces.spaces WHERE id = ${kind === "resource_bound" ? (options.boundSpaceId ?? spaceId) : null}::uuid))`;
     const accessId = options.grant === false ? null : await grant(spaceId, id);
     return { id, name, accessId, actor: { kind: "service_account" as const, id } };
   };
@@ -164,7 +165,14 @@ suite("Spaces service-account assignees", () => {
       const claimId = await f.claim(itemId);
       expect(await change({ ...f.context(itemId), operation: "claim", claimId })).toMatchObject({ ok: true });
       expect((await get({ id: itemId }))?.assignees).toEqual([
-        { id: f.agent.id, kind: "service_account", serviceAccountKind: "agent", displayName: f.agent.name, avatarHash: null },
+        {
+          id: f.agent.id,
+          kind: "service_account",
+          serviceAccountOwner: "organization",
+          serviceAccountKind: "agent",
+          displayName: f.agent.name,
+          avatarHash: null,
+        },
       ]);
       const filtered = async (values: Record<string, unknown>) =>
         (
@@ -384,7 +392,12 @@ suite("Spaces service-account assignees", () => {
               : await setAssignees({ id: itemId, userIds: [f.userId], actor: f.person });
           expect(result).toMatchObject({ ok: true });
           expect((await get({ id: itemId }))?.assignees).toMatchObject([{ id: f.userId, kind: "user" }]);
-          expect((await read(itemId)).claim).toMatchObject({ id: claimId, actor: account.actor });
+          // Nobody holds the task for a deleted account. Its claim stays stored, so the history can still say who held it.
+          const { claim } = await read(itemId);
+          if (holder === "deleted") expect(claim).toBeNull();
+          else expect(claim).toMatchObject({ id: claimId, actor: account.actor });
+          const [stored] = await sql<{ claim: unknown }[]>`SELECT claim FROM spaces.task_work WHERE item_id = ${itemId}::uuid`;
+          expect(stored?.claim).toMatchObject({ id: claimId, actor: account.actor });
           const events = await sql<{ action: string }[]>`
             SELECT action FROM spaces.activity_events WHERE item_id = ${itemId}::uuid AND action = 'task.taken_over'`;
           expect(events).toEqual([]);

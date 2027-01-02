@@ -25,11 +25,11 @@ const credential = (): AuthenticatedServiceAccountCredential => ({
     status: "active",
     delegatedUserId: null,
     appId: "pulse",
-    resourceType: "pulse_source",
+    resourceType: "source",
     resourceId: "Src001",
     createdBy: null,
     createdAt,
-    ...accountOf("pulse.pulse_source", "Src001"),
+    ...accountOf("pulse.source", "Src001"),
   },
   credential: {
     id: accountId,
@@ -128,7 +128,7 @@ suiteFor("database", "valkey")("app-access Pulse ingest-only protocol", () => {
     const base = await fixtureBase();
     const sourceId = crypto.randomUUID();
     const sourceShortId = sourceId.replaceAll("-", "").slice(0, 6);
-    Object.assign(current.serviceAccount, accountOf("pulse.pulse_source", sourceShortId));
+    Object.assign(current.serviceAccount, accountOf("pulse.source", sourceShortId));
     try {
       await sql`UPDATE pulse.base_stores SET state='active',write_block_reason='checkpoint_mismatch' WHERE base_id=${base.id}::uuid`;
       await sql`INSERT INTO pulse.sources(id,short_id,base_id,kind,name,enabled)

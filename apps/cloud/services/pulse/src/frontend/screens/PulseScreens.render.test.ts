@@ -193,7 +193,8 @@ describe("Pulse pages on the server", () => {
           limits: sqlTestLimits,
         }),
       );
-      expect(page.loading).toBe(0);
+      // the browser loads the service accounts of the base: one loading state in their own section, by design
+      expect(page.loading).toBe(tab === "members" ? 1 : 0);
       // an entry at rest gives no access, so the row says that instead of its level
       if (tab === "members") expect(page.text.match(/Ruht: Dieser Eintrag gibt gerade keinen Zugriff\./g)).toHaveLength(1);
       if (tab === "usage") expect(page.text).toContain("Jana Petersen");

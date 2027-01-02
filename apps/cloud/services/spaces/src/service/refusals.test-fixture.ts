@@ -14,7 +14,6 @@ export const UNTRANSLATED_REFUSALS = [
   "A task cannot block itself",
   "A valid claim ID is required",
   "A wormhole must lead to another space",
-  "API key",
   "Access denied",
   "Access entry already exists",
   "Access entry for this space",

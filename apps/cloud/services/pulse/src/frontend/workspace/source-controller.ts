@@ -1,4 +1,3 @@
-import type { ResourceApiKey, ResourceApiKeysProps } from "@k2b/cloud/access/ui";
 import { mutation } from "@k2b/stdlib/solid";
 import { type Accessor, onCleanup, type Setter } from "solid-js";
 import type { PulseSource } from "../../contracts";
@@ -73,25 +72,6 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     mutation: ({ baseId, sourceId }, { abortSignal }) =>
       jsonFetch<void>(`/api/pulse/bases/${baseId}/sources/${sourceId}`, { method: "DELETE", signal: abortSignal }),
   });
-  type ApiKeyInput = Parameters<ResourceApiKeysProps["createKey"]>[0];
-  const createApiKeyMutation = mutation.create<
-    { credential: ResourceApiKey; token: string },
-    { baseId: string; sourceId: string; input: ApiKeyInput }
-  >({
-    mutation: ({ baseId, sourceId, input }, { abortSignal }) =>
-      jsonFetch<{ credential: ResourceApiKey; token: string }>(`/api/pulse/bases/${baseId}/sources/${sourceId}/api-keys`, {
-        method: "POST",
-        body: JSON.stringify(input),
-        signal: abortSignal,
-      }),
-  });
-  const revokeApiKeyMutation = mutation.create<void, { baseId: string; sourceId: string; credentialId: string }>({
-    mutation: ({ baseId, sourceId, credentialId }, { abortSignal }) =>
-      jsonFetch<void>(`/api/pulse/bases/${baseId}/sources/${sourceId}/api-keys/${credentialId}`, {
-        method: "DELETE",
-        signal: abortSignal,
-      }),
-  });
   onCleanup(() => {
     disposed = true;
     createMutation.abort();
@@ -99,8 +79,6 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     toggleMutation.abort();
     editMutation.abort();
     removeMutation.abort();
-    createApiKeyMutation.abort();
-    revokeApiKeyMutation.abort();
   });
   const reconcile = async (tasks: Array<() => Promise<void>>, message: string): Promise<boolean> => {
     // a list that does not come holds the dialog that waits for it no longer than this
@@ -271,31 +249,5 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     }
   };
 
-  const createApiKey = async (source: PulseSource, input: Parameters<ResourceApiKeysProps["createKey"]>[0]) => {
-    if (deps.writeBlocked()) throw new Error(t().refreshBeforeChanges);
-    const baseId = deps.selectedBaseId();
-    if (!baseId) throw new Error(t().noBaseSelected);
-    const outcome = await createApiKeyMutation.mutate({ baseId, sourceId: source.id, input: { ...input } });
-    if (disposed) throw new DOMException("Source owner was disposed", "AbortError");
-    if (outcome === "error") throw createApiKeyMutation.error();
-    if (outcome !== "success") throw new DOMException("API key creation did not run", "AbortError");
-    const created = createApiKeyMutation.data()!;
-    await reconcile([deps.refreshSourceDetail], t().apiKeyCreatedRefreshFailed);
-    if (disposed) throw new DOMException("Source owner was disposed", "AbortError");
-    return created;
-  };
-
-  const revokeApiKey = async (source: PulseSource, credentialId: string) => {
-    if (deps.writeBlocked()) throw new Error(t().refreshBeforeChanges);
-    const baseId = deps.selectedBaseId();
-    if (!baseId) throw new Error(t().noBaseSelected);
-    const outcome = await revokeApiKeyMutation.mutate({ baseId, sourceId: source.id, credentialId });
-    if (disposed) throw new DOMException("Source owner was disposed", "AbortError");
-    if (outcome === "error") throw revokeApiKeyMutation.error();
-    if (outcome !== "success") throw new DOMException("API key revoke did not run", "AbortError");
-    await reconcile([deps.refreshSourceDetail], t().apiKeyRevokedRefreshFailed);
-    if (disposed) throw new DOMException("Source owner was disposed", "AbortError");
-  };
-
-  return { createApiKey, createSource, removeSource, revokeApiKey, saveSource, scrape, toggleSource, requireWritable };
+  return { createSource, removeSource, saveSource, scrape, toggleSource, requireWritable };
 };

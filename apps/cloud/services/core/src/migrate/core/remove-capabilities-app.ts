@@ -44,6 +44,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await track("auth.file_chooser_places", tx`DELETE FROM auth.file_chooser_places WHERE app_id = ${appId}`);
     await track("auth.panel_context_consent", tx`DELETE FROM auth.panel_context_consent WHERE provider = ${appId}`);
     await track("auth.mandates", tx`DELETE FROM auth.mandates WHERE owner_app_id = ${appId}`);
+    // Without this, the policy of an account with all rights of its person could not change, and Core would not start.
+    await tx`SELECT set_config('cloud.checked_mandate_policy', 'application_removed', true)`;
     // Lock, narrow and audit the same mandate snapshot; absent grants must stay absent.
     const [mandates] = await tx<{ count: number }[]>`WITH candidates AS MATERIALIZED (
       SELECT id, state AS previous_state, revision AS expected_revision FROM auth.mandates

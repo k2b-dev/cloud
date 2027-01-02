@@ -288,7 +288,10 @@ specific identities. Group membership follows the normal permission rules.
 Exported grants also carry `displayName` and, for service accounts,
 `serviceAccountKind`. Both are display metadata: Cloud resolves them again on
 every read, so the rule table shows a service account the same way
-as the principal picker, and editing them changes nothing.
+as the principal picker, and editing them changes nothing. A grant that you send may also
+carry `serviceAccountOwner`, the field that follows `serviceAccountKind` with the next
+major version. An export does not contain it yet, because an older `cld` would refuse
+the file.
 
 Resets are idempotent by request UUID. Reuse the UUID after an uncertain response;
 a new intentional reset needs a new UUID. Quote `*` to avoid shell expansion.

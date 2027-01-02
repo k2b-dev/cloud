@@ -110,6 +110,7 @@ export function ServiceAccountHandleField(props: {
               entry={{
                 principal: account().principal,
                 avatarHash: account().display.avatarHash,
+                serviceAccountOwner: account().display.serviceAccountOwner,
                 serviceAccountKind: account().display.serviceAccountKind,
               }}
               label={account().display.displayName}

@@ -5,7 +5,7 @@ section: Identity and access
 order: 355
 description: Configure OAuth clients and choose authorization code, device authorization, or client credentials.
 tags: [identity, oauth, oidc]
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # OAuth clients and flows
@@ -379,7 +379,7 @@ this marker before using the extension.
 The OAuth client must:
 
 - be confidential;
-- reference an active resource-bound or standalone service account;
+- reference an active service account of the organization, of an object, or of an app;
 - allow every requested scope;
 - allow the optional requested resource audience.
 
@@ -398,10 +398,16 @@ resource=https%3A%2F%2Fcloud.example%2Fapi%2Finventory
 Every `resource` value is an absolute URI without a fragment. When supplied,
 the resulting access token is valid only for that exact audience.
 
-The token resolves to a service-account actor of the bound account's kind.
-`service_account_kind` is `resource_bound`, `standalone`, or `agent`; for the
-standalone kinds the `app_id`, `resource_type`, and `resource_id` claims are
-`null`. See [Service accounts](/en/docs/identity/service-accounts).
+No token is issued for an account of a person, for one of Code, for one that
+[waits for its application](/en/docs/identity/service-accounts#accounts-that-wait-for-their-application),
+or for one that an app looks after. The only exception to the last rule is the account with
+which an app itself signs in.
+
+The token acts as the service account of the client. `app_id`, `resource_type`, and
+`resource_id` name the object, and are `null` for an account of the organization.
+`service_account_kind` is `resource_bound` for an account of an object or an app, and
+`standalone` or `agent` for one of the organization.
+See [Service accounts](/en/docs/identity/service-accounts).
 
 For a resource-bound account the application must still verify:
 

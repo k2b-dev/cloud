@@ -172,6 +172,21 @@ suite("Storages", () => {
     ]);
   });
 
+  test("a service account of the organization counts as the last manager", async () => {
+    const [program, person] = [await createAccount(), await createPerson()];
+    const { id } = await createStorageOf(program, [{ principal: person.principal, permission: "write" }]);
+    const own = await entryOf(id, program);
+    for (const [method, body] of [["DELETE"], ["PATCH", { permission: "write" }]] as const)
+      expect(await send(program, method, `/storages/${id}/access/${own}`, body)).toMatchObject({
+        status: 409,
+        body: { code: "LAST_MANAGER" },
+      });
+    // What decides about managers stays inside: the list shows the kind as before, and nothing about the owner.
+    const shown = (await send(program, "GET", `/storages/${id}/access`)).body.find((entry: { id: string }) => entry.id === own);
+    expect(shown.serviceAccountKind).toBe("standalone");
+    expect(shown).not.toHaveProperty("serviceAccountFacts");
+  });
+
   for (const [kind, create] of Object.entries(deadEntries)) {
     test(`${kind} does not count as the last manager`, async () => {
       const [owner, second] = [await createPerson(), await createPerson()];

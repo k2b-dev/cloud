@@ -1,6 +1,6 @@
 import { type AuthContext, auth, jsonResponse, middleware, rateLimit, requiresAdmin, respond, respondMessage, v } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import {
@@ -23,11 +23,6 @@ import { oauthService } from "../service";
 // ==========================
 // OAuth Admin API
 // ==========================
-
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
 
 /**
  * Admin routes for managing OAuth clients
@@ -122,12 +117,12 @@ const app = new Hono<AuthContext>()
     v("json", CreateOAuthClientSchema),
     async (c) => {
       const data = c.req.valid("json");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
       const result = await oauthService.client.create({
         data,
-        actor: user,
+        actor: person,
       });
 
       return respond(c, result);
@@ -155,10 +150,10 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { id } = c.req.valid("param");
       const data = c.req.valid("json");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
-      return respondMessage(c, oauthService.client.update({ id, data, actor: user }), "Client updated");
+      return respondMessage(c, oauthService.client.update({ id, data, actor: person }), "Client updated");
     },
   )
 
@@ -181,10 +176,10 @@ const app = new Hono<AuthContext>()
     v("param", OAuthClientParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
-      return respondMessage(c, oauthService.client.remove({ id, actor: user }), "Client deleted");
+      return respondMessage(c, oauthService.client.remove({ id, actor: person }), "Client deleted");
     },
   )
 
@@ -207,10 +202,10 @@ const app = new Hono<AuthContext>()
     v("param", OAuthClientParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
-      return respond(c, oauthService.client.regenerateSecret({ id, actor: user }));
+      return respond(c, oauthService.client.regenerateSecret({ id, actor: person }));
     },
   )
 
@@ -234,10 +229,10 @@ const app = new Hono<AuthContext>()
     v("param", OAuthClientParamSchema),
     async (c) => {
       const { id } = c.req.valid("param");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
-      return respond(c, oauthService.client.revokeConnections({ id, userId: null, actor: user }));
+      return respond(c, oauthService.client.revokeConnections({ id, userId: null, actor: person }));
     },
   )
 
@@ -261,10 +256,10 @@ const app = new Hono<AuthContext>()
     v("param", OAuthClientConnectionParamSchema),
     async (c) => {
       const { id, userId } = c.req.valid("param");
-      const user = getUserBackedActor(c);
-      if (!user) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("OAuth client management requires a user-backed actor")));
 
-      return respond(c, oauthService.client.revokeConnections({ id, userId, actor: user }));
+      return respond(c, oauthService.client.revokeConnections({ id, userId, actor: person }));
     },
   );
 

@@ -19,12 +19,13 @@ import type { CloudResourceRef } from "../contracts/capabilities";
 import type { AccessEntry, Principal } from "../contracts/shared";
 import { AccessLevelMenu, AccessRowControls, AccessRowFrame } from "./AccessRow";
 import { accessDialogMessages } from "./access-dialog-messages";
-import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
+import { type AccessMark, createAccessDialogState } from "./access-dialog-state";
 import { addPrincipal, type DraftDisplay, type DraftRow, type PendingAccessEntry, removeRow, restoreRow, setLevel } from "./access-draft";
 import { type AllowedLevel, type GrantableLevel, levelKey } from "./PermissionEditor";
 import PrincipalPicker, { type FoundServiceAccount } from "./PrincipalPicker";
 import { principalKey } from "./principal-key";
 import { ServiceAccountSection } from "./ServiceAccountSection";
+import { isCodeAccount } from "./service-account-kind";
 
 export type { PendingAccessEntry } from "./access-draft";
 export type { FoundServiceAccount };
@@ -253,7 +254,12 @@ export function AccessDialog(
       <AccessRowFrame
         rowKey={row().key}
         dimmed={!row().next}
-        avatar={{ principal: row().principal, avatarHash: row().display.avatarHash, serviceAccountKind: row().display.serviceAccountKind }}
+        avatar={{
+          principal: row().principal,
+          avatarHash: row().display.avatarHash,
+          serviceAccountOwner: row().display.serviceAccountOwner,
+          serviceAccountKind: row().display.serviceAccountKind,
+        }}
         name={nameOf(row())}
         href={row().display.serviceAccountHref}
         nameAside={
@@ -276,7 +282,7 @@ export function AccessDialog(
           </>
         }
         line={kindLine(row())}
-        wrapLine={row().entry?.atRest || isCodeAccount(row().display.serviceAccountKind)}
+        wrapLine={row().entry?.atRest || isCodeAccount(row().display)}
         end={
           <Show
             when={row().next && canEdit()}
@@ -285,7 +291,7 @@ export function AccessDialog(
                 when={!row().next && canEdit()}
                 fallback={
                   // A service account names its level in the line under its name.
-                  <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
+                  <Show when={!isCodeAccount(row().display)}>
                     <span class="shrink-0 text-sm text-secondary">{levelLabel(row().principal, row().next)}</span>
                   </Show>
                 }
@@ -464,7 +470,7 @@ export function AccessDialog(
                   edit((current) => addPrincipal(current, principal, withDescription(principal, display), firstLevel(principal, display)));
                   // A Code account joins its own section further down; on a phone the sheet brings the new row into view,
                   // as it does for the handle field.
-                  if (isCodeAccount(display.serviceAccountKind)) queueMicrotask(() => revealRow(principal));
+                  if (isCodeAccount(display)) queueMicrotask(() => revealRow(principal));
                 }}
               />
             </Show>

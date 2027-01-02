@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
@@ -36,7 +36,8 @@ export default ssr<AuthContext>(async (c) => {
   const started = Date.now();
   const locale = getLocale(c);
   const { t } = calendarViewMessages.resolve([locale]);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) return ssr.error(c, 403);
   const dateConfig = getDateConfig(c);
   const route = parseCloudCalendarRoute(new URL(c.req.url), dateConfig);
   const today = dates.formatDateKey(dates.today(dateConfig), dateConfig);

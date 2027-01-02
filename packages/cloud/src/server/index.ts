@@ -111,6 +111,7 @@ export {
   password,
   recursiveServiceAccountGroupIdsSubquery,
   renewAccess,
+  serviceAccountOwnerWordSql,
   services,
   signInAccountOfAppSql,
   tryCatch,

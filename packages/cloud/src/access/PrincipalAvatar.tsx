@@ -2,6 +2,7 @@ import { Avatar } from "@k2b/ui";
 import { Show } from "solid-js";
 import { CloudAvatar } from "../account/Avatar";
 import type { AccessEntry } from "../contracts/shared";
+import { isCodeAccount } from "./service-account-kind";
 
 // One hue per principal kind from the avatar palette, so a group and all signed-in people read apart at a glance.
 // People use a neutral background; a service account shows its robot or photo, and the account of an object its code
@@ -12,7 +13,7 @@ const codeHue = "#0369a1";
 
 /** The 32px avatar of an access entry in the expanded editor and on the denial page. */
 export default function PrincipalAvatar(props: {
-  entry: Pick<AccessEntry, "principal" | "avatarHash" | "serviceAccountKind">;
+  entry: Pick<AccessEntry, "principal" | "avatarHash" | "serviceAccountOwner" | "serviceAccountKind">;
   label: string;
 }) {
   const icon = () => {
@@ -34,7 +35,7 @@ export default function PrincipalAvatar(props: {
       when={props.entry.principal.type === "user" ? props.entry.principal : undefined}
       fallback={
         // A Code account shows its icon in the square of service accounts unless it has a picture.
-        props.entry.principal.type === "service_account" && props.entry.serviceAccountKind === "code" && !props.entry.avatarHash ? (
+        props.entry.principal.type === "service_account" && isCodeAccount(props.entry) && !props.entry.avatarHash ? (
           <Avatar name={props.label} icon="ti ti-code" shape="square" size="sm" class="h-8 w-8" style={{ "--k2b-avatar-hue": codeHue }} />
         ) : props.entry.principal.type === "service_account" ? (
           <CloudAvatar

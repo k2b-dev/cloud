@@ -71,6 +71,9 @@ with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
 the account rights of its own.
 
+`isAccountOfObject(account)` from `@k2b/cloud/services` says whether the account belongs
+to one object or to an app and ends with it. It is false for the account of Code.
+
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
 such as `inventory.item`, and its ID. See
@@ -188,7 +191,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
   accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
   an account with `owner` can read the activity of the person, which names service
   accounts that the person created or changed. A key with all rights of a person finds in
-  the directory search what that person finds.
+  the [directory search](/en/docs/identity/authorization#discover-principals-safely) what that
+  person finds.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -390,7 +394,9 @@ that no longer count. For a query over accounts instead of one caller, such as
 If your rule depends on whose account it is, do not compare `kind`. For a query that
 calls `auth.service_accounts` `sa`, `@k2b/cloud/server` has one condition for each
 sort: `organizationAccountSql()`, `ownAccountOfPersonSql()`, `accountOfObjectSql()`
-and `signInAccountOfAppSql()`. The account of a Code is none of these.
+and `signInAccountOfAppSql()`. The account of a Code is none of these. To only show whose
+account it is, select `serviceAccountOwnerWordSql()`; see
+[Show names instead of IDs](/en/docs/identity/authorization#show-names-instead-of-ids).
 
 Whether the owner's kind of account is disabled is a setting that the database
 cannot read. A sign-in checks it. For work that you stored for an account and run
@@ -626,8 +632,8 @@ have a list of their own.
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
-was used. For the programs that send data to Pulse, see
-[Replace the source keys of Pulse](/en/docs/operations/deployment-upgrades#replace-the-source-keys-of-pulse).
+was used. See
+[Replace a key that still waits](/en/docs/operations/deployment-upgrades#replace-a-key-that-still-waits).
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
@@ -1046,8 +1052,9 @@ cld spaces access search-principals "Release bot" --kind service_account
 
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
-The account's access entries carry `serviceAccountKind`, which the permission
-editor shows next to the name, and `cld spaces access list "Roadmap"` shows its
+The account's access entries carry `serviceAccountOwner: "organization"`, which the
+permission editor shows next to the name. They also carry the older `serviceAccountKind`
+until the next major version. `cld spaces access list "Roadmap"` shows its
 grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 
@@ -1072,8 +1079,8 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces every account with rights of its own, such as one of the organization or an API
-key at a Space, lists the Spaces that are shared with it and those that are public. With
+In Spaces every account with rights of its own, such as one of the organization or one
+of a Space, lists the Spaces that are shared with it and those that are public. With
 `write` it changes items, takes over tasks, reports progress, comments, and reacts under
 its own name. It has its own "My tasks", and it can edit and delete its own comments for
 10 minutes, like a person. In Notebooks
@@ -1095,7 +1102,7 @@ personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
-person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
+person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, personal
 views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
 writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant

@@ -1,6 +1,7 @@
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import { MinimalLayout, type MinimalLayoutProps } from "@k2b/cloud/ssr";
 import { Bar, Inline, Mark, type MarkProps, Pane, RecordHead, Workspace } from "@k2b/ui/v2";
+import type { Context } from "hono";
 import type { JSX } from "solid-js";
 import { SignedIn } from "./AuthorizationParts";
 
@@ -50,6 +51,9 @@ export function AuthorizationPage(props: {
   );
 }
 
-/** The name a decision page shows for the signed-in person; nothing for a visitor who is not signed in. */
-export const signedInName = (actor: AuthContext["Variables"]["actor"] | undefined): string | undefined =>
-  actor?.kind === "user" ? actor.user.displayName || actor.user.uid : undefined;
+/** The name a decision page shows for the signed-in person; nothing for a program or a visitor who is not signed in. */
+export const signedInName = <E extends AuthContext>(c: Context<E>): string | undefined => {
+  if (!c.get("actor")) return undefined;
+  const { account } = auth.getCaller(c);
+  return account.kind === "person" ? account.name : undefined;
+};

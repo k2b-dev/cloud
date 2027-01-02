@@ -18,9 +18,11 @@ import {
   fileProviderIssues,
   UniversalSearchDataSchema,
 } from "@k2b/cloud/contracts";
+import type { RequestActor } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
 import { stubConnections } from "../../../../../scripts/fixtures/platform";
+import { testAuthority } from "../test/files-call";
 import { errorMessage } from "./api/messages";
 import type { DirectoryResult, FileEntry } from "./contracts";
 import { capabilityCall } from "./files-call";
@@ -318,6 +320,7 @@ const user = {
   managesGroupIds: [],
 };
 const context: CapabilityExecutionContext = {
+  authority: testAuthority({ kind: "user", user }),
   actor: { kind: "user", user },
   accessSubject: { type: "user", userId: user.id },
   user,
@@ -472,7 +475,8 @@ test("upload idempotency is stable per user and isolated between users", async (
   const caller = { ...context, idempotencyKey: "same-key" };
   await action.run(input, rootContext("base", caller));
   await action.run(input, rootContext("base", caller));
-  await action.run(input, rootContext("base", { ...caller, actor: { kind: "user", user: { ...user, id: "another-user" } } }));
+  const other = { kind: "user" as const, user: { ...user, id: "another-user" } };
+  await action.run(input, rootContext("base", { ...caller, authority: testAuthority(other), actor: other }));
   expect(uploadKeys[0]).toBe(uploadKeys[1]);
   expect(uploadKeys[2]).not.toBe(uploadKeys[0]);
 });
@@ -737,28 +741,30 @@ test("download contract is discoverable, ref-only and returns storage expiry unc
 test("unknown references never reach storage and non-user actors cannot request a lease", async () => {
   const query = filesCapabilities.queries["content.download"];
   await expect(query.run({ id: "missing" }, context)).rejects.toMatchObject({ code: "not_found", status: 404 });
+  const studio: RequestActor = {
+    kind: "service_account",
+    serviceAccount: {
+      id: "service",
+      name: "Studio",
+      kind: "resource_bound",
+      status: "active",
+      delegatedUserId: null,
+      appId: "assistant",
+      resourceType: "app",
+      resourceId: "app",
+      createdBy: null,
+      createdAt: "2026-09-21T12:00:00Z",
+    },
+    delegatedUser: null,
+    scopes: ["read"],
+  };
   await expect(
     query.run(
       { id: "missing" },
       {
         ...context,
-        actor: {
-          kind: "service_account",
-          serviceAccount: {
-            id: "service",
-            name: "Studio",
-            kind: "resource_bound",
-            status: "active",
-            delegatedUserId: null,
-            appId: "assistant",
-            resourceType: "app",
-            resourceId: "app",
-            createdBy: null,
-            createdAt: "2026-09-21T12:00:00Z",
-          },
-          delegatedUser: null,
-          scopes: ["read"],
-        },
+        authority: testAuthority(studio),
+        actor: studio,
       },
     ),
   ).rejects.toMatchObject({ status: 403 });

@@ -1,4 +1,3 @@
-import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { PermissionLevel } from "@k2b/cloud/contracts";
 import type { DateContext } from "@k2b/stdlib";
 import type {
@@ -50,7 +49,6 @@ export type PulseWorkspaceProps = {
   initialSourceAlerts?: Record<string, SourceAlert[]>;
   /** The open source's history, read on the server. */
   initialSourceHistory?: Record<string, SourceEvent[]>;
-  initialSourceApiKeys: Record<string, ResourceApiKey[]>;
   initialQueryCoverage: { base: boolean; baseData: boolean; sourceDetail: boolean };
   /** The figures of all sources of the base, read on the server for the sources view; null when they could not be read. */
   initialFigures?: SourceFigures | null;

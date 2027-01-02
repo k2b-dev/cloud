@@ -132,7 +132,12 @@ suiteFor(
 
     expect(await add(anna, space, account)).toMatchObject({ status: 200, body: { serviceAccountOwnerName: "Anna Example" } });
     const added = await entryOf(ben, space, account);
-    expect(added).toMatchObject({ displayName: "Night script", permission: "read", serviceAccountOwnerName: "Anna Example" });
+    expect(added).toMatchObject({
+      displayName: "Night script",
+      permission: "read",
+      serviceAccountOwner: "person",
+      serviceAccountOwnerName: "Anna Example",
+    });
     // Who only reads the Space sees the members without the owner of the account.
     const readMembers = () => call(rita, "GET", `/${space.shortId}/access/members`);
     const members = await readMembers();
@@ -156,6 +161,7 @@ suiteFor(
       principal: { type: "service_account", serviceAccountId: account },
       displayName: "Night script",
       permission: "read",
+      serviceAccountOwner: "person",
       atRest: true,
     });
 

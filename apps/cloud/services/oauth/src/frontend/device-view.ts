@@ -1,4 +1,4 @@
-import { type AuthContext, auth, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { createLoginRedirectUrl, publicCloudOrigin } from "@k2b/cloud/shared";
 import type { Context } from "hono";
@@ -18,8 +18,8 @@ const deviceClientIp = (c: Context): string =>
 /** Resolve which state of the device approval page this request sees. */
 export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): Promise<DeviceApprovalView> => {
   const { t } = oauthMessages.resolve([getLocale(c)]);
-  const user = expectUserBackedActor(c);
-  if (c.get("credentialKind") !== "session") {
+  const { person } = auth.getCaller(c);
+  if (!person || c.get("credentialKind") !== "session") {
     c.status(403);
     return { kind: "result", outcome: "blocked", message: t.deviceSessionRequired };
   }
@@ -33,7 +33,7 @@ export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): P
     // what was connected, and to whom: only a request this person approved names its application, and only one an
     // administrator registered for devices; anything else says the generic sentence
     const request = c.req.query("request");
-    const clientId = request && UUID.test(request) ? await oauth.device.approvedClientId({ id: request, userId: user.id }) : null;
+    const clientId = request && UUID.test(request) ? await oauth.device.approvedClientId({ id: request, userId: person.id }) : null;
     const client = clientId ? await oauth.clients.getByClientId({ clientId }) : null;
     if (!client || !mayBeNamed(client)) return { kind: "result", outcome: result };
     return {
@@ -47,7 +47,7 @@ export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): P
   const typed = c.req.query("user_code");
   if (typed === undefined) return { kind: "entry" };
 
-  const subjects = { ip: deviceClientIp(c), userId: user.id };
+  const subjects = { ip: deviceClientIp(c), userId: person.id };
   if (await oauth.device.isEntryBlocked(subjects)) {
     c.status(429);
     return { kind: "entry", code: typed.slice(0, MAX_CODE_INPUT_LENGTH), error: t.deviceTooManyAttempts };
@@ -63,7 +63,7 @@ export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): P
 
   const client = await oauth.clients.getByClientId({ clientId: pending.clientId });
   if (!client || !oauth.clients.canUseDeviceGrant(client)) return { kind: "result", outcome: "expired" };
-  if (!(await oauth.clients.canAuthorizeUser({ client, user }))) {
+  if (!(await oauth.clients.canAuthorizeUser({ client, user: person }))) {
     c.status(403);
     return { kind: "result", outcome: "blocked", message: t.deviceNoAccess };
   }
@@ -75,7 +75,7 @@ export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): P
           `${issuer}/oauth/device?user_code=${encodeURIComponent(oauth.device.formatUserCode(userCode))}&reauthenticate=1`,
         )
       : null;
-  const request = await oauth.device.createConfirmation({ deviceAuthorizationId: pending.id, userId: user.id });
+  const request = await oauth.device.createConfirmation({ deviceAuthorizationId: pending.id, userId: person.id });
   return {
     kind: "confirm",
     request,

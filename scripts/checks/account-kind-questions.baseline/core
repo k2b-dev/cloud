@@ -2,15 +2,10 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/core/scripts/count-service-accounts.ts | 5
-apps/cloud/services/core/src/ai-capability-attribution.ts | 1
 apps/cloud/services/core/src/ai-chat-budget.ts | 2
 apps/cloud/services/core/src/ai-chat-queue.ts | 1
 apps/cloud/services/core/src/ai-code-chat.ts | 4
-apps/cloud/services/core/src/api/ai-principal-search-target.ts | 1
-apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 7
-apps/cloud/services/core/src/app-listing.ts | 2
-apps/cloud/services/core/src/app-status-reader.ts | 2
-apps/cloud/services/core/src/capabilities.ts | 3
+apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 3
 apps/cloud/services/core/src/code/access.ts | 2
 apps/cloud/services/core/src/code/chat-pages.ts | 1
 apps/cloud/services/core/src/code/owner-account.ts | 1
@@ -22,6 +17,3 @@ apps/cloud/services/core/src/migrate/core/development-app-keys.ts | 1
 apps/cloud/services/core/src/migrate/core/service-account-changeover.ts | 4
 apps/cloud/services/core/src/migrate/core/service-account-facts.ts | 9
 apps/cloud/services/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
-apps/cloud/services/core/src/pages/admin/apps/page.tsx | 1
-apps/cloud/services/core/src/pages/admin/groups/page.tsx | 1
-apps/cloud/services/core/src/pages/admin/people/page.tsx | 1

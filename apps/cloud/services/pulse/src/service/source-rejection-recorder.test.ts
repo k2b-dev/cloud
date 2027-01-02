@@ -5,7 +5,7 @@ import { createRejectionRecorder, recordIngestRejection, rejectionSourceShortId 
 
 const keyOf = (resourceType: string, resourceId: string) =>
   machineScope("10000000-0000-4000-8000-000000000001", "resource_bound", ["pulse:ingest"], { resourceType, resourceId }).authority;
-const sourceKey = keyOf("pulse_source", "Src001");
+const sourceKey = keyOf("source", "Src001");
 const otherKey = machineScope("10000000-0000-4000-8000-000000000001", "standalone", ["pulse:ingest"]).authority;
 
 const fakeRecorder = () => {
@@ -20,7 +20,7 @@ describe("Pulse source rejection attribution", () => {
     for (const status of [200, 401, 403, 404, 500, 503]) expect(rejectionSourceShortId(sourceKey, status)).toBeNull();
     expect(rejectionSourceShortId(otherKey, 400)).toBeNull();
     expect(rejectionSourceShortId(keyOf("base", "Src001"), 400)).toBeNull();
-    expect(rejectionSourceShortId(keyOf("pulse_source", "../x"), 400)).toBeNull();
+    expect(rejectionSourceShortId(keyOf("source", "../x"), 400)).toBeNull();
   });
 
   test("the request path hands the reason to the recorder and nothing else", () => {

@@ -15,18 +15,17 @@ const entry = (id: string, name: string, permission: AccessEntry["permission"], 
 const mia = entry("1", "Mia Hoffmann", "admin");
 const lea = entry("2", "Lea Schmitt", "read");
 const ben = entry("4", "Ben Albers", "read");
-const key = entry("3", "Launch API keys", "admin", {
-  principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000003" },
-  serviceAccountKind: "resource_bound",
-});
 
 let stored: AccessEntry[] = [];
 const revoked: string[] = [];
 const updated: string[] = [];
+/** Whether each read of the list wanted the service accounts of the Space itself. */
+const asked: string[] = [];
 // Set to hold the next list read, and to answer it with a failure.
 const reads: { held: PromiseWithResolvers<void> | null; fail: boolean } = { held: null, fail: false };
 type DialogProps = {
   initialEntries?: AccessEntry[];
+  loadEntries: (signal: AbortSignal) => Promise<AccessEntry[]>;
   updateAccess: (accessId: string, permission: AccessEntry["permission"]) => Promise<void>;
   revokeAccess: (accessId: string) => Promise<void>;
 };
@@ -37,14 +36,13 @@ if (!isServer) {
       editor = props;
       return () => null;
     },
-    // The settings' key list comes from the same module; these tests never draw it.
-    ResourceApiKeys: () => null,
   }));
   mock.module("@/api/client", () => ({
     apiClient: {
       ":id": {
         access: {
-          $get: async () => {
+          $get: async ({ query }: { query: { ownAccounts: string } }) => {
+            asked.push(query.ownAccounts);
             const held = reads.held;
             if (held) await held.promise;
             return reads.fail ? Response.json({ message: "Offline" }, { status: 503 }) : Response.json(stored);
@@ -69,17 +67,19 @@ if (!isServer) {
 }
 
 if (!isServer)
-  test("the Space page binds only member grants to its embedded editor and preserves a partial save", async () => {
+  test("the Space page leaves the accounts of the Space to their own section and preserves a partial save", async () => {
     const dom = createDomTestHarness();
     const { createSettings } = await import("@k2b/ui/v2");
     const { createSpaceAccess } = await import("../src/frontend/[id]/_components/edit/AccessSection");
-    stored = [mia, lea, key, ben];
+    stored = [mia, lea, ben];
     const dispose = render(
       () => createSpaceAccess({ spaceId: "Space1", spaceName: "Launch", accessEntries: stored, settings: createSettings() })(),
       dom.root,
     );
     try {
       expect(editor!.initialEntries?.map((item) => item.id)).toEqual([mia.id, lea.id, ben.id]);
+      await editor!.loadEntries(new AbortController().signal);
+      expect(asked).toEqual(["false"]);
       await editor!.updateAccess(lea.id, "write");
       await expect(editor!.revokeAccess(ben.id)).rejects.toThrow();
       expect(updated).toEqual([lea.id + " write"]);

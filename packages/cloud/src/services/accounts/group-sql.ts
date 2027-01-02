@@ -125,6 +125,16 @@ export const accountOfObjectSql = () =>
 export const signInAccountOfAppSql = (account: SqlFragment = sql`sa`) =>
   sql`(${account}.resource_type = 'cloud.app' AND ${account}.resource_id = ${account}.app_id) IS TRUE`;
 
+/**
+ * `serviceAccountOwnerWord()` for a query that calls `auth.service_accounts` `sa`, or passes the alias it uses instead. NULL
+ * where a `LEFT JOIN` found no account.
+ */
+export const serviceAccountOwnerWordSql = (account: SqlFragment = sql`sa`) =>
+  sql`(CASE WHEN ${account}.id IS NULL THEN NULL
+    WHEN ${account}.kind = 'code' OR (${account}.managed_by_app = 'core' AND ${account}.managed_for_type = 'core.code') THEN 'code'
+    WHEN ${account}.owned_by_user_id IS NOT NULL THEN 'person'
+    WHEN ${account}.owned_by_type IS NOT NULL THEN 'object' ELSE 'organization' END)`;
+
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`
   WITH RECURSIVE account_subject AS (

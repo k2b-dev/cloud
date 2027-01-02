@@ -40,6 +40,7 @@ function fixture(options: { denied?: boolean; count?: number; auditFailure?: boo
     .use("*", async (c, next) => {
       c.set("actor", testActor);
       c.set("accessSubject", testCall(testActor).accessSubject);
+      c.set("credentialKind", "session");
       await next();
     })
     .route("/", createActivityExportApi(service));

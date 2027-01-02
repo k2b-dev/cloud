@@ -52,6 +52,7 @@ const loadDetail = async (shortId: string | undefined, now: Date, locale: string
         avatarHash: entry.avatarHash ?? null,
       },
       permission: entry.permission,
+      ...(entry.atRest ? { atRest: entry.atRest } : {}),
     })),
     accessTotal: access.length,
     writers,

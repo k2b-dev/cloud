@@ -102,6 +102,8 @@ const firstHtml = async (search: string, data: Data) => {
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user: data.as ?? user });
       c.set("user", data.as ?? user);
+      c.set("accessSubject", { type: "user", userId: (data.as ?? user).id });
+      c.set("credentialKind", "session");
       c.set("runtime", runtime);
       await next();
     });

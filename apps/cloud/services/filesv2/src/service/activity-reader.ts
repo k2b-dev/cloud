@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { requestCaller, type resolveDisplayNames } from "@k2b/cloud/server";
 import { AccountIdentityError, secrets } from "@k2b/cloud/services";
 import { FilegateError, type Node } from "@k2b/filegate";
 import { z } from "zod";
@@ -30,7 +30,7 @@ import { type ActivityReadBudget, withActivityReadBudget } from "./activity-read
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate } from "./filegate-facade";
-import { actingPerson } from "./machine-access";
+import type { FilesActor } from "./machine-access";
 import { relativePath } from "./paths";
 import { storageServer } from "./s3-root";
 
@@ -47,10 +47,10 @@ export type HistoryAccess = {
 export type ActivityReaderDependencies = {
   /** MUST NOT provision, adopt, claim bindings or write observations. Same current membership, execution,
    * ancestor traversal and leaf read checks as authorized(actor, publicBaseId, relativePath).
-   * Pass RequestActor unchanged; accessSubject is not an extra group-manager entitlement.
+   * Pass FilesActor unchanged; accessSubject is not an extra group-manager entitlement.
    * 403/404 deny access; operational failures must propagate rather than masquerade as disappearance. */
   requestContext(
-    actor: RequestActor,
+    actor: FilesActor,
     budget: ActivityReadBudget,
   ): Promise<{
     userId: string;
@@ -72,8 +72,8 @@ export type ActivityReaderDependencies = {
   /** Service-scoped identity reads carry the request signal through the transport. */
   connect(config: Config, signal?: AbortSignal): FilesFilegate;
   displayNames: typeof resolveDisplayNames;
-  requireAdmin(actor: RequestActor, budget: ActivityReadBudget): Promise<void>;
-  canReadShare(actor: RequestActor, creatorId: string | null, budget: ActivityReadBudget): Promise<boolean>;
+  requireAdmin(actor: FilesActor, budget: ActivityReadBudget): Promise<void>;
+  canReadShare(actor: FilesActor, creatorId: string | null, budget: ActivityReadBudget): Promise<boolean>;
   shares: { get(id: string): Promise<Pick<ShareRow, "created_by" | "base_id"> | null> };
   /** Default is the real SQL reader. Injection supports focused tests without a database. */
   data?: typeof activityReaderData;
@@ -535,10 +535,11 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
       return withActivityReadBudget(call.requestAbort, async (budget) => {
         const input = parseActivityInput(rawInput);
         // Bind to identity, not request-specific invocation IDs or live display names. Rights are rechecked on every page.
+        const { account, person, credential } = requestCaller(call.actor.authority);
         const cursorActor =
-          call.actor.kind === "user"
-            ? { kind: call.actor.kind, userId: call.actor.user.id, sessionKind: call.actor.sessionKind }
-            : { kind: call.actor.kind, serviceAccountId: call.actor.serviceAccount.id, userId: actingPerson(call.actor)?.id ?? null };
+          account.kind === "person"
+            ? { kind: "user", userId: account.id, sessionKind: credential?.kind === "mobile" ? "app" : undefined }
+            : { kind: "service_account", serviceAccountId: account.id, userId: person?.id ?? null };
         const scope = createHash("sha256")
           .update(JSON.stringify([cursorActor, call.accessSubject, { ...input, cursor: undefined, limit: undefined }]))
           .digest("hex");

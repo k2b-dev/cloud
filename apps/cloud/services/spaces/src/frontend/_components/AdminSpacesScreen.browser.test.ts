@@ -112,8 +112,13 @@ const detail: AdminSpaceDetail = {
     { principal: person("Jonas Brandt"), permission: "write" },
     { principal: { kind: "group", id: crypto.randomUUID(), name: "Werkstatt-Team", avatarHash: null }, permission: "write" },
     { principal: person("Mira Lind"), permission: "read" },
+    {
+      principal: { kind: "service_account", id: crypto.randomUUID(), name: "Nachtimport", avatarHash: null },
+      permission: "write",
+      atRest: true,
+    },
   ],
-  accessTotal: 4,
+  accessTotal: 5,
   writers: [
     { ...person("Ada Renz"), changes: 142, lastAt: "2026-11-30T10:36:00.000Z" },
     { ...person("Jonas Brandt"), changes: 51, lastAt: "2026-11-30T06:10:00.000Z" },
@@ -283,6 +288,8 @@ for (const state of ["usual", "open", "nobody", "worst", "empty"] as const)
           await page.getByText("214 in 30 Tagen").waitFor();
           await page.getByRole("heading", { name: /Zugriff/ }).waitFor({ state: "visible" });
           await page.getByRole("heading", { name: /Wer schreibt/ }).waitFor({ state: "visible" });
+          // an entry that gives nothing now does not show its level
+          await page.getByText("Konto · Ruht", { exact: true }).waitFor({ state: "visible" });
           expect(await page.getByRole("link", { name: "Schließen" }).getAttribute("href")).toBe("/admin/spaces");
         }
         if (state === "nobody") {

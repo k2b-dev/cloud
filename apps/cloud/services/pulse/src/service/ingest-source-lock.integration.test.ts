@@ -1,6 +1,7 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { err, fail } from "@k2b/cloud/server";
+import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { clickhouseTestPrefix } from "../../../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
@@ -80,7 +81,11 @@ suiteFor(
   "valkey",
   "clickhouse",
 )("Pulse ingest source lock (#4031)", () => {
-  beforeAll(installFixtureStore, 30000);
+  beforeAll(async () => {
+    // Only Pulse itself can end the accounts of its objects.
+    await initializeTestPlatform("pulse");
+    await installFixtureStore();
+  }, 30000);
 
   test("concurrent ingests to one source reach the store together instead of queuing behind each other's insert", async () => {
     const f = await writeFixture("source-lock-concurrency");

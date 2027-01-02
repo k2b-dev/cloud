@@ -499,6 +499,19 @@ databaseSuite()("count-service-accounts", () => {
     }
   });
 
+  test("counts people in a database from before they had a status", async () => {
+    await sql.unsafe("ALTER TABLE auth.users RENAME COLUMN status TO status_away");
+    try {
+      const result = await run([script], { DATABASE_URL: database.url });
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      // Without a status only an expired account is not active.
+      expect(result.stdout).toMatch(/\n {2}People +6 +5 +1 +2 +4\n/);
+    } finally {
+      await sql.unsafe("ALTER TABLE auth.users RENAME COLUMN status_away TO status");
+    }
+  });
+
   test("a failure ends with 1 and one sentence without the address or the password", async () => {
     const wrong = new URL(database.url);
     wrong.username = "nobody_here";

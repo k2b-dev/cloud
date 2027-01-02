@@ -25,7 +25,7 @@ setDefaultTimeout(30_000);
 const insertAccount = async (name: string, spaceId?: string) => {
   const [row] = spaceId
     ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${name}, 'resource_bound', 'spaces', 'space', ${spaceId}) RETURNING id`
+        VALUES (${name}, 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${spaceId}::uuid)) RETURNING id`
     : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, 'agent') RETURNING id`;
   return { id: row!.id, name };
 };

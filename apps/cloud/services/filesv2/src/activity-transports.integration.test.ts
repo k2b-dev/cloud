@@ -7,7 +7,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { hc } from "hono/client";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { actorId, baseId, historyBinding, historyFixture, home, otherId, publicBaseId } from "../test/activity-reader-fixture";
-import { testActor, testCall } from "../test/files-call";
+import { testActor, testAuthority, testCall } from "../test/files-call";
 import { assertPrivateDatabase } from "../test/private-database";
 import type { ActivityPage } from "./activity-contracts";
 import { activityReaderData } from "./data/activity-reader";
@@ -31,6 +31,7 @@ const app = new Hono<cloudServer.AuthContext>()
   })
   .route("/api/filesv2", routes);
 const context: CapabilityExecutionContext = {
+  authority: testAuthority(testActor),
   actor: testActor,
   accessSubject: testCall(testActor).accessSubject,
   user: testActor.kind === "user" ? testActor.user : null,

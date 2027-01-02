@@ -22,5 +22,5 @@ export const requestClientIds = async (
   const [sender, ...programs] = await serviceAccounts.ownActors({ kind: self.type, id: self.id });
   const shared = clientId({ type: sender.kind, id: sender.id });
   const former = programs.map(({ kind, id }) => clientId({ type: kind, id }));
-  return { clientId: shared, receiptClientIds: [...new Set([clientId(actingPrincipal(context.actor)), shared, ...former])] };
+  return { clientId: shared, receiptClientIds: [...new Set([clientId(actingPrincipal(context)), shared, ...former])] };
 };

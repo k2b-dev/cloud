@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   buildAccessPrincipalTierConditions,
@@ -10,11 +9,18 @@ import {
   getEffectivePermissions,
   isManagerEntry,
   lockAccessMutationAuthority,
+  organizationAccountSql,
   type PermissionLevel,
   type Principal,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
+import {
+  type ServiceAccountFacts,
+  type ServiceAccountFactsRow,
+  serviceAccountFacts,
+  serviceAccountFactsSql,
+} from "@k2b/cloud/services/service-accounts";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { StoragePrincipal } from "../contracts";
 import { canonicalId, isAdministrator, requireStorage, type StorageCaller, type StorageLevel, storageNotFound } from "../permissions";
@@ -41,7 +47,8 @@ export type StorageEntry = {
   name: string;
   permission: PermissionLevel;
   createdAt: string;
-  serviceAccountKind?: ServiceAccountKind;
+  /** Who owns the account of the entry. The guard for the last manager asks for it, and no answer contains it. */
+  serviceAccountFacts?: Pick<ServiceAccountFacts, "owner" | "managedBy">;
   /** Whether somebody can manage the storage through this entry now. The one answer wherever a manager counts. */
   canManage: boolean;
 };
@@ -110,12 +117,12 @@ const entryCanAct = () => sql`(
     UNION ALL
     SELECT 1 FROM granted_groups
     JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
-    JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
-    WHERE granted_groups.provider = 'local' AND machine.status = 'active' AND machine.kind IN ('standalone', 'agent')
+    JOIN auth.service_accounts sa ON sa.id = membership.service_account_id
+    WHERE granted_groups.provider = 'local' AND sa.status = 'active' AND ${organizationAccountSql()}
   )
 )`;
 
-type EntryRow = {
+type EntryRow = (ServiceAccountFactsRow | { [key in keyof ServiceAccountFactsRow]: null }) & {
   id: string;
   user_id: string | null;
   group_id: string | null;
@@ -124,7 +131,6 @@ type EntryRow = {
   permission: PermissionLevel;
   created_at: Date;
   name: string | null;
-  kind: ServiceAccountKind | null;
   can_act: boolean;
 };
 
@@ -143,13 +149,13 @@ export const readEntries = async (storageIds: readonly string[], db: Db = sql): 
   if (storageIds.length === 0) return lists;
   const rows = await db<(EntryRow & { storage_id: string })[]>`
     SELECT link.storage_id, entry.id, entry.user_id, entry.group_id, entry.service_account_id, entry.authenticated_only,
-      entry.permission, entry.created_at, account.kind, entry.permission = 'admin' AND ${entryCanAct()} AS can_act,
-      COALESCE(NULLIF(person.display_name, ''), person.uid, team.label, team.name, account.name) AS name
+      entry.permission, entry.created_at, ${serviceAccountFactsSql()}, entry.permission = 'admin' AND ${entryCanAct()} AS can_act,
+      COALESCE(NULLIF(person.display_name, ''), person.uid, team.label, team.name, sa.name) AS name
     FROM files.storage_access link
     JOIN auth.access entry ON entry.id = link.access_id
     LEFT JOIN auth.users person ON person.id = entry.user_id
     LEFT JOIN auth.groups team ON team.id = entry.group_id
-    LEFT JOIN auth.service_accounts account ON account.id = entry.service_account_id
+    LEFT JOIN auth.service_accounts sa ON sa.id = entry.service_account_id
     WHERE link.storage_id = ANY(${`{${storageIds.join(",")}}`}::uuid[])
     ORDER BY entry.created_at, entry.id`;
   for (const row of rows) {
@@ -160,7 +166,7 @@ export const readEntries = async (storageIds: readonly string[], db: Db = sql): 
       name: row.name ?? principal.type,
       permission: row.permission,
       createdAt: row.created_at.toISOString(),
-      ...(row.kind ? { serviceAccountKind: row.kind } : {}),
+      ...(row.account_access === null ? {} : { serviceAccountFacts: serviceAccountFacts(row) }),
     };
     lists.get(row.storage_id)?.push({ ...entry, canManage: row.can_act && isManagerEntry(entry) });
   }
@@ -229,7 +235,7 @@ export const changeStorage = async <T>(
 
 const present = async (caller: StorageCaller, entries: readonly StorageEntry[]): Promise<AccessEntry[]> =>
   resolveDisplayNames(
-    entries.map(({ name: _name, canManage: _canManage, ...entry }) => entry),
+    entries.map(({ name: _name, canManage: _canManage, serviceAccountFacts: _facts, ...entry }) => entry),
     { canManageTarget: true, locale: caller.locale },
   );
 

@@ -1,13 +1,17 @@
 import { spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudResourceRef } from "@k2b/cloud/contracts";
+import type { AuthContext } from "@k2b/cloud/server";
 import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
+import { objectServiceAccountsHttp } from "../../../../../scripts/fixtures/object-service-accounts-http";
 import { asCore, initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import pulseApi from "./api";
 import { pulseCapabilities } from "./capabilities";
+import { app } from "./config";
 import { newShortId } from "./lib/short-id";
 import { migrate } from "./migrate";
 import { withAuthority } from "./service/access.test-fixture";
@@ -37,7 +41,6 @@ export type Sort =
   | "owner"
   | "own"
   | "of a base"
-  | "of a base with the older type"
   | "of a source"
   | "of an object in another app"
   | "of the organization"
@@ -66,10 +69,18 @@ export const must = <T>(result: { ok: true; data: T } | { ok: false; error: unkn
   return result.data;
 };
 
-const askWith =
+/** Mounted as in the running application, whose outer router answers what the routes throw. */
+export const router = new Hono<AuthContext>()
+  .route("/", objectServiceAccountsHttp(app.meta, pulseCapabilities))
+  .route("/api/pulse", pulseApi);
+
+/** The address of the accounts of an object, as the section and `cld service-accounts` call it. */
+export const accountsAt = (type: "base" | "source", shortId: string) => `/_cloud/service-accounts/${type}/${shortId}`;
+
+export const askWith =
   (credential: Record<string, string>): Ask =>
   async (path, method = "GET", body, headers) =>
-    pulseApi.request(path, {
+    router.request(`/api/pulse${path}`, {
       method,
       headers: {
         ...credential,
@@ -184,8 +195,7 @@ export const accountWorld = () => {
       owner: () => asCore(() => serviceAccounts.createUserDelegated({ name, delegatedUserId: params.person.id })),
       own: () => asCore(() => serviceAccounts.createOwnOfPerson({ name, userId: params.person.id })),
       "of a base": () => bound("base", params.base.shortId),
-      "of a base with the older type": () => bound("pulse_base", params.base.shortId),
-      "of a source": () => bound("pulse_source", params.base.source),
+      "of a source": () => bound("source", params.base.source),
       "of an object in another app": () => bound("space", newShortId(), "spaces"),
       "of the organization": () =>
         serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
@@ -209,6 +219,22 @@ export const accountWorld = () => {
       principal: { type: "service_account", serviceAccountId: accountId },
       permission,
     });
+
+  /** An account with a key, made as the section "Service accounts" does it. */
+  const createAt = async (by: Person, type: "base" | "source", shortId: string, level: Level, name = "Collector") => {
+    const response = await by.api(accountsAt(type, shortId), "POST", { name, level, key: { expiresAt: null } });
+    if (response.status !== 201) throw new Error(`The service account was not created: ${await response.text()}`);
+    const { account, key } = (await response.json()) as { account: { id: string }; key: { token: string } };
+    accounts.push(account.id);
+    return { id: account.id, api: askWith({ authorization: `Bearer ${key.token}` }) };
+  };
+
+  /** Signs in with this account through OAuth, which always names what the program may do. */
+  const oauth = async (accountId: string, scopes: string[]): Promise<Ask> => {
+    const token = `oauth-${crypto.randomUUID()}`;
+    signedIn.set(token, { account: (await serviceAccounts.get({ id: accountId }))!, scopes });
+    return askWith({ authorization: `Bearer ${token}` });
+  };
 
   /** The one key of the account, with the limit under test. A key of an own account never has a limit, but an OAuth sign-in can. */
   const keyOf = async (account: ServiceAccount, scopes: string[] | null) => {
@@ -286,5 +312,5 @@ export const accountWorld = () => {
     sqlAdmission.close();
   };
 
-  return { open, addPerson, addGroup, addBase, addAccount, share, signIn, close, store };
+  return { open, addPerson, addGroup, addBase, addAccount, createAt, oauth, share, signIn, close, store };
 };

@@ -65,7 +65,7 @@ suite("spaces current resource readers", () => {
         (${accountId}::uuid, ${accountId}, 'agent', 'active'), (${disabledId}::uuid, ${disabledId}, 'standalone', 'disabled')`;
       await insertCodeAccount(`demo.item:${codeId}`, { id: codeId });
       await sql`INSERT INTO auth.service_accounts (id, name, kind, app_id, resource_type, resource_id)
-        VALUES (${boundId}::uuid, ${boundId}, 'resource_bound', 'spaces', 'space', ${containerId})`;
+        VALUES (${boundId}::uuid, ${boundId}, 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${containerId}::uuid))`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
         VALUES (${delegatedId}::uuid, ${delegatedId}, 'user_delegated', ${userId}::uuid)`;
       const credential = await serviceAccountCredentials.createApiToken({

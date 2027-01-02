@@ -68,7 +68,8 @@ const catalog = i18n.define({
       commentDeleted: "Comment deleted",
       accessUpdated: "Access updated",
       accessRevoked: "Access revoked",
-      apiKeyRevoked: "API key revoked.",
+      apiKeysMoved: ({ space }: { space: string }) =>
+        `The API keys of a Space are service accounts now. In the terminal, run “cld plugins install service-accounts” and then “cld service-accounts ls spaces.space ${space}”. If you choose a profile with --profile, add it to both commands. You can also open the settings of the Space.`,
 
       type: "Type",
       space: "Space",
@@ -304,7 +305,8 @@ const catalog = i18n.define({
       commentDeleted: "Kommentar gelöscht",
       accessUpdated: "Zugriff aktualisiert",
       accessRevoked: "Zugriff entzogen",
-      apiKeyRevoked: "API Key widerrufen",
+      apiKeysMoved: ({ space }) =>
+        `Die API-Schlüssel eines Space sind jetzt Dienstkonten. Im Terminal geht es mit „cld plugins install service-accounts“ und danach „cld service-accounts ls spaces.space ${space}“. Wenn du mit --profile ein Profil wählst, gib es bei beiden Befehlen an. Du kannst auch die Einstellungen des Space öffnen.`,
 
       type: "Typ",
       space: "Space",

@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, type RequestActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority, type RequestActor, requestCaller } from "@k2b/cloud/server";
 import {
   accounts,
   actsForPersonId,
@@ -118,10 +118,11 @@ async function currentCaller({
   confirmedBy: string;
 }): Promise<BaseCaller | null> {
   const { actor, subject } = stored;
+  const job = { destruction: true, confirmedBy, actorId: `${actor.type === "user" ? "account" : actor.type}:${actor.id}` } as const;
   if (actor.type === "user") {
     if (subject.type !== "user" || subject.userId !== actor.id || subject.delegatedByServiceAccountId) return null;
     const user = await activePerson(actor.id);
-    return user && { destruction: true, confirmedBy, actor: { kind: "user", user }, accessSubject: subject };
+    return user && { ...job, actor: { kind: "user", user }, accessSubject: subject };
   }
   // An empty list opens nothing. A job from before the changeover to one account for each key may still have one, which
   // meant everything for the key of a person, or it does not say which key confirmed it (`null` says that there was
@@ -144,14 +145,13 @@ async function currentCaller({
   const personId = actsForPersonId(account);
   if (personId === null)
     return subject.type === "service_account" && subject.serviceAccountId === account.id
-      ? { destruction: true, confirmedBy, actor: limited(actor.scopes), accessSubject: subject }
+      ? { ...job, actor: limited(actor.scopes), accessSubject: subject }
       : null;
   if (subject.type !== "user" || subject.userId !== personId) return null;
   const person = await activePerson(personId);
   return (
     person && {
-      destruction: true,
-      confirmedBy,
+      ...job,
       actor: { ...limited(actor.scopes), delegatedUser: person },
       // With the account, so that every transaction of the job also sees it end.
       accessSubject: { type: "user", userId: person.id, delegatedByServiceAccountId: account.id },
@@ -187,24 +187,29 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
       outcome: "allowed",
       actor: { userId: personIdOf(caller) },
       target: { type: "grids_v2_base", id: base },
-      metadata: { jobId: id, actor: actorIdOf(caller.actor), scope: "confirmed_targets" },
+      metadata: { jobId: id, actor: actorIdOf(caller), scope: "confirmed_targets" },
     },
     tx,
   );
 
-const authorityOf = (caller: BaseCaller): Authority => ({
-  actor:
-    caller.actor.kind === "user"
-      ? { type: "user", id: caller.actor.user.id }
-      : {
-          type: "service_account",
-          id: caller.actor.serviceAccount.id,
-          // `null` for a key without scopes. An empty list allows nothing and must stay one.
-          scopes: caller.actor.unscoped && caller.actor.scopes.length === 0 ? null : [...caller.actor.scopes],
-          credentialId: caller.actor.credentialId ?? null,
-        },
-  subject: caller.accessSubject,
-});
+const authorityOf = (caller: BaseCaller): Authority => {
+  if ("destruction" in caller) throw new Error("A stored destruction job confirms no other job");
+  const { account, credential } = requestCaller(caller.authority);
+  return {
+    actor:
+      account.kind === "person"
+        ? { type: "user", id: account.id }
+        : {
+            type: "service_account",
+            id: account.id,
+            // `null` for a key without scopes. An empty list allows nothing and must stay one, as without any sign-in.
+            scopes: credential ? credential.scopes : [],
+            // Only an API key is checked again before each step. An OAuth client is none.
+            credentialId: credential?.kind === "api_key" ? credential.id : null,
+          },
+    subject: caller.accessSubject,
+  };
+};
 
 /** The PG selection and audit commit before NATS receives an ID-only wakeup. Idempotency outlives queue retention. */
 export async function createDestruction(baseId: string, input: DestructionInput, caller: BaseCaller): Promise<Result<Destruction>> {
@@ -215,7 +220,7 @@ export async function createDestruction(baseId: string, input: DestructionInput,
     const existing = await loadDestruction(parsed.data.id, tx);
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
-        (await ownActorIds(caller.actor, tx)).includes(existing.created_by) &&
+        (await ownActorIds(caller, tx)).includes(existing.created_by) &&
         (
           await tx`SELECT 1 FROM grids.destruction_jobs WHERE id=${parsed.data.id}::uuid AND selection=${JSON.stringify(parsed.data)}::text::jsonb`
         ).length > 0
@@ -230,7 +235,7 @@ export async function createDestruction(baseId: string, input: DestructionInput,
       DestructionRow[]
     >`INSERT INTO grids.destruction_jobs(id,base_id,generation,selection,authority,created_by,status,results)
       VALUES(${parsed.data.id}::uuid,${baseId}::uuid,${base.generation},${JSON.stringify(parsed.data)}::text::jsonb,
-        ${JSON.stringify(authority)}::text::jsonb,${actorIdOf(caller.actor)},'queued',${JSON.stringify(results)}::text::jsonb) RETURNING *`;
+        ${JSON.stringify(authority)}::text::jsonb,${actorIdOf(caller)},'queued',${JSON.stringify(results)}::text::jsonb) RETURNING *`;
     await recordAudit(tx, baseId, parsed.data.id, caller, "confirm");
     return ok(view(row!));
   });
@@ -346,7 +351,7 @@ export async function retryDestruction(baseId: string, id: string, caller: BaseC
   const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<void>> => {
     const row = await loadDestruction(id, tx);
     if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
-    if (!(await ownActorIds(caller.actor, tx)).includes(row.created_by))
+    if (!(await ownActorIds(caller, tx)).includes(row.created_by))
       return fail(err.forbidden("Only whoever confirmed this removal can start it again. Cancel it and confirm a new one."));
     if (row.generation !== base.generation) return fail(err.conflict("The base changed. Review the drafts again."));
     if (row.status === "queued" || row.status === "running" || row.status === "done") return ok();

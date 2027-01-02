@@ -2343,7 +2343,8 @@ suite("chat conversations, people, and directory groups", () => {
     );
     const members = MemberPageSchema.parse(await (await request(agent.headers, `/${channel.id}/members`)).json());
     const self = members.items.find((row) => row.principal.type === "service_account" && row.principal.serviceAccountId === agent.id)!;
-    expect(self.serviceAccountKind).toBe("agent");
+    // Programs of the version before still find the older answer beside the new one.
+    expect(self).toMatchObject({ serviceAccountOwner: "organization", serviceAccountKind: "agent" });
     expect(members.self?.accessId).toBe(self.accessId);
     expect((await request(ownerHeaders, `/${channel.id}/members/${self.accessId}`, "PATCH", { permission: "admin" })).status).toBe(200);
     expect((await request(ownerHeaders, `/${channel.id}/leave`, "POST", {})).status).toBe(200);

@@ -386,6 +386,10 @@ suite("resolveDisplayNames", () => {
   }, 30_000);
 });
 
+// The word for the owner is a piece of the one query for accounts. Here it is plain text, so a fixture counts only real queries.
+const withoutOwnerWordSql = `
+          .replace('import { serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";', 'const serviceAccountOwnerWordSql = () => "the owner word";')`;
+
 // Isolate the SQL fixture from other suites, as in the account-lifecycle tests.
 test("resolveDisplayNames batches each kind once and leaves missing names absent", async () => {
   const script = `
@@ -398,11 +402,11 @@ test("resolveDisplayNames batches each kind once and leaves missing names absent
       calls.push(kind);
       if (kind === "user") return [{ id: "11111111-1111-4111-8111-111111111111", display_name: "", uid: "ada.example", avatar_hash: "picture" }];
       if (kind === "group") return [{ id: "11111111-1111-4111-8111-111111111111", name: "research" }];
-      return [{ id: "11111111-1111-4111-8111-111111111111", name: "Research agent", kind: "agent" }];
+      return [{ id: "11111111-1111-4111-8111-111111111111", name: "Research agent", kind: "agent", owner_word: "organization" }];
     };
     Bun.plugin({ name: "principal-display-sql-fixture", setup(build) {
       build.onLoad({ filter: /server\\/services\\/access-display[.]ts$/ }, async ({ path }) => ({
-        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.principalDisplaySql;'),
+        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.principalDisplaySql;')${withoutOwnerWordSql},
         loader: "ts",
       }));
     } });
@@ -423,6 +427,7 @@ test("resolveDisplayNames batches each kind once and leaves missing names absent
     assert.deepEqual(result.map(entry => entry.displayName), ["ada.example", undefined, "research", undefined, "Research agent", undefined, undefined, undefined]);
     assert.equal(result[0].avatarHash, "picture");
     assert.equal(result[4].serviceAccountKind, "agent");
+    assert.deepEqual(result.map(entry => entry.serviceAccountOwner), [undefined, undefined, undefined, undefined, "organization", undefined, undefined, undefined]);
     assert.equal(entries[1].displayName, "stale name");
     calls.length = 0;
     assert.deepEqual(await resolveDisplayNames([]), []);
@@ -451,8 +456,8 @@ test("Code titles are resolved in the existing batch only for a managed target",
       assert.ok(parts.join("?").includes("FROM auth.service_accounts"));
       calls.push("accounts");
       return [
-        { id: present, name: "code:demo.item:secret-id", kind: "code", title: "Private mailbox", handle: "code-7k2q9m4xwt", status: "disabled" },
-        { id: app, name: "code:app:workshop", kind: "code", title: "Workshop", handle: "code-0123456789", status: "active" },
+        { id: present, name: "code:demo.item:secret-id", kind: "code", title: "Private mailbox", handle: "code-7k2q9m4xwt", status: "disabled", owner_word: "code" },
+        { id: app, name: "code:app:workshop", kind: "code", title: "Workshop", handle: "code-0123456789", status: "active", owner_word: "code" },
       ];
     };
     globalThis.codeDisplayCatalog = async (id) => ({ appId: id, appName: id === "workshop" ? "Workshop" : "Demo",
@@ -461,7 +466,7 @@ test("Code titles are resolved in the existing batch only for a managed target",
     } });
     Bun.plugin({ name: "code-display-fixture", setup(build) {
       build.onLoad({ filter: /server\\/services\\/access-display[.]ts$/ }, async ({ path }) => ({
-        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.codeDisplaySql;'), loader: "ts",
+        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.codeDisplaySql;')${withoutOwnerWordSql}, loader: "ts",
       }));
       build.onLoad({ filter: /code-account-display[.]ts$/ }, async ({ path }) => ({
         contents: (await Bun.file(path).text())
@@ -476,6 +481,7 @@ test("Code titles are resolved in the existing batch only for a managed target",
     ];
     const reader = await resolveDisplayNames(entries, { locale: "de" });
     assert.equal(reader[0].displayName, "Code eines Postfachs");
+    assert.deepEqual(reader.map((entry) => entry.serviceAccountOwner), ["code", "code"]);
     assert.equal(reader[0].serviceAccountHref, undefined);
     assert.equal(reader[0].serviceAccountHandle, undefined);
     assert.equal(reader[1].serviceAccountHandle, undefined);
@@ -536,7 +542,7 @@ for (const canManageTarget of [false, true])
     };
     Bun.plugin({ name: "degraded-code-display", setup(build) {
       build.onLoad({ filter: /server\\/services\\/access-display[.]ts$/ }, async ({ path }) => ({
-        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.degradedDisplaySql;'), loader: "ts",
+        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.degradedDisplaySql;')${withoutOwnerWordSql}, loader: "ts",
       }));
       build.onLoad({ filter: /code-account-display[.]ts$/ }, async ({ path }) => ({
         contents: (await Bun.file(path).text()).replace('import { getApp, getCapability } from "../../_internal/registry";', 'const getCapability = () => globalThis.degradedDisplayCatalog(true), getApp = () => globalThis.degradedDisplayCatalog(false);'), loader: "ts",
@@ -615,7 +621,7 @@ test("Code of an app without a capability catalog shows the app's name in the vi
     };
     Bun.plugin({ name: "code-display-fixture", setup(build) {
       build.onLoad({ filter: /server\\/services\\/access-display[.]ts$/ }, async ({ path }) => ({
-        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.codeDisplaySql;'), loader: "ts",
+        contents: (await Bun.file(path).text()).replace('import { sql } from "../../runtime/clients";', 'const sql = globalThis.codeDisplaySql;')${withoutOwnerWordSql}, loader: "ts",
       }));
       build.onLoad({ filter: /code-account-display[.]ts$/ }, async ({ path }) => ({
         contents: (await Bun.file(path).text())

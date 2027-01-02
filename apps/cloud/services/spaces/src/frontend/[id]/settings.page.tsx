@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { spaceRequest } from "@/permissions";
 import { ssr } from "../../config";
@@ -24,7 +24,8 @@ export default ssr<AuthContext>(async (c) => {
   // An address from before the four tabs (`?tab=tags`) opens its tab at the section (`?tab=workflow#tags`).
   const moved = movedSettingsHref(new URL(c.req.url));
   if (moved) return c.redirect(moved, 302);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) return ssr.error(c, 403);
   const cookie = c.req.header("Cookie");
   const dateConfig = getDateConfig(c);
   const [context, sidebar] = await Promise.all([

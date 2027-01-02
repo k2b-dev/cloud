@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AppRegistryDetail } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
-import { adminAuthority } from "../../../../../scripts/fixtures/app-status";
+import { adminAuthority, adminProgram, ownAccountOfAdmin } from "../../../../../scripts/fixtures/app-status";
 import { createAdminAppListingRoutes } from "./api/admin-app-listing";
 import { removeAppListing } from "./app-listing";
 import { appListingMessages } from "./app-listing-messages";
@@ -155,6 +155,21 @@ describe("offline app listing removal", () => {
     expect((await route.request("/api/admin/apps/mail/listing", { method: "DELETE" })).status).toBe(403);
     const anonymous = new Hono().route("/api/admin/apps", createAdminAppListingRoutes());
     expect((await anonymous.request("/api/admin/apps/mail/listing", { method: "DELETE" })).status).toBe(401);
+  });
+  test("lets a program with all rights of an administrator remove an app, as far as its sign-in allows", async () => {
+    const service = dependencies();
+    expect(await removeAppListing({ ...params(), authority: adminProgram() }, service)).toMatchObject({ ok: true });
+    expect(service.effects).toEqual(["visible", "forget", "hide"]);
+    service.effects.length = 0;
+    const input = adminProgram();
+    for (const authority of [
+      adminProgram(["read"]),
+      // No administrator any more, and an account with rights of its own that belongs to one.
+      { ...input, actor: { ...input.actor, delegatedUser: { ...input.actor.delegatedUser, roles: ["user" as const] } } },
+      ownAccountOfAdmin(),
+    ])
+      expect(await removeAppListing({ ...params(), authority }, service)).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    expect(service.effects).toEqual([]);
   });
   test("listing middleware leaves sibling app-key reads alone", async () => {
     const authority = { ...adminAuthority(), credentialKind: "oauth" as const, scopes: ["read"] };

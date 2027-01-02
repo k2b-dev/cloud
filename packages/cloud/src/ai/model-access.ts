@@ -1,6 +1,7 @@
-import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, Principal, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, accessAtRest, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
+import { serviceAccountOwnerWordSql } from "../services/accounts/group-sql";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
 import type { AiModelAccessDraft } from "../shared/ai-models";
 import { AiAccessRefusedError } from "./projects-authorization";
@@ -88,6 +89,7 @@ export const aiModelAccess = {
         display_name: string | null;
         avatar_hash: string | null;
         service_account_kind: ServiceAccountKind | null;
+        service_account_owner_word: ServiceAccountOwnerWord | null;
         service_account_owner_name: string | null;
         at_rest: boolean | null;
       }[]
@@ -97,6 +99,7 @@ export const aiModelAccess = {
         ${accessAtRest()} AS at_rest,
         COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name, service_accounts.name) AS display_name,
         users.avatar_hash, service_accounts.kind AS service_account_kind,
+        ${serviceAccountOwnerWordSql(sql`service_accounts`)} AS service_account_owner_word,
         COALESCE(NULLIF(owners.display_name, ''), owners.uid) AS service_account_owner_name
       FROM ai.model_access_resources resource LEFT JOIN ai.model_access model ON model.model_id = resource.model_id
       LEFT JOIN auth.access a ON a.id = model.access_id
@@ -127,6 +130,7 @@ export const aiModelAccess = {
         createdAt: row.created_at.toISOString(),
         ...(row.display_name ? { displayName: row.display_name } : {}),
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
+        ...(row.service_account_owner_word ? { serviceAccountOwner: row.service_account_owner_word } : {}),
         ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
         ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
         ...(row.at_rest ? { atRest: true as const } : {}),

@@ -676,14 +676,15 @@ explicitly enables them. Principal search uses the same Accounts endpoint as
 `PermissionEditor`.
 
 `access list` prints direct grants. Its table labels service accounts as
-`user-bound` or `service account` and hides grants whose `serviceAccountKind` is
-`resource_bound`, which belong to resource API keys, unless the caller passes
+`user-bound` or `service account` and hides grants whose `serviceAccountOwner` is
+`object`, which belong to resource API keys, unless the caller passes
 `--include-service-accounts`; those rows then show the type
 `resource-bound`. Such an account can also belong to another object and visit this one, so
 the command says how many entries it left out. JSON output always contains every entry. Return entries
-from `resolveDisplayNames()`, or set `serviceAccountKind` yourself, so the
-table can tell these accounts apart. An entry without `serviceAccountKind` is
-shown as `service account`. Human output uses
+from `resolveDisplayNames()`, or set `serviceAccountOwner` yourself, so the
+table can tell these accounts apart. If it is missing, the table reads the older
+`serviceAccountKind`, which goes with the next major version; `user-bound` still needs
+`user_delegated` there. An entry without both is shown as `service account`. Human output uses
 [`principalLabel()`](/en/docs/identity/authorization#create-and-change-grants)
 with the CLI locale: missing names show a localized fallback, never a principal
 ID. Structured output keeps the original entries. If an entry says

@@ -43,12 +43,20 @@ test("destinations stay unread on General and load when Integrations opens, in o
   }
 }, 60_000);
 
+const ACCOUNTS = "/api/spaces/_cloud/service-accounts/space";
+/** What Cloud answers for the service accounts of the Space. */
+const accountAnswer = ({ pathname }: URL, items: readonly object[] = []) =>
+  pathname === "/api/resources/types/spaces.space/service-accounts"
+    ? { path: ACCOUNTS, levels: ["read", "write", "admin"] }
+    : pathname === `${ACCOUNTS}/Space1`
+      ? { items, pagination: { page: 1, per_page: 100, total: items.length, total_pages: 1, has_next: false } }
+      : undefined;
 const TABS = ["General", "Workflow", "Integrations", "Access"];
 const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
   screen.open(view, address, {
     pages: ["/app/spaces/Space1/settings"],
     state,
-    api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
+    api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : accountAnswer(url)),
   });
 
 test("an open status editor asks before Back, Forward or a link closes it, and a declined one keeps the entries around it", async () => {
@@ -665,3 +673,81 @@ test("a failed refresh after adding a status offers the same read again", async 
     await context.close();
   }
 }, 60000);
+
+// With a folder here the section is also saved as pictures.
+const shots = process.env.SPACES_SERVICE_ACCOUNT_SHOTS;
+const account = (id: number, name: string, level: "read" | "write" | "admin", more: object = {}) => ({
+  id: `40000000-0000-4000-8000-00000000000${id}`,
+  name,
+  avatarHash: null,
+  status: "active",
+  level,
+  key: {
+    id: `50000000-0000-4000-8000-00000000000${id}`,
+    state: "active",
+    createdAt: "2026-06-01T08:00:00Z",
+    expiresAt: null,
+    lastUsedAt: "2026-06-02T07:40:00Z",
+  },
+  managedBy: null,
+  createdAt: "2026-06-01T08:00:00Z",
+  ...more,
+});
+const accounts = [
+  account(1, "Nightly import", "write"),
+  account(2, "Lobby screen", "read"),
+  account(3, "Weekly report", "write", {
+    key: null,
+    managedBy: { appId: "core", for: { type: "core.code", id: "code-1" }, lastRunAt: "2026-06-02T14:02:00Z" },
+  }),
+];
+for (const view of [wide, phone])
+  test(`${view.name}: a manager sees the programs of the Space with its Code in one list, where an old address leads`, async () => {
+    const { context, tab, errors } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations#service-accounts", (url) =>
+      accountAnswer(url, accounts),
+    );
+    try {
+      const section = tab.locator("#service-accounts");
+      for (const [name, level] of [
+        ["Nightly import", "Can edit"],
+        ["Lobby screen", "Can view"],
+        ["Weekly report", "Code ·"],
+      ] as const)
+        await section.locator(".k2-row").filter({ hasText: name }).filter({ hasText: level }).waitFor();
+      await settled(tab);
+      // It keeps the distance to the section above and the edge that all sections of the tab have.
+      const boxes = await tab
+        .locator('[data-k2-part="Pane"] :is(#wormholes, #github, #service-accounts [data-k2-part="Section"])')
+        .evaluateAll((sections) =>
+          sections.map((each) => each.getBoundingClientRect()).map(({ top, bottom, left, width }) => ({ top, bottom, left, width })),
+        );
+      const [wormholes, github, own] = boxes;
+      expect(own).toMatchObject({ left: github!.left, width: github!.width });
+      expect(own!.top - github!.bottom).toBeCloseTo(github!.top - wormholes!.bottom, 0);
+      expect(await layoutProblems(tab)).toEqual([]);
+      expect(errors).toEqual([]);
+      if (shots) {
+        await section.scrollIntoViewIfNeeded();
+        await tab.screenshot({ path: resolve(shots, `space-accounts-${view.name}.png`), animations: "disabled" });
+      }
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+test("somebody with Write sees no service accounts and asks for none", async () => {
+  const asked: string[] = [];
+  const { context, tab, errors } = await open(phone, "write", "/app/spaces/Space1/settings?tab=integrations", (url) => {
+    asked.push(url.pathname);
+    return undefined;
+  });
+  try {
+    await tab.locator("#calendar").waitFor();
+    expect(await tab.locator("#service-accounts").count()).toBe(0);
+    expect(await tab.getByText("Service accounts", { exact: true }).count()).toBe(0);
+    expect(asked.filter((path) => path.includes("service-accounts"))).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { crypto as stdCrypto } from "@k2b/stdlib";
-import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
+import { withAdminOAuth, withPersonalApiKey } from "../../../../../../scripts/fixtures/admin-oauth";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { sql } from "@k2b/cloud";
@@ -56,9 +56,9 @@ suiteFor(
   });
   for (const kind of ["skill", "project"] as const) {
     test(`${kind}: only its manager finds the exact Kennung; names, unknown handles and missing targets reveal nothing`, async () => {
-      await withAdminOAuth(async ({ sessionHeaders: adminHeaders }) => {
+      await withAdminOAuth(async ({ userId: adminId, sessionHeaders: adminHeaders, readHeaders: adminReads }) => {
         await withAdminOAuth(
-          async ({ userId, sessionHeaders }) => {
+          async ({ userId, sessionHeaders, oauthHeaders }) => {
             const resource = resources.find((item) => item.kind === kind)!;
             const lookup = async (search: string, id = resource.shortId, credential = sessionHeaders) => {
               const query = new URLSearchParams({
@@ -83,6 +83,7 @@ suiteFor(
             expect(await lookup(handle)).toEqual([]);
             await service.admin.updateAccess(resource.id, entry!.id, "write");
             expect(await lookup(handle)).toEqual([]);
+            await withPersonalApiKey(userId, async (program) => expect(await lookup(handle, resource.shortId, program)).toEqual([]));
             await service.admin.updateAccess(resource.id, entry!.id, "admin");
             expect(await lookup("Code von Lookup fixture")).toEqual([]);
             expect(await lookup("code-0000000000")).toEqual([]);
@@ -91,6 +92,19 @@ suiteFor(
             expect(await lookup(handle)).toMatchObject([
               { kind: "service_account", serviceAccount: { id: accountId, handle, kind: "code" } },
             ]);
+            // A program with all rights of the manager finds the same, as far as its sign-in allows.
+            const found = await lookup(handle);
+            await withPersonalApiKey(userId, async (program) => {
+              expect(await lookup(handle, resource.shortId, program)).toEqual(found);
+              expect(await lookup(handle, "absent", program)).toEqual([]);
+            });
+            expect(await lookup(handle, resource.shortId, await oauthHeaders("read"))).toEqual([]);
+            expect(await lookup(handle, resource.shortId, await oauthHeaders("read admin"))).toEqual(found);
+            await withPersonalApiKey(adminId, async (program) => {
+              expect(await lookup(handle, resource.shortId, program)).toEqual(found);
+              expect(await lookup(handle, "absent", program)).toEqual([]);
+            });
+            expect(await lookup(handle, resource.shortId, adminReads)).toEqual([]);
             // Exercise A1 through the real Administration save route, then reload the stored grant.
             const accessPath = `/admin/core/ai-${kind}s/${resource.shortId}/access`;
             const grant = await api.request(accessPath, {

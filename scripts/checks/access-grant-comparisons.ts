@@ -62,9 +62,17 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: "lists the grants of the accounts of a notebook, and finds the rows to change",
   },
+  "apps/cloud/services/pulse/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a base, and finds the rows to change",
+  },
   "apps/cloud/services/spaces/src/service/items.ts": {
     count: 1,
     why: "names the source of a grant that the shared condition already let through",
+  },
+  "apps/cloud/services/spaces/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a Space, and finds the rows to change",
   },
   "apps/cloud/services/venue/src/service/service-accounts.ts": {
     count: 2,

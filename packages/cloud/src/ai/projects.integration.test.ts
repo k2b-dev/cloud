@@ -267,12 +267,14 @@ databaseSuite()("aiProjects (integration)", () => {
     try {
       expect(await aiProjects.grantAccess(project.id, userResourceContext(owner), { principal, permission: "write" })).toMatchObject({
         principal,
+        serviceAccountOwner: "organization",
         serviceAccountKind: "agent",
       });
       expect(
         (await aiProjects.listAccess(project.id, userResourceContext(owner)))?.find((entry) => entry.principal.type === "service_account"),
       ).toMatchObject({
         principal,
+        serviceAccountOwner: "organization",
         serviceAccountKind: "agent",
       });
     } finally {

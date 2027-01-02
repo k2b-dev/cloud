@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { MY_WORK_ACTIVITY_PAGE } from "@/overview-contracts";
@@ -21,7 +21,8 @@ const log = logger("spaces:overview");
  */
 export default ssr<AuthContext>(async (c) => {
   const { t } = overviewMessages.resolve([getLocale(c)]);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) return ssr.error(c, 403);
   const url = new URL(c.req.raw.url);
   const initialView = url.searchParams.get("view");
   const view = initialView === "today" || initialView === "upcoming" ? initialView : "mine";

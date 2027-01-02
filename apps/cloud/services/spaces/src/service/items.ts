@@ -1,11 +1,12 @@
 import { sql } from "@k2b/cloud";
-import type { ServiceAccountKind } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type AccessUser,
+  accountOfObjectSql,
   authorizedId,
   buildAccessServiceAccountCondition,
   listUsersWithAccess,
+  organizationAccountSql,
   type RequestAuthority,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
@@ -36,7 +37,7 @@ import type {
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
-import { spaceObjects, spacePermissions, spaceRule } from "../permissions";
+import { spaceObject, spacePermissions, spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import { repetitionOf, sameRecurrence, sameSeries } from "../presentation/recurrence";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
@@ -49,7 +50,18 @@ import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
-import { accountOf, assignedItemIds, holderSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
+import {
+  type AccountOwner,
+  accountOf,
+  accountOwner,
+  accountOwnerSql,
+  assignedItemIds,
+  holderCountsSql,
+  nameAccounts,
+  type SpaceAccount,
+  type SpaceReader,
+  subjectOf,
+} from "./people";
 import { projectItems } from "./public-resources";
 import { rank } from "./rank";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -157,8 +169,7 @@ type DbOverlapItem = {
   ends_at: Date;
 };
 
-type DbItemAssignee = {
-  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
+type DbItemAssignee = AccountOwner & {
   kind: SpaceItemAssignee["kind"];
   item_id: string;
   id: string;
@@ -291,6 +302,8 @@ export const persistCalendarEvent = async (params: {
         updated_at = now()
     WHERE id = ${params.itemId}::uuid
   `;
+  // Nobody works on an event as on a task, and a claim that does not count must not come back with its account.
+  await taskWork.finish(params.itemId, undefined, undefined, systemActor, params.db);
   if (seriesShiftMilliseconds !== 0) {
     const interval = sql`(${seriesShiftMilliseconds}::double precision * interval '1 millisecond')`;
     await params.db`
@@ -509,48 +522,45 @@ export const listServiceAccountsWithAccess = async (params: {
   const limit = Math.min(Math.max(params.limit ?? (ids.length || 20), 1), 500);
   const [found] = await db<{ shortId: string }[]>`SELECT short_id AS "shortId" FROM spaces.spaces WHERE id = ${params.spaceId}::uuid`;
   if (!found) return [];
-  const [space, internal] = spaceObjects({ id: params.spaceId, shortId: found.shortId });
-  const rows = await db<{ id: string; name: string; kind: ServiceAccountKind | null; of_space: boolean; source: string }[]>`
-    SELECT account.id, account.name, account.kind, account.owned_by_type IS NOT NULL AS of_space,
-      CASE WHEN bool_or(access.service_account_id = account.id) THEN 'direct access'
+  const space = spaceObject(found.shortId);
+  const rows = await db<(AccountOwner & { id: string; name: string; of_space: boolean; source: string })[]>`
+    SELECT sa.id, sa.name, ${accountOwnerSql(sql`sa`)}, ${accountOfObjectSql()} AS of_space,
+      CASE WHEN bool_or(access.service_account_id = sa.id) THEN 'direct access'
         ELSE 'via ' || min(COALESCE(NULLIF(g.name, ''), g.cn)) END AS source
-    FROM auth.service_accounts account
+    FROM auth.service_accounts sa
     JOIN auth.access access ON ${buildAccessServiceAccountCondition({
-      serviceAccountId: sql`account.id`,
+      serviceAccountId: sql`sa.id`,
       columns: {
         serviceAccountId: sql`access.service_account_id`,
         basisId: sql`access.basis_id`,
         basisInherited: sql`access.basis_inherited`,
       },
     })}
-      OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`account.id`)})
+      OR access.group_id IN (${recursiveServiceAccountGroupIdsSubquery(sql`sa.id`)})
     JOIN spaces.space_access space_access ON space_access.access_id = access.id
     LEFT JOIN auth.groups g ON g.id = access.group_id
     WHERE space_access.space_id = ${params.spaceId}::uuid
       AND access.permission IN ('read', 'write', 'admin')
-      AND account.status = 'active'
-      AND (
-        (account.owned_by_user_id IS NULL AND account.owned_by_type IS NULL AND account.managed_by_app IS NULL)
-        OR (account.owned_by_type = ${space.type} AND account.owned_by_id IN (${space.id}, ${internal.id}))
-      )
-      -- Only the kind still names the account of a Code that is gone.
-      AND account.kind IS DISTINCT FROM 'code'
-      AND (${params.ids === undefined} OR account.id = ANY(${toPgUuidArray(ids)}::uuid[]))
-      AND account.id <> ALL(${toPgUuidArray(excluded)}::uuid[])
-    GROUP BY account.id
-    HAVING ${pattern}::text IS NULL OR LOWER(account.name) LIKE ${pattern} ESCAPE '\\'
+      AND sa.status = 'active'
+      -- Neither names the account of a Code, also once that Code is gone.
+      AND (${organizationAccountSql()}
+        OR (${accountOfObjectSql()} AND sa.owned_by_type = ${space.type} AND sa.owned_by_id = ${space.id}))
+      AND (${params.ids === undefined} OR sa.id = ANY(${toPgUuidArray(ids)}::uuid[]))
+      AND sa.id <> ALL(${toPgUuidArray(excluded)}::uuid[])
+    GROUP BY sa.id
+    HAVING ${pattern}::text IS NULL OR LOWER(sa.name) LIKE ${pattern} ESCAPE '\\'
       OR bool_or(LOWER(COALESCE(NULLIF(g.name, ''), g.cn)) LIKE ${pattern} ESCAPE '\\')
-    ORDER BY (${query ?? null}::text IS NOT NULL AND LOWER(account.name) = ${query ?? null}) DESC, account.name, account.id
+    ORDER BY (${query ?? null}::text IS NOT NULL AND LOWER(sa.name) = ${query ?? null}) DESC, sa.name, sa.id
     LIMIT ${limit}
   `;
   return rows.map((row) => ({
     kind: "service_account",
-    ...(row.kind ? { serviceAccountKind: row.kind } : {}),
+    ...accountOwner(row),
     id: row.id,
     displayName: row.name,
     avatarHash: null,
     uid: row.name,
-    description: `${row.of_space ? "Space API key" : "agent"} · ${row.source}`,
+    description: `${row.of_space ? "service account of this Space" : "agent"} · ${row.source}`,
   }));
 };
 
@@ -827,7 +837,7 @@ const mapToItem = (row: DbItem): SpaceItem => ({
  */
 const getAssignees = async (itemId: string, db: SqlExecutor = sql): Promise<SpaceItemAssignee[]> => {
   const rows = await db<Omit<DbItemAssignee, "item_id">[]>`
-    SELECT COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+    SELECT COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
       CASE WHEN ia.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
     FROM spaces.item_assignees ia
     LEFT JOIN auth.users u ON ia.user_id = u.id
@@ -837,7 +847,7 @@ const getAssignees = async (itemId: string, db: SqlExecutor = sql): Promise<Spac
   `;
   return rows.map((r) => ({
     kind: r.kind,
-    serviceAccountKind: r.service_account_kind ?? undefined,
+    ...accountOwner(r),
     id: r.id,
     displayName: r.display_name,
     avatarHash: r.avatar_hash,
@@ -866,7 +876,7 @@ const getTags = async (itemId: string, db: SqlExecutor = sql): Promise<SpaceTag[
 const getAssigneesByItemIds = async (itemIds: string[]): Promise<Map<string, SpaceItemAssignee[]>> => {
   if (itemIds.length === 0) return new Map();
   const rows = await sql<DbItemAssignee[]>`
-    SELECT ia.item_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+    SELECT ia.item_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
       CASE WHEN ia.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
     FROM spaces.item_assignees ia
     LEFT JOIN auth.users u ON ia.user_id = u.id
@@ -880,7 +890,7 @@ const getAssigneesByItemIds = async (itemIds: string[]): Promise<Map<string, Spa
       ...(grouped.get(row.item_id) ?? []),
       {
         kind: row.kind,
-        serviceAccountKind: row.service_account_kind ?? undefined,
+        ...accountOwner(row),
         id: row.id,
         displayName: row.display_name,
         avatarHash: row.avatar_hash,
@@ -939,27 +949,23 @@ const getLastActivityByItemIds = async (itemIds: string[]): Promise<Map<string, 
 };
 
 /** Open tasks with an active work claim (`activity: "claimed"`). */
-const claimedMatch = () => sql`EXISTS (SELECT 1 FROM spaces.task_work tw WHERE tw.item_id = i.id AND tw.claim IS NOT NULL)`;
+const claimedMatch = () =>
+  sql`EXISTS (SELECT 1 FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()} WHERE tw.item_id = i.id AND tw.claim IS NOT NULL AND ${holderCountsSql()})`;
 
-/** Who holds a claim, for a query of `spaces.task_work tw`: the account that took it, and whom it works for. */
-const claimAccount = () => sql`(tw.claim->'actor'->>'id')::uuid`;
-const claimHolder = () => holderSql(sql`(tw.claim->'actor'->>'kind')`, claimAccount());
-
-type DbClaim = {
+type DbClaim = AccountOwner & {
   item_id: string;
   claim: NonNullable<TaskWork["claim"]>;
   holder: SpaceAccount;
-  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
 };
 
 const readClaims = async (itemIds: string[], db: SqlExecutor = sql): Promise<DbClaim[]> =>
   itemIds.length === 0
     ? []
     : db<DbClaim[]>`
-    SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, sa.kind AS service_account_kind
-    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
+    SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, ${accountOwnerSql(sql`sa`)}
+    FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()}
     LEFT JOIN auth.service_accounts sa ON holder.kind = 'service_account' AND sa.id = holder.id
-    WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL
+    WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL AND ${holderCountsSql()}
   `;
 
 /**
@@ -977,7 +983,7 @@ const nameClaims = async (rows: readonly DbClaim[], locale: string | null): Prom
       {
         ...row.claim,
         actor: row.holder,
-        serviceAccountKind: row.service_account_kind ?? undefined,
+        ...accountOwner(row),
         displayName: names[index]!.label,
         avatarHash: names[index]?.avatarHash ?? null,
       },
@@ -1129,8 +1135,8 @@ const rowFacts = (reader: SpaceReader) => sql`
       'actor', tw.claim->'actor',
       'own', holder.kind = ${reader.kind} AND holder.id = ${reader.id}::uuid
     )
-    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
-    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL
+    FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()}
+    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL AND ${holderCountsSql()}
   ) AS claim`;
 
 export type DashboardItem = {
@@ -2417,7 +2423,7 @@ export const update = async (params: {
     if (!assigneeCheck.ok) return assigneeCheck;
 
     // Claim writes also hold this row lock. Refuse stale assignee replacements before any write.
-    const { claim } = await taskWork.read(id, tx);
+    const { claim, idle } = await taskWork.readClaim(id, tx);
     const nextAssignees =
       assigneeIds === undefined ? undefined : await resolveAssigneePrincipals(locked.space_id, assigneeIds, tx, currentAssignees);
     const dropsClaimHolder =
@@ -2457,8 +2463,8 @@ export const update = async (params: {
       data.recurrence === undefined
         ? movedRecurrence
         : data.recurrence && { ...data.recurrence, exdate: data.recurrence.exdate ?? current.recurrence?.exdate ?? [] };
-    if (!current.startsAt && !current.endsAt && (startsAt || endsAt) && claim)
-      return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
+    const becomesEvent = !current.startsAt && !current.endsAt && Boolean(startsAt || endsAt);
+    if (becomesEvent && claim) return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
     if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
       return { ok: false, error: "End time must be after start time", status: 400 };
     }
@@ -2626,8 +2632,12 @@ export const update = async (params: {
     }
 
     const claimTakenOver = takenOver?.ok ? takenOver.data : null;
+    // A claim that does not count must not come back with its account once its holder is off the task or the task is an event.
+    const endsIdleClaim =
+      idle !== null &&
+      (becomesEvent || (nextAssignees !== undefined && (await taskWork.unassignsHolder(idle, currentAssignees, nextAssignees, tx))));
     // Completion ends any claim, and so do a take-over and removing the person who holds it.
-    if (dropsClaimHolder || claimTakenOver || (completes && completed))
+    if (dropsClaimHolder || endsIdleClaim || claimTakenOver || (completes && completed))
       await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     if (nextAssignees !== undefined) await replaceItemAssignees(tx, id, nextAssignees);
     if (claimTakenOver)
@@ -3658,7 +3668,7 @@ export const setAssignees = async (params: {
     const currentAssignees = await readAssigneePrincipals(id, tx);
     const assigneeCheck = await validateAssigneeReplacementInSpace(current.space_id, currentAssignees, userIds, tx);
     if (!assigneeCheck.ok) return assigneeCheck;
-    const { claim } = await taskWork.read(id, tx);
+    const { claim, idle } = await taskWork.readClaim(id, tx);
     const nextAssignees = await resolveAssigneePrincipals(current.space_id, userIds, tx, currentAssignees);
     if (claim && (await taskWork.unassignsHolder(claim, currentAssignees, nextAssignees, tx))) {
       const check = await taskWork.checkClaim(id, params.actor ?? systemActor, params.claimId, tx, params.force);
@@ -3669,7 +3679,8 @@ export const setAssignees = async (params: {
           { spaceId: current.space_id, itemId: id, itemTitle: current.title, actor: params.actor ?? systemActor, claim: check.data },
           tx,
         );
-    }
+    } else if (idle && (await taskWork.unassignsHolder(idle, currentAssignees, nextAssignees, tx)))
+      await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     await replaceItemAssignees(tx, id, nextAssignees);
     const assignees = assigneeChange(currentAssignees, nextAssignees);
     const { added, removed } = listDifference(assignees, (assigneeId) => assigneeId);

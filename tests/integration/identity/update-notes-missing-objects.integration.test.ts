@@ -111,6 +111,11 @@ suiteFor(
     expected.push({ ...otherLetters, account_id: await account("contacts", "contact_book", otherLetters.object) });
     for (const object of [crypto.randomUUID().toUpperCase(), hall!.short_id.toUpperCase()])
       expected.push({ application: "venue", type: "venue", object, account_id: await account("venue", "venue", object) });
+    // An account of a source that is gone is in the list, also if a base has the same public ID.
+    const [twin] = await sql<{ short_id: string }[]>`INSERT INTO pulse.bases (short_id, name) VALUES ('tWin27', 'Twin') RETURNING short_id`;
+    await account("pulse", "pulse_base", twin!.short_id);
+    const gone = { application: "pulse", type: "pulse_source", object: twin!.short_id };
+    expected.push({ ...gone, account_id: await account("pulse", gone.type, gone.object) });
     // The metrics are no object that can be deleted, and of an application from elsewhere the query knows nothing.
     await account("gateway-ops", "metrics", "cloud");
     await account("inventory", "item", "item-1");

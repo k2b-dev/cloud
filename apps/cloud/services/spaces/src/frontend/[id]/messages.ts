@@ -652,10 +652,6 @@ export const spaceMessages = i18n.define({
       grantAccessFailed: "Failed to grant access",
       updatePermissionFailed: "Failed to update permission",
       revokeAccessFailed: "Failed to revoke access",
-      apiKeys: "API keys",
-      apiKeysDescription: "Keys inherit access to this Space and can be revoked at any time.",
-      createApiKeyFailed: "Failed to create API key.",
-      revokeApiKeyFailed: "Failed to revoke API key.",
       regenerateTokenFailed: "Failed to regenerate token",
       calendarTokenRegenerated: "Calendar URL regenerated",
       regenerateTokenConfirm: "Regenerating the token invalidates the current URL. Continue?",
@@ -671,8 +667,9 @@ export const spaceMessages = i18n.define({
       outlookInstructions: "Add calendar → Subscribe from web",
       deleteSpaceFailed: "Failed to delete Space",
       deleteSpaceConfirm: ({ name }: { name: string }) =>
-        `Are you sure you want to delete "${name}"? This permanently deletes all items, tags, and comments. This action cannot be undone.`,
-      deleteSpaceDescription: "Permanently delete this Space, its items, tags, and comments. This cannot be undone.",
+        `Are you sure you want to delete "${name}"? This permanently deletes all items, tags, and comments. Its service accounts end too, and programs with their API keys stop working. This action cannot be undone.`,
+      deleteSpaceDescription:
+        "Permanently delete this Space, its items, tags, and comments. Its service accounts end too, and programs with their API keys stop working. This cannot be undone.",
       deleteItems: ({ open, done }: { open: number; done: number }) =>
         open > 0 && done > 0
           ? `${open} open and ${done} done ${done === 1 ? "item" : "items"}`
@@ -682,8 +679,10 @@ export const spaceMessages = i18n.define({
       deleteTags: ({ count }: { count: number }) => `${count} ${count === 1 ? "tag" : "tags"}`,
       deleteTemplates: ({ count }: { count: number }) => `${count} ${count === 1 ? "template" : "templates"}`,
       deleteEveryComment: "every comment",
-      deleteSpaceScope: ({ list }: { list: string }) => `Deletes ${list}. This cannot be undone.`,
-      deleteSpaceOnly: "Deletes this Space and every comment. This cannot be undone.",
+      deleteSpaceScope: ({ list }: { list: string }) =>
+        `Deletes ${list}. Its service accounts end too, and programs with their API keys stop working. This cannot be undone.`,
+      deleteSpaceOnly:
+        "Deletes this Space and every comment. Its service accounts end too, and programs with their API keys stop working. This cannot be undone.",
       oneWeek: "1 week",
       twoWeeks: "2 weeks",
       thisSpace: "This Space",
@@ -737,7 +736,6 @@ export const spaceMessages = i18n.define({
       sharing: "Sharing",
       access: "Access",
       accessTabDescription: "Who may use this Space. Changes to access apply when you save them.",
-      apiKeysTabDescription: "Resource-bound integration credentials. Changes save immediately.",
       lifecycle: "Lifecycle",
       dangerZone: "Danger zone",
       dangerZoneDescription: "Permanently delete this Space and all of its items.",
@@ -1560,10 +1558,6 @@ export const spaceMessages = i18n.define({
       grantAccessFailed: "Der Zugriff konnte nicht erteilt werden",
       updatePermissionFailed: "Die Berechtigung konnte nicht geändert werden",
       revokeAccessFailed: "Der Zugriff konnte nicht entzogen werden",
-      apiKeys: "API Keys",
-      apiKeysDescription: "Die Schlüssel gelten für diesen Space und können jederzeit widerrufen werden.",
-      createApiKeyFailed: "Der API Key konnte nicht erstellt werden.",
-      revokeApiKeyFailed: "Der API Key konnte nicht widerrufen werden.",
       regenerateTokenFailed: "Die Kalender-URL konnte nicht erneuert werden",
       calendarTokenRegenerated: "Kalender-URL erneuert",
       regenerateTokenConfirm: "Beim Erneuern wird die bisherige Kalender-URL ungültig. Fortfahren?",
@@ -1579,9 +1573,9 @@ export const spaceMessages = i18n.define({
       outlookInstructions: "Kalender hinzufügen → Aus dem Internet abonnieren",
       deleteSpaceFailed: "Der Space konnte nicht gelöscht werden",
       deleteSpaceConfirm: ({ name }) =>
-        `„${name}“ endgültig löschen? Dabei werden alle Einträge, Tags und Kommentare gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.`,
+        `„${name}“ endgültig löschen? Dabei werden alle Einträge, Tags und Kommentare gelöscht. Auch die Dienstkonten des Space enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.`,
       deleteSpaceDescription:
-        "Diesen Space mit allen Einträgen, Tags und Kommentaren endgültig löschen. Diese Aktion kann nicht rückgängig gemacht werden.",
+        "Diesen Space mit allen Einträgen, Tags und Kommentaren endgültig löschen. Auch die Dienstkonten des Space enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Diese Aktion kann nicht rückgängig gemacht werden.",
       deleteItems: ({ open, done }) =>
         open > 0 && done > 0
           ? `${open} ${open === 1 ? "offenen" : "offene"} und ${done} ${done === 1 ? "erledigten Eintrag" : "erledigte Einträge"}`
@@ -1591,8 +1585,10 @@ export const spaceMessages = i18n.define({
       deleteTags: ({ count }) => `${count} ${count === 1 ? "Tag" : "Tags"}`,
       deleteTemplates: ({ count }) => `${count} ${count === 1 ? "Vorlage" : "Vorlagen"}`,
       deleteEveryComment: "jeden Kommentar",
-      deleteSpaceScope: ({ list }) => `Löscht ${list}. Das lässt sich nicht rückgängig machen.`,
-      deleteSpaceOnly: "Löscht diesen Space und jeden Kommentar. Das lässt sich nicht rückgängig machen.",
+      deleteSpaceScope: ({ list }) =>
+        `Löscht ${list}. Auch die Dienstkonten des Space enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Das lässt sich nicht rückgängig machen.`,
+      deleteSpaceOnly:
+        "Löscht diesen Space und jeden Kommentar. Auch die Dienstkonten des Space enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Das lässt sich nicht rückgängig machen.",
       oneWeek: "1 Woche",
       twoWeeks: "2 Wochen",
       thisSpace: "Dieser Space",
@@ -1646,7 +1642,6 @@ export const spaceMessages = i18n.define({
       sharing: "Freigabe",
       access: "Zugriff",
       accessTabDescription: "Wer diesen Space nutzen darf. Änderungen am Zugriff gelten, sobald du sie speicherst.",
-      apiKeysTabDescription: "Zugangsdaten für Integrationen. Änderungen werden sofort gespeichert.",
       lifecycle: "Verwaltung",
       dangerZone: "Gefahrenbereich",
       dangerZoneDescription: "Diesen Space und alle enthaltenen Einträge endgültig löschen.",

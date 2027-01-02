@@ -1,10 +1,11 @@
 import { createMemo } from "solid-js";
-import type { AccessEntry, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry } from "../contracts/shared";
 import { accessDialogMessages } from "./access-dialog-messages";
 import { accessMessages } from "./messages";
 import { type AllowedLevel, levelKey, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
+import { isCodeAccount, ownerWordOf } from "./service-account-kind";
 
 const rank = { none: 0, read: 1, write: 2, admin: 3 } as const;
 
@@ -47,17 +48,15 @@ export function createAccessSummary(props: AccessSummaryProps, locale: () => str
     return [...byPrincipal.values()];
   });
   const general = (type: "authenticated" | "public") => strongest().find((entry) => entry.principal.type === type);
-  // Code's own service accounts carry the kind `code`. An object's account belongs to its API keys, which the app
-  // shows in their own section.
-  const kind = (entry: AccessEntry): ServiceAccountKind | undefined => entry.serviceAccountKind;
-  const serviceAccounts = () => strongest().filter((entry) => kind(entry) === "code");
+  const serviceAccounts = () => strongest().filter(isCodeAccount);
+  // An object's account belongs to its API keys, which the app shows in their own section.
   const members = () =>
     strongest().filter(
       (entry) =>
         entry.principal.type !== "authenticated" &&
         entry.principal.type !== "public" &&
-        kind(entry) !== "code" &&
-        kind(entry) !== "resource_bound",
+        !isCodeAccount(entry) &&
+        ownerWordOf(entry) !== "object",
     );
   const line = () => {
     const signedIn = general("authenticated");

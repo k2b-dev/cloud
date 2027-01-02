@@ -1117,6 +1117,7 @@ describe("spaces capabilities", () => {
       {
         id: blockerUuid,
         kind: "service_account",
+        serviceAccountOwner: "organization",
         serviceAccountKind: "agent",
         displayName: "Spaces agent",
         avatarHash: null,
@@ -1135,13 +1136,13 @@ describe("spaces capabilities", () => {
           {
             id: userId,
             kind: "user",
-            serviceAccountKind: undefined,
             displayName: user.displayName,
             description: "spaces-user · direct access",
           },
           {
             id: blockerUuid,
             kind: "service_account",
+            serviceAccountOwner: "organization",
             serviceAccountKind: "agent",
             displayName: "Spaces agent",
             description: "agent · direct access",
@@ -3037,7 +3038,12 @@ test("declares compatible discussions and standard reader views", () => {
   expect(discussionsIssues(manifest)).toEqual([]);
   for (const type of ["space", "item"]) expect(typeViewIssues(manifest, type)).toEqual([]);
   expect(manifest.discussions).toEqual({ item: "item", containers: "space.containers", activity: "space.activity" });
-  expect(manifest.resourceTypes).toContainEqual({ type: "space", view: true, readable: true });
+  expect(manifest.resourceTypes).toContainEqual({
+    type: "space",
+    view: true,
+    readable: true,
+    serviceAccountLevels: ["read", "write", "admin"],
+  });
   expect(manifest.resourceTypes).toContainEqual({ type: "item", container: "space", view: true, readable: true });
 });
 

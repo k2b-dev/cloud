@@ -1,6 +1,5 @@
 import { AnchoredPopover, Button, ChoiceList, IconButton, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, Show } from "solid-js";
-import type { Principal, ServiceAccountKind } from "../contracts/shared";
 import { accessDialogMessages } from "./access-dialog-messages";
 import { accessMessages } from "./messages";
 import { type GrantableLevel, resolveAllowedLevels } from "./PermissionEditor";
@@ -14,7 +13,7 @@ export function AccessRowFrame(props: {
   rowKey: string;
   /** A row staged for removal fades, but keeps its place. */
   dimmed?: boolean;
-  avatar: { principal: Principal; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  avatar: Parameters<typeof PrincipalAvatar>[0]["entry"];
   name: string;
   /** The server offers a link only to whom it may lead: the owner's Code page, or Administration › Code. */
   href?: string;

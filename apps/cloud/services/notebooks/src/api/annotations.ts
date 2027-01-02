@@ -22,8 +22,6 @@ import { notebookV as v } from "./validator";
 
 const context = (c: Context<AuthContext>): annotations.AnnotationContext => ({
   permissions: c.get("notebookPermissions"),
-  actor: c.get("actor"),
-  accessSubject: c.get("accessSubject"),
   authority: auth.getAuthority(c),
   locale: getLocale(c),
   requestId: c.req.raw.headers.get("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),

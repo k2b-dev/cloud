@@ -34,7 +34,8 @@ export async function readCodeOwnerAccount(owner: CloudResourceRef, context: Cod
       ),
     );
     if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code, status: result.error.status });
-    return result.data.data.account;
+    const { account } = result.data.data;
+    return account && { ...account, display: { ...account.display, serviceAccountOwner: "code" } };
   } finally {
     deadline.clear();
   }

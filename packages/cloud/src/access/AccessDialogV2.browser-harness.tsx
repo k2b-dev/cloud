@@ -92,6 +92,7 @@ const ownEntry = (id: string, displayName: string, serviceAccountOwnerName: stri
   principal: { type: "service_account", serviceAccountId: id },
   displayName,
   permission: "write",
+  serviceAccountOwner: "person",
   serviceAccountOwnerName,
   atRest: true,
   createdAt: "2026-11-03T00:00:00.000Z",
@@ -181,7 +182,7 @@ const directory = [
 /** An account of the organization without a stored kind, as Cloud creates them now. */
 const organizationAccount = {
   kind: "service_account",
-  serviceAccount: { id: "20000000-0000-4000-8000-000000000701", name: "Nordtor", kind: null },
+  serviceAccount: { id: "20000000-0000-4000-8000-000000000701", name: "Nordtor", kind: null, serviceAccountOwner: "organization" },
 };
 let ownFails = params.has("ownFails");
 const waiting = params.has("ownWaits") ? Promise.withResolvers<void>() : undefined;

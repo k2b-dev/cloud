@@ -1,6 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, type Authorized, auth, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, type Authorized, auth, authorizedId, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { loadCodeLanguages } from "@k2b/editor/markdown";
 import type { Context } from "hono";
@@ -40,7 +40,8 @@ type PageOptions = {
 type NotebookPageContext = Context<AuthContext & { Variables: { page: Partial<PageOptions> } }>;
 
 export async function loadNotebookPageData(c: NotebookPageContext) {
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const notebookShortId = c.req.param("id")!;
 
   let notebook = await notebooksService.notebook.getByShortId({ shortId: notebookShortId });
@@ -200,8 +201,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
             {},
             {
               permissions,
-              actor: c.get("actor"),
-              accessSubject: c.get("accessSubject"),
               authority: auth.getAuthority(c),
               locale: getLocale(c),
               requestId: c.req.raw.headers.get("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),

@@ -4,7 +4,6 @@ import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { AccessEntry, Space, SpaceColumn, SpaceComment, SpaceItem, SpaceItemLink, SpaceTag } from "@/contracts";
 import * as access from "./access";
 import * as activity from "./activity";
-import * as apiKeys from "./api-keys";
 import * as calendarInvitations from "./calendar-invitations";
 import * as columns from "./columns";
 import * as comments from "./comments";
@@ -277,6 +276,7 @@ export const spacesService = {
       canManageTarget?: boolean;
       cloudAdmin?: boolean;
       locale?: string;
+      withoutOwnAccounts?: boolean;
       pagination?: PageParams;
       filter?: {
         query?: string;
@@ -287,6 +287,7 @@ export const spacesService = {
         canManageTarget: config.canManageTarget,
         cloudAdmin: config.cloudAdmin,
         locale: config.locale,
+        withoutOwnAccounts: config.withoutOwnAccounts,
       });
       const query = config.filter?.query?.trim().toLowerCase();
       const principalType = config.filter?.principalType;
@@ -322,12 +323,6 @@ export const spacesService = {
     update: access.updateSpaceAccessPermission,
     add: (config: { spaceId: string; accessId: string }) => access.addSpaceAccess(config.spaceId, config.accessId),
     count: (config: { spaceId: string }) => access.countSpaceAccess(config.spaceId),
-    ensureServiceAccount: access.ensureSpaceServiceAccountAccess,
-    apiKeys: {
-      list: apiKeys.list,
-      create: apiKeys.create,
-      revoke: apiKeys.revoke,
-    },
   },
   ical: {
     getByToken: ical.getByToken,

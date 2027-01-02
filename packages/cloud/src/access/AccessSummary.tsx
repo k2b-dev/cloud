@@ -29,12 +29,12 @@ export function AccessSummary(props: AccessSummaryProps) {
             ? { icon: "ti ti-users-group" }
             : principal.type === "service_account"
               ? (() => {
-                  const display = entry.serviceAccountKind ? serviceAccountKindDisplay(entry.serviceAccountKind, access()) : undefined;
+                  const display = serviceAccountKindDisplay(entry, access());
                   return {
                     src: cloudAvatarImage({ kind: "service_account", userId: principal.serviceAccountId, avatarHash: entry.avatarHash }),
-                    icon: `ti ${display?.icon ?? "ti-key"}`,
+                    icon: `ti ${display.label ? display.icon : "ti-key"}`,
                     shape: "square" as const,
-                    badge: display?.label,
+                    badge: display.label,
                   };
                 })()
               : {}),

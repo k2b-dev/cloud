@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AppStatusProvider, CapabilityInvocation } from "@k2b/cloud/capabilities/server";
-import { adminAuthority } from "../../../../../scripts/fixtures/app-status";
+import type { RequestAuthority } from "@k2b/cloud/server";
+import { adminAuthority, adminProgram, ownAccountOfAdmin } from "../../../../../scripts/fixtures/app-status";
 import { type AppStatusDependencies, createAppStatusReader } from "./app-status-reader";
 
 const provider = (appId: string): AppStatusProvider => ({
@@ -189,6 +190,25 @@ describe("request-local app-status reader", () => {
         })
       ).failures[0]?.reason,
     ).toBe("timeout");
+  });
+  test("answers a program with all rights of an administrator like the administrator, but not an account of its own", async () => {
+    const read = (authority: RequestAuthority) =>
+      createAppStatusReader({ providers: async () => [provider("monitor")], invoke: async () => summary() }).readAppStatusSummaries({
+        ...params(),
+        authority,
+      });
+    const expected = await read(adminAuthority());
+    expect(expected.byApp.get("mail")).toHaveLength(1);
+    expect(await read(adminProgram())).toEqual(expected);
+    const input = adminProgram();
+    for (const authority of [
+      ownAccountOfAdmin(),
+      { ...input, actor: { ...input.actor, delegatedUser: { ...input.actor.delegatedUser, roles: ["user" as const] } } },
+    ]) {
+      const refused = await read(authority);
+      expect(refused.byApp.size).toBe(0);
+      expect(refused.failures.map((failure) => failure.reason)).toEqual(["denied"]);
+    }
   });
   test("fails closed for discovery errors and non-admin authority", async () => {
     let calls = 0;
