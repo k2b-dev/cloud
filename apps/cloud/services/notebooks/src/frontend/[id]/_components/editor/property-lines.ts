@@ -1,4 +1,4 @@
-import { Annotation, EditorSelection, EditorState, type Extension, Prec, StateField, type Text, Transaction } from "@codemirror/state";
+import { Annotation, EditorSelection, EditorState, type Extension, StateField, type Text, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
 
@@ -50,18 +50,15 @@ const typedBehind = EditorState.changeFilter.of((transaction) => {
 });
 
 /**
- * A letter goes in where the caret stands. After a focus by the keyboard a browser can still have its own caret before
- * the hidden lines and write there, and `typedBehind` would drop the letter.
+ * On a focus by the keyboard a browser puts its own caret before the hidden lines, and the editor corrects that only a
+ * moment later: a letter typed at once would be lost. `focus` of the editor sets the caret of the text right away.
  */
-const typedAtCaret = Prec.high(
-  EditorView.inputHandler.of((view, from, to, text) => {
-    const { end } = view.state.field(lines);
-    if (from !== to || from >= end || view.state.selection.main.from < end) return false;
-    view.dispatch({ ...view.state.replaceSelection(text), userEvent: "input.type", scrollIntoView: true });
-    return true;
-  }),
-);
+const caretOnFocus = EditorView.domEventObservers({
+  focus: (_event, view) => {
+    if (view.state.field(lines).end > 0) view.focus();
+  },
+});
 
 /** The formatted text does not show the lines that hold the note's properties: they stand as rows under its title. */
 export const propertyLinesDrawn: Extension = lines;
-export const propertyLinesExtension: Extension = [lines, caretBehind, typedBehind, typedAtCaret];
+export const propertyLinesExtension: Extension = [lines, caretBehind, typedBehind, caretOnFocus];
