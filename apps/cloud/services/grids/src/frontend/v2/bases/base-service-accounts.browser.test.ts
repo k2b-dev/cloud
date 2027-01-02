@@ -271,7 +271,12 @@ describe("The service accounts of a base", () => {
           const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, { refusal: { status, json: body } });
           try {
             const dialog = await change(tab, t);
-            await dialog.getByText(says, { exact: false }).waitFor();
+            // The row says why, and so does the bar at the foot, together with the name of the account.
+            await dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Lagerabgleich" }).getByText(says, { exact: false }).waitFor();
+            await dialog
+              .getByRole("alert")
+              .filter({ hasText: `Lagerabgleich · ${says}` })
+              .waitFor();
             if (name === "reason") await shoot(tab, `base-accounts-refused-${language}-${view.name}`);
             expect(calls.filter((call) => call.endsWith(" access"))).toEqual(["GET access", "PATCH access"]);
             // Nothing changed, so the list behind the dialog still says what is stored.
