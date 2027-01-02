@@ -490,7 +490,7 @@ describe("root test orchestration", () => {
     const ten = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`s${index}`, index + 1]));
     expect(unmeasuredNotice(["s0", "s1"], ten, 0.9)).toBeUndefined();
     expect(unmeasuredNotice(["s0", "new-a", "new-b"], ten, 0.9)).toBe(
-      "::notice title=Unmeasured test suites::2 suite(s) planned at the 9 s estimate until measured: new-a, new-b; refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id>`",
+      "::notice title=Unmeasured test suites::2 suite(s) planned at the 9 s estimate until measured: new-a, new-b; refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id> <id> <id>`",
     );
   });
 
@@ -653,18 +653,17 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.string() }) }),
       steps: z.array(z.object({ run: z.string().optional() })),
     });
-    const workflow = z
-      .object({
-        jobs: z.object({ unit: matrixJob, webkit: matrixJob, integration: matrixJob, gate: z.object({ needs: z.array(z.string()) }) }),
-      })
-      .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
-    const job = workflow.jobs[mode];
+    const read = async (name: string) => Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows", name)).text());
+    const workflow = z.object({ jobs: z.looseObject({ gate: z.object({ needs: z.array(z.string()) }) }) }).parse(await read("ci.yml"));
+    // ci.yml and nightly.yml share the WebKit shards, see nightly-webkit.test.ts.
+    const shared = mode === "webkit";
+    const job = matrixJob.parse(shared ? (await read("webkit.yml")).jobs.webkit : workflow.jobs[mode]);
     // Use the same measured counts as the changes job; new files grow the matrix instead of failing a fixed count.
-    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
+    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(${shared ? "inputs.shards" : `needs.changes.outputs.${mode}shards`}) }}`);
     const shards = Array.from({ length: fullCounts[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
-    const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
+    const selection = `--workspaces "\${{ ${shared ? "inputs" : "needs.changes.outputs"}.workspaces }}"`;
     expect(command).toContain(selection);
     const options = parseArgs(
       command
@@ -824,7 +823,7 @@ test("an observed unit suite above the planning cap warns even when its stored w
 test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
   expect(suiteTimeNotice("@k2b/ui rest", 830, 693)).toBeUndefined();
   expect(suiteTimeNotice("@k2b/ui rest", 1000.2, 692.6)).toBe(
-    "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+    "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id> <id> <id>` or split it",
   );
 });
 
@@ -833,7 +832,7 @@ test("an unmeasured heavy suite is named against the estimate used to plan its s
   const estimate = suiteWeight("new flow", table);
   expect(suiteTimeNotice("new flow", 13, estimate, false)).toBeUndefined();
   expect(suiteTimeNotice("new flow", 352.8, estimate, false)).toBe(
-    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id> <id> <id>` or split it",
   );
 });
 
@@ -842,7 +841,7 @@ test("a shard's time asks for fresh weights before it fails", () => {
   expect(shardTimeNotice("shard 1/5", 16, undefined)).toBeUndefined();
   const warning = shardTimeNotice("shard 1/5", 15.1, 20);
   expect(warning).toStartWith("::warning title=Test shard above its target::shard 1/5 took 15.1 min");
-  expect(warning).toContain("bun scripts/test-weights.ts --run <id>");
+  expect(warning).toContain("bun scripts/test-weights.ts --run <id> <id> <id>");
   expect(shardTimeNotice("shard 1/5", 20.1, 20)).toStartWith("::error title=Test shard over its time limit::");
   expect(shardTimeNotice("shard 1/15", 10.9, 20, true)).toBeUndefined();
   expect(shardTimeNotice("shard 1/15", 11.1, 20, true)).toContain("above the 11-min target");

@@ -475,8 +475,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const codeOpen = () => mainView() === "code";
   const [approvalsRendered, setApprovalsRendered] = createSignal(props.approvals.open);
   const [codeRendered, setCodeRendered] = createSignal(Boolean(props.code?.open));
-  const openApprovals = () => {
-    if (approvalsOpen()) return;
+  /** Gustav's settings, while they are open, ask first when opening something else would lose an open change. */
+  let prefsMayLeave: ((href: string) => Promise<boolean>) | undefined;
+  const openApprovals = async () => {
+    if (approvalsOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setProjectView(null);
     setApprovalsRendered(false);
@@ -484,13 +486,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     navigate(approvalsHref, { scroll: "manual", viewTransition: false });
   };
   const codeDetailShown = () => codeOpen() && codeRendered() && Boolean(props.code?.detail);
-  const openCode = () => {
+  const openCode = async () => {
     // A personal Code page leads back to the list, which the server renders with its counts.
     if (codeDetailShown()) {
       void swapPage(codeHref);
       return;
     }
-    if (codeOpen()) return;
+    if (codeOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setProjectView(null);
     setCodeRendered(false);
@@ -1372,7 +1374,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         mentionsFor(conversationId).length === 0,
     );
   };
-  const createAndFocusConversation = async () => {
+  const createAndFocusConversation = async () => (prefsMayLeave && !(await prefsMayLeave(basePath)) ? false : newChat());
+  const newChat = async () => {
     if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
@@ -1391,7 +1394,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async (input) => {
         if (input.projectId && !projects().some((project) => project.id === input.projectId))
           throw new Error(assistantCommandMessages.resolve([locale()]).t.unavailable);
-        const result = input.projectId ? await createConversation(true, input.projectId) : await createAndFocusConversation();
+        if (prefsMayLeave && !(await prefsMayLeave(basePath))) return;
+        const result = input.projectId ? await createConversation(true, input.projectId) : await newChat();
         if (!result) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
       }),
     );
@@ -1427,6 +1431,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   trackNavigation(() => openingProject() !== undefined || chat.loadingConversation());
   const openAndFocusConversation = async (conversationId: string) => {
     if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
+    if (prefsMayLeave && !(await prefsMayLeave(basePath))) return false;
     const requestId = ++navigationRequest;
     setProjectView(null);
     setMainView(null);
@@ -1532,9 +1537,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (projectId) navigate(assistantProjectHref(window.location.href, projectId), { scroll: "manual", viewTransition: false });
   };
   /** Opens a Project in place; `settings` opens its settings page (Back to `?project=…&settings=1`). */
-  const openProject = async (projectId: string, options: { settings?: boolean } = {}) => {
+  const openProject = async (projectId: string, options: { settings?: boolean; asked?: boolean } = {}) => {
     const project = projects().find((item) => item.id === projectId);
     if (!project) throw new Error(t().projectNotFound);
+    if (!options.asked && prefsMayLeave && !(await prefsMayLeave(basePath))) return false;
     const requestId = ++navigationRequest;
     setOpeningProject(requestId);
     const loaded = await Promise.all([
@@ -1666,7 +1672,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       if (projectId) {
         // The Project shown until the arriving one has loaded keeps its own page: openProject switches the Project,
         // its view and its settings together, so Back never shows one Project's settings for another.
-        void openProject(projectId, { settings }).catch(() => void swapPage(basePath));
+        void openProject(projectId, { settings, asked: true }).catch(() => void swapPage(basePath));
         return;
       }
       setMainView(null);
@@ -4018,6 +4024,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     chat,
     mainView,
     openPrefs,
+    mayLeavePrefs: (href: string) => prefsMayLeave?.(href) ?? true,
+    guardPrefs: (mayLeave: typeof prefsMayLeave) => {
+      prefsMayLeave = mayLeave;
+    },
     prefsTab,
     prefsSkill,
     openSkill,

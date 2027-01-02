@@ -34,7 +34,7 @@ suite("Spaces local-group machine assignees", () => {
             expect.objectContaining({
               id: account.id,
               kind: "service_account",
-              serviceAccountKind: kind,
+              serviceAccountOwner: "organization",
               displayName: account.name,
               // Both standalone kinds are agents.
               description: `agent · via ${parent.name}`,

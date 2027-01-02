@@ -17,6 +17,7 @@ import { Dynamic } from "solid-js/web";
 import { hasWord } from "../internal/words";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { announce } from "./announce";
 import { BarFold } from "./bar-fold-context";
 import { assistantWord } from "./button-messages";
 import { linkOr } from "./link";
@@ -530,8 +531,9 @@ export const CopyButton = (props: { label: string; value: string; disabled?: boo
       const page = pageToaster();
       if (page) return void page(t().notCopied, options);
       const { showDetachedToast } = await import("./toast");
-      runWithOwner(owner, () => showDetachedToast(t().notCopied, options, detached));
+      return void runWithOwner(owner, () => showDetachedToast(t().notCopied, options, detached));
     }
+    announce(`${t().copied}: ${props.label}`);
   };
   return <Button variant="ghost" icon="copy" label={`${t().copy}: ${props.label}`} disabled={props.disabled} onClick={() => void copy()} />;
 };

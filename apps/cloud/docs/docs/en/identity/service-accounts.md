@@ -64,9 +64,8 @@ account of a program. An account of the organization authenticates as a
   an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
-with the robot icon: use `isAgentServiceAccountKind(kind)` from
-`@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
-`@k2b/cloud/services` on the server.
+with the robot icon: ask for `serviceAccountOwner === "organization"` of the entry in the
+browser, or use `isOrganizationAccount(account)` from `@k2b/cloud/services` on the server.
 
 `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
 the account rights of its own.
@@ -131,7 +130,9 @@ access once, and it never changes:
 
 - **`own`:** the account reaches only what the person adds it to. The next section,
   [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
-  says what your application does for it.
+  says what your application does for it. The person can also
+  [let it use their AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
+  under **Assistant settings > AI gateway**.
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
@@ -1053,8 +1054,7 @@ cld spaces access search-principals "Release bot" --kind service_account
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
 The account's access entries carry `serviceAccountOwner: "organization"`, which the
-permission editor shows next to the name. They also carry the older `serviceAccountKind`
-until the next major version. `cld spaces access list "Roadmap"` shows its
+permission editor shows next to the name. `cld spaces access list "Roadmap"` shows its
 grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 
@@ -1102,7 +1102,8 @@ personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
-person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, personal
+person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, reading and
+renewing the address of a Space's calendar, personal
 views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
 writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant

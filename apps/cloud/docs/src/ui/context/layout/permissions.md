@@ -133,7 +133,7 @@ See [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants
 for merging, retry and allowed-level rules.
 
 A supplied `code` service account uses ordinary grant, update and revoke
-callbacks. Carry `serviceAccountKind: "code"` in selected display metadata and
+callbacks. Carry `serviceAccountOwner: "code"` in selected display metadata and
 stored rows. The editor offers View and Edit for that row and draft, filters
 out Manage, and explains that anyone editing the Code acts with this right.
 The general directory does not discover these accounts by name. Target-scoped

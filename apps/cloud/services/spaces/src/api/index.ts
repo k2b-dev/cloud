@@ -615,7 +615,7 @@ const app = new Hono<AuthContext>()
 
       const { space, internalId, error } = await checkSpaceAccess(c, spaceShortId, "read");
       if (error) return error;
-      const [projectedSpace] = await projectSpaces([space!]);
+      const [projectedSpace] = await projectSpaces([space!], auth.getAuthority(c));
       if (query.title === undefined) return respond(c, ok({ space: projectedSpace!, item: null }));
 
       const matches = await spacesService.item.findByTitle({ spaceId: internalId!, title: query.title, limit: MAX_RESOLVE_CANDIDATES });
@@ -1553,7 +1553,7 @@ const app = new Hono<AuthContext>()
       const result = await spacesService.space.list({
         subject: access.data,
       });
-      return respond(c, ok(await projectSpaces(result.items)));
+      return respond(c, ok(await projectSpaces(result.items, auth.getAuthority(c))));
     },
   )
 
@@ -1584,7 +1584,7 @@ const app = new Hono<AuthContext>()
         c,
         projectMutation(
           spacesService.space.create({ data, creatorId: user.id, actor: getActingAccount(c), locale: getLocale(c) }),
-          projectSpaces,
+          (spaces) => projectSpaces(spaces, auth.getAuthority(c)),
         ),
       );
     },
@@ -1613,7 +1613,7 @@ const app = new Hono<AuthContext>()
 
       const space = await authorizedSpace.detail(proof!);
       if (!space) return respond(c, fail(err.notFound("Space")));
-      return respond(c, ok(await projectSpaceDetail(space)));
+      return respond(c, ok(await projectSpaceDetail(space, auth.getAuthority(c))));
     },
   )
 
@@ -1640,7 +1640,12 @@ const app = new Hono<AuthContext>()
 
       const { proof, error } = await checkSpaceAccess(c, id, "write");
       if (error) return error;
-      return respond(c, projectMutation(authorizedSpace.update(proof!, { data, actor: getActingAccount(c) }), projectSpaces));
+      return respond(
+        c,
+        projectMutation(authorizedSpace.update(proof!, { data, actor: getActingAccount(c) }), (spaces) =>
+          projectSpaces(spaces, auth.getAuthority(c)),
+        ),
+      );
     },
   )
 
@@ -1677,7 +1682,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "Regenerate iCal token",
-      description: "Generate a new iCal subscription token.",
+      description: "Generate a new iCal subscription token, as a person or a program with all rights of its person.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(z.object({ icalToken: z.string() }), "New iCal token"),
@@ -1686,6 +1691,8 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
+      const person = requirePerson(c);
+      if (!person.ok) return respond(c, person);
       const id = c.req.param("id") ?? "";
 
       const { proof, error } = await checkSpaceAccess(c, id, "admin");

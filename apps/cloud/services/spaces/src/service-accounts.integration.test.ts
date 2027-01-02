@@ -164,7 +164,10 @@ describe("Service accounts in Spaces", () => {
       input: { parse: (value: unknown) => unknown };
       run: (input: unknown, context: CapabilityExecutionContext) => Promise<Answer<{ data: unknown }>>;
     };
-    return definition.run(definition.input.parse(input), contextOf(authority));
+    const answer = await definition.run(definition.input.parse(input), contextOf(authority));
+    // The address of a calendar is in no answer of a capability, whoever asks. Code has no other way to Spaces.
+    expect(JSON.stringify(answer)).not.toMatch(/icalToken|ical_token|calendar\/ical\//);
+    return answer;
   };
   const act = async (name: keyof typeof spacesCapabilities.actions, input: unknown, authority: RequestAuthority, space: Fixture) => {
     const definition = spacesCapabilities.actions[name] as unknown as {

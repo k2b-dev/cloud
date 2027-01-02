@@ -1312,12 +1312,17 @@ describe("chat dialogs and info", () => {
     });
     test(`the picker offers the viewer's own service accounts before typing, and with the organization's by name in ${locale}`, async () => {
       const people = mock<ChatDialogStore["people"]>(unexpected);
-      const mine = { id: "66666666-6666-4666-8666-666666666666", name: "Report account", kind: null, serviceAccountOwner: "person" };
+      const mine = {
+        id: "66666666-6666-4666-8666-666666666666",
+        name: "Report account",
+        serviceAccountOwner: "person",
+        serviceAccountAccess: "own",
+      };
       const shared = {
         id: "55555555-5555-4555-8555-555555555555",
         name: "Shared account",
-        kind: "agent",
         serviceAccountOwner: "organization",
+        serviceAccountAccess: "own",
       };
       const asked: string[] = [];
       globalThis.fetch = Object.assign(

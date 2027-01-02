@@ -6,7 +6,7 @@ import { accessDialogMessages } from "./access-dialog-messages";
 import { type AccessSummaryProps, createAccessSummary } from "./access-summary";
 import { principalFace } from "./principal-face";
 import { principalLabel } from "./principal-label";
-import { isCodeAccount, ownerAndPauseLine, ownerWordOf, serviceAccountKindDisplay } from "./service-account-kind";
+import { isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 
 /**
  * Who has access to a resource on v2, one row each: the face, the name, what it is ("Gruppe", "Dienstkonto ·
@@ -28,7 +28,7 @@ export function AccessListV2(
   const locale = useLocale();
   const summary = createAccessSummary(props, locale);
   const words = () => accessDialogMessages.resolve([locale()]).t;
-  const rows = () => summary.strongest().filter((entry) => props.objectAccounts || ownerWordOf(entry) !== "object");
+  const rows = () => summary.strongest().filter((entry) => props.objectAccounts || entry.serviceAccountOwner !== "object");
   const kindLine = (entry: AccessEntry): string => {
     const owned = ownerAndPauseLine(entry, summary.access());
     if (owned) return owned;

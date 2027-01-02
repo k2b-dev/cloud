@@ -31,8 +31,8 @@ test("without a filter for the owner, each own account is found once and says th
     serviceAccount: {
       id: id(index),
       name: `Report ${index}`,
-      kind: owner === "person" ? null : "standalone",
       serviceAccountOwner: owner,
+      serviceAccountAccess: "own",
       status: "active",
     },
   });

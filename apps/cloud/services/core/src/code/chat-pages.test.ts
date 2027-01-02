@@ -1,6 +1,16 @@
-import { expect, test } from "bun:test";
-import { type ChatPageRow, CODE_CHAT_PAGE_CONTEXT_BYTES, codeChatPagesPrompt, projectCodeChatPages } from "./chat-pages";
+import { expect, spyOn, test } from "bun:test";
+import type { RequestActor } from "@k2b/cloud/server";
+import { adminAuthority } from "../../../../../../scripts/fixtures/app-status";
+import { accountsOf, callersOf } from "../callers.test-fixture";
+import {
+  type ChatPageRow,
+  CODE_CHAT_PAGE_CONTEXT_BYTES,
+  codeChatPagesPrompt,
+  loadCodeChatPagesPrompt,
+  projectCodeChatPages,
+} from "./chat-pages";
 import { chatPageManifest } from "./chat-pages.test-fixture";
+import * as pageRead from "./page-read";
 
 const viewer = { codeId: "c_test", person: { id: "owner", profile: "user" as const }, permission: "editor" as const };
 const row: ChatPageRow = {
@@ -70,4 +80,26 @@ test("the complete context stays in the Assistant place envelope, includes whole
 
 test("the shared page source excludes a guest even with a current management result", () => {
   expect(projectCodeChatPages([row], new Map([[row.version_id, { ...viewer, person: { id: "owner", profile: "guest" } }]]))).toEqual([]);
+});
+
+test("only a turn of the person themselves reads their pages, in the browser and on the phone", async () => {
+  const { actor } = adminAuthority();
+  if (actor.kind !== "user") throw new Error("The administrator is a person");
+  const person = actor.user;
+  const read = spyOn(pageRead, "readPageSnapshot").mockResolvedValue([]);
+  const reads = async (runActor: RequestActor | undefined) => {
+    read.mockClear();
+    const runConfig = { kind: "chat" as const, input: "Example", actor: runActor };
+    await loadCodeChatPagesPrompt({ turnId: "turn", conversationId: "chat", runConfig, signal: new AbortController().signal });
+    return read.mock.calls.length === 1;
+  };
+  try {
+    const { browser, phone } = callersOf(person);
+    expect([await reads(browser.actor), await reads(phone.actor)]).toEqual([true, true]);
+    for (const [who, authority] of accountsOf(person)) expect([who, await reads(authority.actor)]).toEqual([who, false]);
+    expect(await reads({ kind: "user", user: { ...person, profile: "guest" } })).toBe(false);
+    expect(await reads(undefined)).toBe(false);
+  } finally {
+    read.mockRestore();
+  }
 });

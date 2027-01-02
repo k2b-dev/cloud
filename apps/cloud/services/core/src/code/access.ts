@@ -285,22 +285,14 @@ export const codeLiveReaders = async (
   const shared: { viewer: LiveViewer; context: CodeContext }[] = [];
   for (const viewer of viewers) {
     try {
-      const context: CodeContext = {
-        authority: {
-          actor: viewer.actor,
-          accessSubject: viewer.accessSubject,
-          scopes: [...viewer.scopes],
-          // LiveViewer's ID distinguishes sessions from scope-limited credentials, even with empty scopes.
-          credentialKind:
-            viewer.actor.kind === "service_account"
-              ? viewer.actor.oauthClientId
-                ? "oauth"
-                : "api_key"
-              : viewer.id.includes(":scopes=")
-                ? "oauth"
-                : "session",
-        },
-      };
+      const { actor, accessSubject } = viewer;
+      const scopes = [...viewer.scopes];
+      // A LiveViewer does not name its sign-in. Its ID distinguishes sessions from scope-limited credentials, even with
+      // empty scopes, and only a service account signs in with a key.
+      const { account } = requestCaller({ actor, accessSubject, scopes, credentialKind: "invocation" });
+      const oauth = account.kind === "person" ? viewer.id.includes(":scopes=") : "oauthClientId" in actor && actor.oauthClientId;
+      const credentialKind = oauth ? "oauth" : account.kind === "person" ? "session" : "api_key";
+      const context: CodeContext = { authority: { actor, accessSubject, scopes, credentialKind } };
       const user = codePerson(context);
       if ((code.owner.kind === "person" && code.owner.userId === user.id) || (!editorsOnly && user.roles.includes("admin")))
         allowed.add(viewer.id);

@@ -70,7 +70,6 @@ export const UNTRANSLATED_REFUSALS = [
   "Failed to load created column",
   "Failed to load item",
   "Failed to load moved item",
-  "Failed to load resource service account",
   "Failed to load template",
   "Failed to load updated column",
   "Failed to move item",

@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type {
   CalendarItem,
@@ -155,12 +156,24 @@ const required = (map: Map<string, string>, id: string): string => {
   return value;
 };
 
-export const projectSpaces = async <T extends { id: string }>(items: T[]): Promise<T[]> => {
+/**
+ * The address of the calendar goes to people, and to programs with all rights of their person. So an answer that may hold
+ * it passes the `authority` of who asks; without one it holds none.
+ */
+export const projectSpaces = async <T extends { id: string; icalToken?: string | null }>(
+  items: T[],
+  authority?: RequestAuthority,
+): Promise<T[]> => {
   const ids = await shortIds(
     "spaces",
     items.map((item) => item.id),
   );
-  return items.map((item) => ({ ...item, id: required(ids, item.id) }));
+  const forPerson = authority !== undefined && requestCaller(authority).person !== null;
+  return items.map((item) => ({
+    ...item,
+    id: required(ids, item.id),
+    ...(forPerson || item.icalToken === undefined ? {} : { icalToken: null }),
+  }));
 };
 
 export const projectColumns = async <T extends SpaceColumn>(items: T[]): Promise<T[]> => {
@@ -214,9 +227,10 @@ export const projectTemplates = async <T extends SpaceItemTemplate>(items: T[]):
   }));
 };
 
-export const projectSpaceDetail = async (detail: SpaceDetail): Promise<SpaceDetail> => {
+/** As {@link projectSpaces}, with everything that the details of a Space hold. */
+export const projectSpaceDetail = async (detail: SpaceDetail, authority?: RequestAuthority): Promise<SpaceDetail> => {
   const [[space], columns, tags, templates] = await Promise.all([
-    projectSpaces([detail]),
+    projectSpaces([detail], authority),
     projectColumns(detail.columns),
     projectTags(detail.tags),
     projectTemplates(detail.templates),

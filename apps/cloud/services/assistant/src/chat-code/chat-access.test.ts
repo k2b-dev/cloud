@@ -9,12 +9,31 @@ import { testIdentity } from "./test-identity";
 useUnitClients();
 afterEach(() => mock.restore());
 
-test("only a person, in the browser or the Cloud app, reaches a chat of the Assistant from Code; no service account does", async () => {
+test("only a person, also in the Cloud app or through a program they connected, reaches a chat of the Assistant from Code; no service account does", async () => {
   const owner = testIdentity("11111111-1111-4111-8111-111111111111");
-  const chat = { id: "22222222-2222-4222-8222-222222222222", createdByUserId: owner.user.id, projectId: null, config: null };
-  const read = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(
-    chat as Awaited<ReturnType<typeof ai.aiConversations.getConversation>>,
-  );
+  const chat: NonNullable<Awaited<ReturnType<typeof ai.aiConversations.getConversation>>> = {
+    id: "22222222-2222-4222-8222-222222222222",
+    shortId: "abcdef",
+    title: "Test",
+    titleSource: "user",
+    description: "",
+    descriptionSource: "user",
+    keywords: [],
+    pinnedAt: null,
+    done: null,
+    isDone: false,
+    lastUsedAt: "2030-01-01T00:00:00.000Z",
+    archivedAt: null,
+    runStatus: "idle",
+    runError: null,
+    unreadCompletion: false,
+    projectId: null,
+    draft: { content: [], revision: 1, updatedAt: null },
+    createdByUserId: owner.user.id,
+    createdAt: "2030-01-01T00:00:00.000Z",
+    updatedAt: "2030-01-01T00:00:00.000Z",
+  };
+  const read = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(chat);
   const account = {
     id: "44444444-4444-4444-8444-444444444444",
     name: "Report",

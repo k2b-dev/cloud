@@ -734,7 +734,7 @@ describe("Pulse on v2", () => {
       await people.getByText("Mira Aydın").waitFor();
       const section = tab.locator('[data-k2-part="Section"]').filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) });
       for (const name of ["Webshop-Backend", "Nachtimport"]) {
-        await section.getByText(name, { exact: true }).click();
+        await section.getByRole("button", { name, exact: true }).click();
         await tab.getByRole("dialog").getByRole("button", { name: "Dienstkonto löschen" }).last().click();
         await tab.getByRole("alertdialog").getByRole("button", { name: "Dienstkonto löschen" }).click();
         await tab.getByRole("dialog").waitFor({ state: "detached" });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { endWhen, KEY_VALIDITIES, type KeyTime, keyEndLine, keyEndMark, usedWhen, validUntil } from "./key-time";
+import { accountLastUsed } from "./last-used";
 import { serviceAccountMessages } from "./messages";
 
 const { t } = serviceAccountMessages.resolve(["en"]);
@@ -138,4 +139,11 @@ test.each(["America/New_York", "Asia/Tokyo"])("the last day that a request can c
   // The second one is what `+1` on the last day gives.
   for (const day of ["9999-12-31", "10000-01-01"]) expect(until(day)).toBeUndefined();
   expect(until("0001-01-01")).toBeUndefined();
+});
+
+test("a list that the server renders first counts the days from that render", () => {
+  const used = (now: string) =>
+    accountLastUsed("2026-11-26T07:12:00.000Z", { locale: "en", timeZone: "Europe/Berlin", now: new Date(now) });
+  expect(used("2026-11-26T22:59:00.000Z")).toBe("Last used today at 08:12");
+  expect(used("2026-11-26T23:01:00.000Z")).toBe("Last used yesterday at 08:12");
 });

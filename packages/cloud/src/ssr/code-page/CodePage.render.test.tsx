@@ -904,7 +904,7 @@ describe("Code page loader", () => {
     status: "active" as const,
     display: {
       displayName: "Code von info@",
-      serviceAccountKind: "code" as const,
+      serviceAccountOwner: "code" as const,
       serviceAccountDescription: "Dienstkonto eines Postfachs",
     },
   };
@@ -1558,7 +1558,8 @@ describe("Code page loader", () => {
     expect(rights.appCalls).toEqual([]);
     if (rights.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${rights.data.state.kind}`);
     expect(rights.data.state.refusal?.call?.target?.ref).toEqual(space);
-    expect(rights.data.state.account).toEqual(codeAccount);
+    // Core sends only the kind, and the page adds whose account it is.
+    expect(rights.data.state.account).toEqual({ ...codeAccount, display: { ...codeAccount.display, serviceAccountOwner: "code" } });
     // Every other tab, a reader, and a run without a target refusal ask nothing.
     for (const query of ["", "?tab=runs", "?tab=routes", "?tab=code"])
       expect(lookups((await load("editor", query, failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);

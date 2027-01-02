@@ -113,7 +113,7 @@ test("the list says when an entry does not count now", async () => {
   expect((await listed([entry, resting], "de")).at(-1)).toBe(accessMessages.resolve(["de"]).t.atRest);
   expect(await listed([entry])).toHaveLength(1);
   // The sentence belongs to a row: without one that is paused, it does not stand there.
-  const hidden: AccessEntry = { ...resting, serviceAccountKind: "resource_bound" };
+  const hidden: AccessEntry = { ...resting, serviceAccountOwner: "object" };
   const [without, ...rest] = await listed([entry, hidden]);
   expect(without).toHaveLength(1);
   expect(rest).toEqual([expect.stringMatching(/^1 entry of a service account .* is not shown\./)]);

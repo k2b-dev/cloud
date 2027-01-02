@@ -32,11 +32,11 @@ const entries: AccessEntry[] = [
   entry(4, { type: "group", groupId: "30000000-0000-4000-8000-000000000004" }, "write", { displayName: "Werkstatt-Team" }),
   entry(5, account(5), "write", {
     displayName: "Code von Werkstatt",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountHandle: "code-werkstatt-7f3a",
   }),
   // the account of an object belongs to its own section
-  entry(6, account(6), "read", { displayName: "Schlüssel", serviceAccountKind: "resource_bound" }),
+  entry(6, account(6), "read", { displayName: "Schlüssel", serviceAccountOwner: "object" }),
   // a denial is no access
   entry(7, user(7), "none", { displayName: "Felix Thal" }),
 ];
@@ -75,7 +75,7 @@ test("the words follow the page's language", () => {
 });
 
 test("an entry that gives no access now says so and shows no level", () => {
-  const paused = [entry(8, account(8), "write", { displayName: "Nachtlauf", serviceAccountKind: "standalone", atRest: true })];
+  const paused = [entry(8, account(8), "write", { displayName: "Nachtlauf", serviceAccountOwner: "organization", atRest: true })];
   const german = text(render("de", { entries: paused }));
   expect(german.slice(0, 3)).toEqual(["N", "Nachtlauf", expect.stringMatching(/^Ruht: Dieser Eintrag gibt gerade keinen Zugriff\./)]);
   expect(german).not.toContain("Bearbeiten");
@@ -87,36 +87,26 @@ test("a page can list the accounts of objects too", () => {
   expect(lines.slice(lines.indexOf("Schlüssel"))).toEqual(["Schlüssel", "Dienstkonto", "Ansehen"]);
 });
 
-test("an entry of an app from before, with only the older kind, looks the same as one with the new field", () => {
+test("an account with all rights of its person looks different from one with rights of its own", () => {
   const accounts = [
-    ["standalone", "organization"],
-    ["agent", "organization"],
-    ["user_delegated", "person"],
-    ["resource_bound", "object"],
-    ["code", "code"],
+    { serviceAccountOwner: "organization", serviceAccountAccess: "own" },
+    { serviceAccountOwner: "person", serviceAccountAccess: "owner" },
+    { serviceAccountOwner: "person", serviceAccountAccess: "own" },
+    { serviceAccountOwner: "object", serviceAccountAccess: "own" },
+    { serviceAccountOwner: "code", serviceAccountAccess: "own" },
   ] as const;
-  const html = (withOwner: boolean) =>
-    render("de", {
-      objectAccounts: true,
-      entries: accounts.map(([serviceAccountKind, serviceAccountOwner], index) =>
-        entry(20 + index, account(20 + index), "read", {
-          displayName: `Konto ${index + 1}`,
-          serviceAccountKind,
-          ...(withOwner ? { serviceAccountOwner } : {}),
-        }),
-      ),
-    });
-  expect(text(html(false)).filter((line) => line.length > 2 && !line.startsWith("Konto") && line !== "Ansehen")).toEqual([
-    "Dienstkonto",
-    "Dienstkonto",
-    "Persönlich",
-    "Dienstkonto",
-    "Dienstkonto",
-  ]);
-  expect(html(true)).toBe(html(false));
+  const shown = accounts.map((whose) => {
+    const html = render("de", { objectAccounts: true, entries: [entry(20, account(20), "read", { displayName: "Konto", ...whose })] });
+    return text(html).filter((line) => line.length > 2 && !line.startsWith("Konto") && line !== "Ansehen");
+  });
+  expect(shown[0]).toContain("Dienstkonto");
+  expect(shown[1]).toContain("Persönlich");
+  expect(shown[2]).not.toContain("Persönlich");
+  expect(shown[3]).toContain("Dienstkonto");
+  expect(shown[4]).toContain("Dienstkonto");
 });
 
-test("the new field alone says enough: the account of an object stays in its own section", () => {
+test("the account of an object stays in its own section", () => {
   const bare = [
     entry(30, account(30), "read", { displayName: "Schlüssel", serviceAccountOwner: "object" }),
     entry(31, account(31), "read", { displayName: "Nachtlauf", serviceAccountOwner: "organization" }),

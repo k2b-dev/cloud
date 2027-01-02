@@ -229,20 +229,25 @@ suite("What Notebooks answers each sort of caller", () => {
       const entry = entries.find(
         ({ principal }) => principal.type === "service_account" && principal.serviceAccountId === programs[sort].account.id,
       );
-      return [entry?.serviceAccountOwner, entry?.serviceAccountKind];
+      return [entry?.serviceAccountOwner, entry?.serviceAccountAccess];
     };
     expect(
       Object.fromEntries((["own", "of a notebook", "Code", "of the organization"] as const).map((sort) => [sort, shown(sort)])),
     ).toEqual({
-      own: ["person", undefined],
-      "of a notebook": ["object", "resource_bound"],
-      Code: ["code", "code"],
-      "of the organization": ["organization", "agent"],
+      own: ["person", "own"],
+      "of a notebook": ["object", "own"],
+      Code: ["code", "own"],
+      "of the organization": ["organization", "own"],
     });
 
-    // Written past the route, which gives none of the others Manage.
+    // Written past the route, which gives none of the others Manage. For an account that an app looks after, the database
+    // itself refuses it.
+    for (const sort of ["Code", "of an app"] as const)
+      await expect(
+        sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${programs[sort].account.id}::uuid, 'admin')`.execute(),
+      ).rejects.toMatchObject({ errno: "23514" });
     const left: Partial<Record<Sort, unknown>> = {};
-    for (const sort of ["of a notebook", "Code", "of an app", "of the organization"] as const) {
+    for (const sort of ["of a notebook", "of the organization"] as const) {
       const alone = await world.addNotebook(anna, `Alone ${sort}`);
       const [hers] = await sql<
         { id: string }[]
@@ -255,8 +260,6 @@ suite("What Notebooks answers each sort of caller", () => {
     }
     expect(left).toEqual({
       "of a notebook": "LAST_MANAGER",
-      Code: "LAST_MANAGER",
-      "of an app": "LAST_MANAGER",
       "of the organization": "removed",
     });
   });

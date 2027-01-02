@@ -1,5 +1,6 @@
 import type { Message, Usage } from "@k2b/nessi";
 import type { AiStoredMessage } from "../types";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { describeResponseEnd } from "./message-utils";
 import { aiChatMessages } from "./messages";
 
@@ -17,6 +18,7 @@ const formatDateTime = (value: string, locale: string) =>
 /** What "Response details" shows of an answer: its model and end, its time, its usage and the tools it used. */
 export const assistantResponseInfo = (entries: AiStoredMessage[], locale: string) => {
   const t = aiChatMessages(locale);
+  const d = aiMessageDialogMessages(locale);
   const assistantEntries = entries.filter((entry) => entry.kind === "message" && entry.message.role === "assistant");
   const entry = assistantEntries.findLast((candidate) => candidate.loopAggregate) ?? assistantEntries.at(-1) ?? entries.at(-1);
   if (!entry) return null;
@@ -28,18 +30,18 @@ export const assistantResponseInfo = (entries: AiStoredMessage[], locale: string
   const timing = aggregate?.timing;
 
   const meta = [
-    { label: t.infoProviderModel, value: entry.providerModel ?? t.infoUnknown },
-    { label: t.infoModelProfile, value: entry.modelId ?? t.infoUnknown },
-    { label: t.infoLoopId, value: entry.loopId ?? t.infoLegacy },
-    { label: t.infoFinished, value: describeResponseEnd(entry, locale) },
-    { label: t.infoCreated, value: formatDateTime(entry.createdAt, locale) },
+    { label: d.infoProviderModel, value: entry.providerModel ?? t.infoUnknown },
+    { label: d.infoModelProfile, value: entry.modelId ?? t.infoUnknown },
+    { label: d.infoLoopId, value: entry.loopId ?? d.infoLegacy },
+    { label: d.infoFinished, value: describeResponseEnd(entry, locale) },
+    { label: d.infoCreated, value: formatDateTime(entry.createdAt, locale) },
   ];
 
   const issues = [
-    { label: t.infoIssueErrors, count: aggregate?.toolErrorCount ?? 0 },
-    { label: t.infoIssueStream, count: aggregate?.toolIssueCount ?? 0 },
-    { label: t.infoIssueMalformed, count: aggregate?.toolMalformedCount ?? 0 },
-    { label: t.infoIssueCancelled, count: aggregate?.toolCancelledCount ?? 0 },
+    { label: d.infoIssueErrors, count: aggregate?.toolErrorCount ?? 0 },
+    { label: d.infoIssueStream, count: aggregate?.toolIssueCount ?? 0 },
+    { label: d.infoIssueMalformed, count: aggregate?.toolMalformedCount ?? 0 },
+    { label: d.infoIssueCancelled, count: aggregate?.toolCancelledCount ?? 0 },
   ].filter((issue) => issue.count > 0);
 
   const toolCounts = new Map<string, number>();

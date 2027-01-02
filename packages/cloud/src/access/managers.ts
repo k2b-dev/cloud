@@ -1,16 +1,16 @@
-import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
+import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountOwnerWord } from "../contracts/shared";
 import { isOrganizationAccount, usesOwnerRights } from "./service-account-facts";
-import { ownerWordOf } from "./service-account-kind";
 
 /** The fields of an access entry that decide whether it manages its resource. */
 export type ManagerCandidate = {
   principal: Principal;
   permission: PermissionLevel;
-  /** What a list says, so that an access dialog can warn before it asks the server. */
+  /**
+   * What a list says, so that an access dialog can warn before it asks the server. Also pass it beside the facts: only this
+   * word still says that an account belonged to a Code that is gone.
+   */
   serviceAccountOwner?: ServiceAccountOwnerWord;
-  /** Enough for an app that still reads the kind. */
-  serviceAccountKind?: ServiceAccountKind | null;
-  /** Who owns the account and who looks after it. Decides before the other two; all give the same answer. */
+  /** Who owns the account and who looks after it. Decides before the word; both give the same answer. */
   serviceAccountFacts?: Required<Pick<ServiceAccount, "owner" | "managedBy">>;
 };
 
@@ -30,8 +30,8 @@ export const isManagerEntry = (entry: ManagerCandidate): boolean => {
       return true;
     case "service_account":
       return entry.serviceAccountFacts
-        ? isOrganizationAccount({ kind: entry.serviceAccountKind, ...entry.serviceAccountFacts })
-        : ownerWordOf(entry) === "organization";
+        ? entry.serviceAccountOwner !== "code" && isOrganizationAccount(entry.serviceAccountFacts)
+        : entry.serviceAccountOwner === "organization";
     case "public":
       return false;
   }

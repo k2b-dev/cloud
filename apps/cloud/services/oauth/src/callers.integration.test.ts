@@ -16,7 +16,6 @@ import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-addr
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { asCore } from "../../../../../scripts/fixtures/platform";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
-import "../../../../../scripts/fixtures/authorization-preload";
 import type { CreateOAuthClient } from "./contracts";
 import { migrate } from "./migrate";
 import { oauth } from "./service/oauth";
@@ -27,6 +26,8 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("oauth_callers");
   afterAll(() => database.drop());
 }
+// After the database: the keys that sign a token have to stand where Cloud looks for them.
+await import("../../../../../scripts/fixtures/authorization-preload");
 const root = mkdtempSync(join(tmpdir(), "oauth-callers-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -50,6 +51,11 @@ suiteFor(
 
   beforeAll(async () => {
     await migrate();
+    // The page of a refusal stands in the frame of Cloud, which needs the list of applications.
+    cloud.use("*", async (c, next) => {
+      c.set("runtime" as never, { apps: [] } as never);
+      await next();
+    });
     cloud.route("/api/oauth", (await import("./api")).default);
     cloud.route("/", (await import("./frontend")).default);
     const person = (name: string, admin: boolean) =>

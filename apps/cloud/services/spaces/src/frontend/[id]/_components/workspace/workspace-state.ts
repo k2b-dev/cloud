@@ -815,7 +815,7 @@ const loadWorkspaceContext = async (
 
   const space = await authorizedSpace.detail(access.value.permissions.proof);
   if (!space) return { ok: false, error: { kind: "notFound", title: t.notFound, message: t.spaceNotFound } };
-  const publicSpace = await spacesPublicResources.projectSpaceDetail(space);
+  const publicSpace = await spacesPublicResources.projectSpaceDetail(space, params.request.authority);
   const tagIds = new Map(publicSpace.tags.map((tag, index) => [tag.id, space.tags[index]!.id]));
   const columnIdsByPublicId = new Map(publicSpace.columns.map((column, index) => [column.id, space.columns[index]!.id]));
   const columnIds = new Map(space.columns.map((column, index) => [column.id, publicSpace.columns[index]!.id]));

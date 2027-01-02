@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import type { AiStoredMessage } from "../types";
+import type { AiChatMessageDialogs } from "./message-actions";
 import { truncatedAnswer } from "./stop-notice.test-fixture";
 
 const domTest = isServer ? test.skip : test;
@@ -31,6 +32,8 @@ const mount = async (messages: AiStoredMessage[], locale: string) => {
   const dom = createDomTestHarness();
   const { Chat, LocaleProvider } = await import("@k2b/ui");
   const { createAiChatTimeline, AiChatActionsProvider } = await import("./presentation");
+  // The code that asks before a retry loads with the first press; loaded here, a press takes no longer than the others.
+  await import("./retry-question");
   const refusals: string[] = [];
   const pressed: string[] = [];
   const held: Promise<void>[] = [];
@@ -186,32 +189,66 @@ domTest("Continue after an interrupted answer says at its button that it was not
   }
 });
 
-domTest("the edit dialog names the newest message from when it opened, and says why it was not sent again", async () => {
-  const dom = createDomTestHarness();
+test("an edited message names the newest message from when the person agreed, also when the dialog came back for it", async () => {
   const { createAiUserMessageActions } = await import("./user-message");
-  const reason = "In diesem Chat gibt es neuere Nachrichten.";
   let newest = "answer";
+  let asks = true;
   const sent: unknown[] = [];
-  const actions = createAiUserMessageActions(
+  const dialogs: Parameters<AiChatMessageDialogs["editAndRetry"]>[0][] = [];
+  const unused = () => {
+    throw new Error("Not this dialog");
+  };
+  const edit = createAiUserMessageActions(
     question,
     {
       newestMessageId: () => newest,
-      onRetryMessage: async (_, input) => {
-        sent.push(input?.newestMessageId);
+      onRetryMessage: async (_, input) => void sent.push(input?.newestMessageId),
+      messageDialogs: { editAndRetry: (input) => void dialogs.push(input), feedback: unused, messageInfo: unused, fork: unused },
+    },
+    "de",
+    async (_, onAsk) => {
+      if (asks) await onAsk?.();
+      return true;
+    },
+  ).find(({ id }) => id === "edit")!;
+  const words = { text: "Neu", leave: () => {} };
+
+  // A message that arrived behind the open dialog is part of the question, so the person agreed to it.
+  await edit.onSelect!();
+  newest = "behind the dialog";
+  await dialogs[0]!.send({}, words);
+  expect(dialogs[1]?.draft).toEqual({ text: "Neu", send: true });
+  newest = "after the question";
+  await dialogs[1]!.send({}, words);
+  expect(sent).toEqual(["behind the dialog"]);
+
+  // A second try asks again and names what is the newest message then. Without a question the dialog stays.
+  asks = false;
+  await dialogs[1]!.send({}, words);
+  expect(dialogs).toHaveLength(2);
+  expect(sent).toEqual(["behind the dialog", "after the question"]);
+});
+
+domTest("the edit dialog says why the message was not sent again", async () => {
+  const dom = createDomTestHarness();
+  const { createAiUserMessageActions } = await import("./user-message");
+  const reason = "In diesem Chat gibt es neuere Nachrichten.";
+  const actions = createAiUserMessageActions(
+    question,
+    {
+      onRetryMessage: async () => {
         throw new Error(reason);
       },
     },
     "de",
+    async () => true,
   );
   try {
     actions.find(({ id }) => id === "edit")!.onSelect!();
     const send = () => [...document.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Noch einmal versuchen");
     for (let n = 0; n < 100 && !send(); n++) await settle();
-    // A message arrives behind the open dialog.
-    newest = "newer";
     send()!.click();
     await settle();
-    expect(sent).toEqual(["answer"]);
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(reason);
   } finally {
     dom.cleanup();

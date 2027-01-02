@@ -217,8 +217,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     // No second head: the pane carries no bar of its own above the sections.
     expect(dom.root.querySelectorAll('nav[aria-label="Space settings"]').length).toBe(1);
     expect(dom.root.querySelector('[data-k2-part="Pane"] > [data-slot="head"]')).toBeNull();
-    const sections = () =>
-      [...dom.root.querySelectorAll('[data-k2-part="Pane"] :is(section[id], #service-accounts)')].map((section) => section.id);
+    const sections = () => [...dom.root.querySelectorAll('[data-k2-part="Pane"] section[id]')].map((section) => section.id);
     // General: name, description and colour, the Danger zone at its end.
     expect(sections()).toEqual(["identity", "danger"]);
     for (const [label, expected] of [
@@ -234,7 +233,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       expect(sections()).toEqual([...expected]);
       if (label === "Workflow") expect(dom.root.textContent).not.toContain("Home widgets");
       if (label === "Integrations")
-        expect(dom.root.querySelector('#service-accounts [data-k2-part="Section"]')?.getAttribute("aria-label")).toBe("Service accounts");
+        expect(dom.root.querySelector('#service-accounts[data-k2-part="Section"]')?.getAttribute("aria-label")).toBe("Service accounts");
     }
   });
 

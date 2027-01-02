@@ -5,7 +5,6 @@ import {
   CloudResourceViewSchema,
   DiscussionActivityInputSchema,
   ResourceActivityEventSchema,
-  ServiceAccountKindSchema,
   ServiceAccountOwnerWordSchema,
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
@@ -226,7 +225,6 @@ const ItemAssigneeDataSchema = z
     id: UuidSchema,
     kind: z.enum(["user", "service_account"]).describe("Assignee principal kind"),
     serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
-    serviceAccountKind: ServiceAccountKindSchema.optional().describe("Older field; read serviceAccountOwner"),
     displayName: z.string().min(1).max(200),
   })
   .strict();
@@ -339,7 +337,6 @@ const ItemListBaseDataShape = {
           id: UuidSchema,
           kind: z.enum(["user", "service_account"]).describe("Assignee principal kind"),
           serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
-          serviceAccountKind: ServiceAccountKindSchema.optional().describe("Older field; read serviceAccountOwner"),
           displayName: z.string().min(1).max(100),
         })
         .strict(),
@@ -429,7 +426,6 @@ export const SpaceAssigneeDataSchema = z
     id: UuidSchema,
     kind: z.enum(["user", "service_account"]).describe("Assignee principal kind"),
     serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
-    serviceAccountKind: ServiceAccountKindSchema.optional().describe("Older field; read serviceAccountOwner"),
     displayName: z.string().min(1).max(200),
     description: z.string().max(300),
   })

@@ -843,7 +843,6 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         group_id: string | null;
         service_account_id: string | null;
         owner_word: z.infer<typeof MemberSchema>["serviceAccountOwner"] | null;
-        older_kind: z.infer<typeof MemberSchema>["serviceAccountKind"] | null;
         owner_id: string | null;
         owner_name: string | null;
         at_rest: boolean;
@@ -860,7 +859,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
       WITH page AS (
         SELECT entries.*, lower(name) AS cursor_name FROM (
           SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, a.permission, ca.added_at,
-            ${serviceAccountOwnerWordSql()} AS owner_word, sa.kind AS older_kind, sa.owned_by_user_id AS owner_id,
+            ${serviceAccountOwnerWordSql()} AS owner_word, sa.owned_by_user_id AS owner_id,
             COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name, ${accessAtRest()} AS at_rest,
             COALESCE(COALESCE(NULLIF(u.display_name, ''), u.uid), COALESCE(NULLIF(g.name, ''), g.cn), sa.name) AS name,
             u.uid, g.cn, u.avatar_hash, COALESCE(u.profile = 'guest', false) AS guest,
@@ -907,7 +906,6 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
             ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
             : { type: "group" as const, groupId: row.group_id! },
         ...(row.owner_word ? { serviceAccountOwner: row.owner_word } : {}),
-        ...(row.older_kind ? { serviceAccountKind: row.older_kind } : {}),
         ...(row.owner_word === "person" && row.owner_name && allowed.data.permission === "admin"
           ? { serviceAccountOwnerName: row.owner_name }
           : {}),

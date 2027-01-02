@@ -408,13 +408,13 @@ suiteFor(
       if (!before.ok) throw new Error(before.error.message);
       const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
       const listed = {
-        "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object", "resource_bound"],
-        "of another venue": [await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door"), "object", "resource_bound"],
-        "of a person": [await account(await ofPerson(manager, "own"), "Wall screen"), "person", undefined],
-        "of the organization": [robot, "organization", "agent"],
-        "of the organization, stored before": [before.data, "organization", "standalone"],
-        Code: [await codeContext(`venue.venue:${at.shortId}`), "code", "code"],
-        "of the application": [signIn.data, "object", "resource_bound"],
+        "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object"],
+        "of another venue": [await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door"), "object"],
+        "of a person": [await account(await ofPerson(manager, "own"), "Wall screen"), "person"],
+        "of the organization": [robot, "organization"],
+        "of the organization, stored before": [before.data, "organization"],
+        Code: [await codeContext(`venue.venue:${at.shortId}`), "code"],
+        "of the application": [signIn.data, "object"],
       } as const;
       for (const [sort, [{ id }]] of Object.entries(listed)) {
         if (sort === "of this venue") continue;
@@ -425,14 +425,14 @@ suiteFor(
           await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
         } else await share(at, { type: "service_account", serviceAccountId: id }, "write");
       }
-      const entries = (await accessOf(manager, at)) as (Entry & { serviceAccountOwner?: string; serviceAccountKind?: string })[];
+      const entries = (await accessOf(manager, at)) as (Entry & { serviceAccountOwner?: string; serviceAccountAccess?: string })[];
       const entryOf = (id: string) => entries.find(({ principal }) => principal.serviceAccountId === id)!;
       const shownAs = Object.entries(listed).map(([sort, [{ id }]]) => [
         sort,
-        [entryOf(id).serviceAccountOwner, entryOf(id).serviceAccountKind],
+        [entryOf(id).serviceAccountOwner, entryOf(id).serviceAccountAccess],
       ]);
       expect(Object.fromEntries(shownAs)).toEqual(
-        Object.fromEntries(Object.entries(listed).map(([sort, [, owner, kind]]) => [sort, [owner, kind]])),
+        Object.fromEntries(Object.entries(listed).map(([sort, [, owner]]) => [sort, [owner, "own"]])),
       );
 
       // The account of the venue has "Manage", and ends with the venue. So it does not count as somebody who stays.

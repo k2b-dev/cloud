@@ -764,7 +764,7 @@ suite("Mail REST access for service-account credentials", () => {
         expect.objectContaining({
           id: entry.id,
           displayName: name,
-          serviceAccountKind: kind,
+          serviceAccountOwner: "organization",
         }),
       );
       // The grant alone confers no conversation access.

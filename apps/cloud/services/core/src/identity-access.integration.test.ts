@@ -49,7 +49,7 @@ suiteFor(
       const headers = { authorization: `Bearer ${key.data.token}` };
       const response = await routes.request("/api/identity", { headers });
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ kind: "service_account", id: account.data.id, serviceAccountKind: "resource_bound" });
+      expect(await response.json()).toMatchObject({ kind: "service_account", id: account.data.id, serviceAccountOwner: "object" });
       const denied = await routes.request("/api/me", { headers });
       expect(denied.status).toBe(403);
       expect(await denied.json()).toMatchObject({ code: "app_access_denied" });
@@ -63,7 +63,11 @@ suiteFor(
       await withPersonalApiKey(userId, async (headers) => {
         const response = await routes.request("/api/identity", { headers });
         expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({ kind: "service_account", serviceAccountKind: "user_delegated" });
+        expect(await response.json()).toMatchObject({
+          kind: "service_account",
+          serviceAccountOwner: "person",
+          serviceAccountAccess: "owner",
+        });
       });
       expect((await routes.request("/api/identity", { headers: await oauthHeaders("openid") })).status).toBe(403);
     }));

@@ -37,7 +37,7 @@ const account: NonNullable<CodePageReady["account"]> = {
   status: "active",
   display: {
     displayName: "Code of info@",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountDescription: "Service account of a mailbox",
     serviceAccountHref: "/admin/code?id=c_3mfa",
     serviceAccountHandle: "code-7k2q9m4xwt",
@@ -173,7 +173,8 @@ test.skipIf(isServer)("Give access opens the app's access dialog with the Code a
           principal: account.principal,
           display: {
             displayName: "Code of info@",
-            serviceAccountKind: "code",
+            serviceAccountOwner: "code",
+            serviceAccountAccess: "own",
             serviceAccountDescription: "Service account of a mailbox",
             serviceAccountHref: "/admin/code?id=c_3mfa",
           },

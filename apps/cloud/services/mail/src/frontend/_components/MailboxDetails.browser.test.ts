@@ -76,7 +76,7 @@ const details: Omit<MailboxDetails, "permission"> = {
       permission: "read",
       createdAt: "2026-10-01T00:00:00.000Z",
       displayName: "Triage agent",
-      serviceAccountKind: "agent",
+      serviceAccountOwner: "organization",
     },
   ],
   hiddenAccessCount: 0,

@@ -280,7 +280,7 @@ suite("Files machine storage through actual API tokens", () => {
       }
       // The Service accounts section lists Code accounts alone; the path grants list everyone else.
       const listed = async (accounts: "code" | "other") =>
-        (await service.storageGrants(call(), storage.id, undefined, accounts)).items.map((row) => row.serviceAccountKind);
+        (await service.storageGrants(call(), storage.id, undefined, accounts)).items.map((row) => row.serviceAccountOwner);
       expect(await listed("code")).toEqual(["code"]);
       expect(await listed("other")).not.toContain("code");
       expect(await service.machineStorageById(call(), storage.id)).toMatchObject({ id: storage.id });

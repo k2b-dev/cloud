@@ -5,9 +5,20 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import type { AiMessageFeedbackReason } from "../types";
 import type { AiChatMessageDialogs } from "./message-actions";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { assistantResponseInfo } from "./message-info-data";
 import { displayToolName, formatWorkedDuration, userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
+
+/** The control that has the focus, and where it stands among its row's actions. */
+const focused = () => {
+  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const row = opener?.parentElement;
+  return { opener, row, action: opener?.getAttribute("aria-label"), place: row ? [...row.children].indexOf(opener!) : -1 };
+};
+
+/** What opened the dialog that made way for a question: the dialog that comes back gives the focus back there. */
+let leftFrom: ReturnType<typeof focused> | undefined;
 
 /**
  * One v2 dialog of a message's actions, opened from code: in a v2 scope of its own where the focused control stands (as
@@ -16,11 +27,8 @@ import { aiChatMessages } from "./messages";
  * focus then goes to the control that took the opener's place in its row. A message sent again replaces the one that
  * opened the dialog: the focus goes to the same action of the newest message, else to the chat's field.
  */
-const show = (locale: string, body: (close: () => void) => JSX.Element) => {
-  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-  const row = opener?.parentElement;
-  const action = opener?.getAttribute("aria-label");
-  const place = row ? [...row.children].indexOf(opener!) : -1;
+const show = (locale: string, body: (close: () => void, leave: () => void, host: HTMLElement) => JSX.Element, from = focused()) => {
+  const { opener, row, action, place } = from;
   const host = document.createElement("div");
   host.className = "k2-ui";
   host.style.display = "contents";
@@ -31,14 +39,21 @@ const show = (locale: string, body: (close: () => void) => JSX.Element) => {
     host.remove();
     requestAnimationFrame(() => {
       if (!opener || opener.isConnected) return;
-      if (document.activeElement && document.activeElement !== document.body) return;
+      // The dialog's own return may have picked another control of the new message; only a dialog keeps the focus.
+      if (document.activeElement?.closest("[role='dialog'], [role='alertdialog']")) return;
       const takers = action ? [...document.querySelectorAll<HTMLElement>(`[aria-label="${CSS.escape(action)}"]:not(:disabled)`)] : [];
       const next = row?.isConnected ? row.children[place] : takers.at(-1);
       const field = document.querySelector<HTMLElement>(".k2b-chat-composer textarea:not([aria-hidden='true'])");
       (next instanceof HTMLElement ? next : field)?.focus();
     });
   };
-  stop = render(() => <LocaleProvider locale={locale}>{body(close)}</LocaleProvider>, host);
+  // Closed to make way for a question: the opener has the focus at once, so the question gives it back there.
+  const leave = () => {
+    leftFrom = from;
+    close();
+    if (opener?.isConnected) opener.focus();
+  };
+  stop = render(() => <LocaleProvider locale={locale}>{body(close, leave, host)}</LocaleProvider>, host);
 };
 
 /**
@@ -85,6 +100,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
   feedback: ({ locale, send }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const [chosen, setChosen] = createSignal<AiMessageFeedbackReason[]>([]);
       const [comment, setComment] = createSignal("");
       const valid = () => chosen().length > 0 || comment().trim().length > 0;
@@ -118,7 +134,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             <Input multiline rows={3} maxLength={1_000} value={comment()} onInput={setComment} />
           </Field>
           <Show when={step.failed()}>
-            <Notice tone="bad">{t.feedbackFailed}</Notice>
+            <Notice tone="bad">{d.feedbackFailed}</Notice>
           </Show>
         </Dialog>
       );
@@ -127,6 +143,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
   messageInfo: ({ locale, entries }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const info = assistantResponseInfo(entries, locale);
       const number = (value: number) => value.toLocaleString(locale);
       const tokens = (value: number | null) => (value === null ? "–" : number(value));
@@ -143,32 +160,32 @@ export const messageDialogsV2: AiChatMessageDialogs = {
           <Show when={info} fallback={<Text muted>{t.infoUnknown}</Text>}>
             {(info) => (
               <>
-                <Section level={3} title={t.infoDetails}>
+                <Section level={3} title={d.infoDetails}>
                   <Facts items={info().meta} />
                 </Section>
                 <Show when={info().timing}>
                   {(timing) => (
-                    <Section level={3} title={t.infoTiming}>
+                    <Section level={3} title={d.infoTiming}>
                       {/* Worked = writing + tool execution; waiting for approvals and answers is listed separately. */}
                       <Facts
                         items={[
-                          { label: t.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: t.infoWorkedHint },
-                          { label: t.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
+                          { label: d.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: d.infoWorkedHint },
+                          { label: d.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
                           {
-                            label: t.infoToolTime,
+                            label: d.infoToolTime,
                             value: timing().toolExecutionMs > 0 ? formatWorkedDuration(timing().toolExecutionMs) : "–",
                           },
                           {
-                            label: t.infoWaiting,
+                            label: d.infoWaiting,
                             value: timing().actionWaitMs > 0 ? formatWorkedDuration(timing().actionWaitMs) : "–",
-                            hint: t.infoWaitingHint,
+                            hint: d.infoWaitingHint,
                           },
-                          { label: t.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
+                          { label: d.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
                           {
-                            label: t.infoSpeed,
+                            label: d.infoSpeed,
                             value:
                               timing().outputTokensPerSecond !== undefined
-                                ? t.infoTokensPerSecond({
+                                ? d.infoTokensPerSecond({
                                     value: timing().outputTokensPerSecond!.toLocaleString(locale, { maximumFractionDigits: 1 }),
                                   })
                                 : "–",
@@ -178,16 +195,16 @@ export const messageDialogsV2: AiChatMessageDialogs = {
                     </Section>
                   )}
                 </Show>
-                <Section level={3} title={t.infoUsage}>
+                <Section level={3} title={d.infoUsage}>
                   <Facts
                     items={[
-                      { label: t.infoInputTokens, value: tokens(info().usage.input) },
-                      { label: t.infoOutputTokens, value: tokens(info().usage.output) },
-                      { label: t.infoTotalTokens, value: tokens(info().usage.total) },
-                      { label: t.assistantTurns, value: number(info().turns) },
-                      { label: t.toolCalls, value: number(info().toolCallCount) },
+                      { label: d.infoInputTokens, value: tokens(info().usage.input) },
+                      { label: d.infoOutputTokens, value: tokens(info().usage.output) },
+                      { label: d.infoTotalTokens, value: tokens(info().usage.total) },
+                      { label: d.assistantTurns, value: number(info().turns) },
+                      { label: d.toolCalls, value: number(info().toolCallCount) },
                       {
-                        label: t.toolIssues,
+                        label: d.toolIssues,
                         value:
                           issues.length > 0
                             ? `${number(issueTotal)} · ${issues.map((issue) => `${issue.count} ${issue.label}`).join(" · ")}`
@@ -197,7 +214,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
                   />
                 </Section>
                 <Show when={info().tools.length > 0}>
-                  <Section level={3} title={t.infoTools} summary={t.infoToolsHint}>
+                  <Section level={3} title={d.infoTools} summary={d.infoToolsHint}>
                     <Facts
                       items={info().tools.map((tool) => ({ label: displayToolName(tool.name, locale), value: `${number(tool.count)}×` }))}
                     />
@@ -210,40 +227,55 @@ export const messageDialogsV2: AiChatMessageDialogs = {
       );
     }),
 
-  editAndRetry: ({ locale, entry, send }) =>
-    show(locale, (close) => {
-      const t = aiChatMessages(locale);
-      // The edited words go without the message's quotes, which the server keeps as it checked them.
-      const [draft, setDraft] = createSignal(userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
-      const content = () => userContentWithEditedVisibleText(entry.message, draft());
-      const step = sending(() => send({ content: content() }), close);
-      return (
-        <Dialog
-          title={t.retryTitle}
-          open
-          onOpenChange={(open) => !open && close()}
-          foot={
-            <>
-              <Button onClick={close}>{t.cancel}</Button>
-              <Button variant="primary" icon="refresh" busy={step.busy()} disabled={content().length === 0} onClick={() => void step.run()}>
-                {t.retrySend}
-              </Button>
-            </>
-          }
-        >
-          <Field name="message" label={t.retryPrompt} hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}>
-            <Input multiline rows={8} value={draft()} onInput={setDraft} />
-          </Field>
-          <Show when={step.failed()}>
-            <Notice tone="bad">{step.reason() || t.retryFailed}</Notice>
-          </Show>
-        </Dialog>
-      );
-    }),
+  editAndRetry: ({ locale, entry, draft: resumed, send }) =>
+    show(
+      locale,
+      (close, leave, host) => {
+        const t = aiChatMessages(locale);
+        const d = aiMessageDialogMessages(locale);
+        // The edited words go without the message's quotes, which the server keeps as it checked them.
+        const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
+        const content = () => userContentWithEditedVisibleText(entry.message, draft());
+        const step = sending(() => send({ content: content() }, { text: draft(), leave }), close);
+        if (resumed?.send) queueMicrotask(() => void step.run());
+        // Back from the question the cursor is in the words again, also on a phone, where a dialog opens without it.
+        else if (resumed) requestAnimationFrame(() => host.querySelector("textarea")?.focus());
+        return (
+          <Dialog
+            title={d.retryTitle}
+            open
+            onOpenChange={(open) => !open && close()}
+            foot={
+              <>
+                <Button onClick={close}>{t.cancel}</Button>
+                <Button
+                  variant="primary"
+                  icon="refresh"
+                  busy={step.busy()}
+                  disabled={content().length === 0}
+                  onClick={() => void step.run()}
+                >
+                  {d.retrySend}
+                </Button>
+              </>
+            }
+          >
+            <Field name="message" label={d.retryPrompt} hint={entry.meta?.quotes?.length ? d.retryPromptHintQuotes : d.retryPromptHint}>
+              <Input multiline rows={8} value={draft()} onInput={setDraft} />
+            </Field>
+            <Show when={step.failed()}>
+              <Notice tone="bad">{step.reason() || t.retryFailed}</Notice>
+            </Show>
+          </Dialog>
+        );
+      },
+      resumed ? leftFrom : undefined,
+    ),
 
   fork: ({ locale, title, create }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const [name, setName] = createSignal(title);
       const step = sending(() => create(name().trim()), close);
       // Enter and the button send through here: a chat needs a name.
@@ -273,7 +305,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             />
           </Field>
           <Show when={step.failed()}>
-            <Notice tone="bad">{t.forkFailed}</Notice>
+            <Notice tone="bad">{d.forkFailed}</Notice>
           </Show>
         </Dialog>
       );

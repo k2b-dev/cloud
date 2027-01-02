@@ -5,8 +5,7 @@ import "../../../../../scripts/fixtures/authorization-preload";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
 import { isManagerEntry } from "../../access/managers";
 import { isOrganizationAccount, serviceAccountOwnerWord } from "../../access/service-account-facts";
-import { ownerWordOf } from "../../access/service-account-kind";
-import type { ServiceAccountKind, ServiceAccountOwnerWord } from "../../contracts/shared";
+import type { ServiceAccountAccess, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { organizationAccountSql, serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";
 import { serviceAccounts } from "../../services/service-accounts";
@@ -15,19 +14,19 @@ import { resolveDisplayNames } from "./access-display";
 const id = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const person = id(1);
 
-/** Every sort of account, the word that a list shows, and the older kind beside it. */
-const sorts: [sort: string, id: string, word: ServiceAccountOwnerWord | undefined, kind: ServiceAccountKind | undefined][] = [
-  ["of the organization, standalone", id(10), "organization", "standalone"],
-  ["of the organization, agent", id(11), "organization", "agent"],
-  ["of the organization, without a kind", id(12), "organization", undefined],
-  ["of a person, with rights of its own", id(20), "person", undefined],
-  ["of a person, a program with all rights", id(21), "person", "user_delegated"],
-  ["of an object", id(30), "object", "resource_bound"],
-  ["an app signs in with it", id(31), "object", "resource_bound"],
-  ["of a Code", id(40), "code", "code"],
-  ["of a Code of an app", id(41), "code", "code"],
-  ["of a Code that is gone", id(42), "code", "code"],
-  ["of a Code that is gone, without an owner", id(43), "code", "code"],
+/** Every sort of account, the word that a list shows, and whose rights it uses. */
+const sorts: [sort: string, id: string, word: ServiceAccountOwnerWord | undefined, access: ServiceAccountAccess | undefined][] = [
+  ["of the organization, standalone", id(10), "organization", "own"],
+  ["of the organization, agent", id(11), "organization", "own"],
+  ["of the organization, without a kind", id(12), "organization", "own"],
+  ["of a person, with rights of its own", id(20), "person", "own"],
+  ["of a person, a program with all rights", id(21), "person", "owner"],
+  ["of an object", id(30), "object", "own"],
+  ["an app signs in with it", id(31), "object", "own"],
+  ["of a Code", id(40), "code", "own"],
+  ["of a Code of an app", id(41), "code", "own"],
+  ["of a Code that is gone", id(42), "code", "own"],
+  ["of a Code that is gone, without an owner", id(43), "code", "own"],
   ["deleted", id(50), undefined, undefined],
 ];
 
@@ -66,7 +65,7 @@ databaseSuite()("whose account it is", () => {
     await database?.drop();
   });
 
-  test.each(sorts)("%s: code, query and list say the same word", async (_sort, accountId, word, kind) => {
+  test.each(sorts)("%s: code, query and list say the same word", async (_sort, accountId, word, access) => {
     const account = await serviceAccounts.get({ id: accountId });
     expect(account ? serviceAccountOwnerWord(account) : undefined).toBe(word);
 
@@ -79,21 +78,18 @@ databaseSuite()("whose account it is", () => {
     // A word that somebody hands in never survives: only the account itself says whose it is.
     const [entry] = await resolveDisplayNames([{ principal, serviceAccountOwner: "organization" as const }], { locale: "en" });
     expect(entry?.serviceAccountOwner).toBe(word);
-    expect(entry?.serviceAccountKind).toBe(kind);
+    expect(entry?.serviceAccountAccess).toBe(access);
 
     // The word agrees with the rule for Manage, which reads the facts.
     if (!account || !entry) return;
     expect(isOrganizationAccount(account)).toBe(word === "organization");
     expect(row?.organization).toBe(word === "organization");
     expect(isManagerEntry({ ...entry, principal, permission: "admin" })).toBe(word === "organization");
-    // An app from before sends only the kind. Where there is one, it leads to the same word.
-    if (kind) expect(ownerWordOf({ serviceAccountKind: kind })).toBe(word);
   });
 });
 
 describe("without the facts", () => {
   test("neither an owner nor a kind says nothing", () => {
     expect(serviceAccountOwnerWord({})).toBeUndefined();
-    expect(ownerWordOf({})).toBeUndefined();
   });
 });

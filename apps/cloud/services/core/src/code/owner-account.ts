@@ -27,7 +27,7 @@ export async function readCodeOwnerAccount(input: z.infer<typeof codeOwnerAccoun
     account: {
       principal: { type: "service_account" as const, serviceAccountId: account.id },
       status: account.status,
-      display: { ...display, serviceAccountKind: "code" as const },
+      display: { ...display, serviceAccountOwner: "code" as const },
     },
   };
 }
