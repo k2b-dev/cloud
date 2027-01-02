@@ -1132,6 +1132,11 @@ People who manage a Grids base
 While the base is in the trash, its accounts do not reach it. Deleting it permanently
 deletes them with their API keys.
 
+People who manage a whole mailbox
+[create its accounts in its settings](/en/apps/mail/guide#give-a-program-access-to-a-mailbox).
+Deleting the mailbox deletes them with their API keys. If an administrator restores the
+mailbox, its programs need new accounts and new keys.
+
 ### What belongs to a person in Dashboard, Weather, Tools and Accounts
 
 These things belong to a person:

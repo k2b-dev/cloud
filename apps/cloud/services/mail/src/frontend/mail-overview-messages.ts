@@ -37,7 +37,8 @@ export const mailOverviewMessages = i18n.define({
       mailboxActions: "Mailbox list actions",
       deletedMailboxes: "Deleted mailboxes",
       deletedMailboxesKept: "Kept with all their mail",
-      deletedMailboxesDescription: "A restored mailbox starts paused until someone checks its provider.",
+      deletedMailboxesDescription:
+        "A restored mailbox starts paused until someone checks its provider. Its service accounts and its Code do not come back.",
       deletedOn: ({ date }: { date: string }) => `Deleted on ${date}`,
       restore: "Restore",
       loadingDeletedMailboxes: "Loading deleted mailboxes",
@@ -86,7 +87,8 @@ export const mailOverviewMessages = i18n.define({
       mailboxActions: "Aktionen für die Postfachliste",
       deletedMailboxes: "Gelöschte Postfächer",
       deletedMailboxesKept: "Mit allen E-Mails aufbewahrt",
-      deletedMailboxesDescription: "Ein wiederhergestelltes Postfach startet pausiert, bis jemand den Anbieter prüft.",
+      deletedMailboxesDescription:
+        "Ein wiederhergestelltes Postfach startet pausiert, bis jemand den Anbieter prüft. Seine Dienstkonten und sein Code kommen nicht zurück.",
       deletedOn: ({ date }) => `Gelöscht am ${date}`,
       restore: "Wiederherstellen",
       loadingDeletedMailboxes: "Gelöschte Postfächer werden geladen",

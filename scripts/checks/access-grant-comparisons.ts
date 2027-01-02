@@ -57,6 +57,7 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "lists the grants of the accounts of a base, and finds the rows to change",
   },
   "apps/cloud/services/mail/src/service/access.ts": { count: 1, why: "finds the row to change" },
+  "apps/cloud/services/mail/src/service/service-accounts.ts": { count: 1, why: "lists the grants of the accounts of a mailbox" },
   "apps/cloud/services/notebooks/src/service/service-accounts.ts": {
     count: 2,
     why: "lists the grants of the accounts of a notebook, and finds the rows to change",

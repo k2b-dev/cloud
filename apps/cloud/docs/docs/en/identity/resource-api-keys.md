@@ -232,9 +232,18 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 }
 ```
 
-`type` is the full type with the ID of your application, and `id` is the ID of the
-object. The section finds the routes and the levels itself. It
-loads the list in the browser, page by page, and says so when loading fails.
+| Prop | Required | What it does |
+| --- | --- | --- |
+| `type` | Yes | The full type with the ID of your application |
+| `id` | Yes | The ID of the object |
+| `onChange()` | No | Runs after somebody created or deleted an account here, or changed its name or its level. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new picture and a new or deleted key do not run it |
+| `onRead()` | No | Runs each time the section has read accounts: when the section opens, for each further page of the list, when somebody opens an account, after a change, and after a new `revision`. While the dialog of an account is open, it also runs when the person comes back to the browser tab. The list alone does not read again then. Use `onRead` if `accessNote` needs data of your own, and read that data again here. Return the promise, so that both change together. The promise has to end, because the section shows the accounts only then. If it fails, the section shows the accounts anyway |
+| `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
+| `levelDescriptions` | No | A sentence of your own for a level. See below |
+
+The section finds the routes and the levels itself. It loads the list in the browser,
+page by page, and says so when loading fails. It does not notice when another part of your
+page changes the access of an account. Mount the section again after such a change.
 
 Where a person chooses between levels, each one is a card that says what the program can do. By
 default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
@@ -246,7 +255,8 @@ access, or a level that the type no longer offers. The person selects the card o
 
 If a default says too little or is not true in your application, pass a sentence of your own in
 `levelDescriptions`, in the language of the person. It then stands on the card and in the row. A
-level that you leave out keeps its default:
+level that you leave out keeps its default. If `accessNote` says something too, the row shows it below
+this sentence, and instead of the word "Access" if you pass no sentence:
 
 ```tsx
 <ServiceAccounts

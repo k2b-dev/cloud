@@ -529,7 +529,7 @@ is removed:
   and browser push endpoints;
 - resource API keys of Spaces and Pulse, and scheduled Assistant tasks (create,
   change, resume) answer the same `403`;
-- creating a service account of an address book, a base in Grids, a notebook or a
+- creating a service account of an address book, a base in Grids, a mailbox, a notebook or a
   venue, with or without a key, deleting one, and creating, replacing, or deleting
   its key answer the same `403`. A manager can list these accounts in the app and
   change their name and level;
