@@ -149,8 +149,10 @@ for the markup. Pass `word` on: it decides the look of a quote's block, whose
 returns every block of a whole document with its offset `from`; use it when only
 the document can tell whether a quote stands at the top level. Both accept any
 line endings; `from` and `length` count the source as given, and `body` uses
-`\n` and has no `>`. `bodyHtml` crosses a trust boundary: the caller
-sanitizes it. `renderSafeMarkdown(source, { locale })` names untitled blocks
+`\n` and has no `>`. In `body`, a line of a quote that had no `>` may stand
+further right, so that it stays text; a view that shows the lines as written
+takes such a line from the source. `bodyHtml` crosses a trust boundary: the
+caller sanitizes it. `renderSafeMarkdown(source, { locale })` names untitled blocks
 in that locale; `MarkdownView` passes the inherited render locale.
 
 `MARKDOWN_CALLOUT_CLASSES` exports `root: "k2b-callout"` and

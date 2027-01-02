@@ -105,7 +105,10 @@ export type MarkdownInfoBlock = {
   word?: string;
   /** Plain-text title from the opening line. */
   title?: string;
-  /** Raw Markdown of the body with `\n` line breaks, without the `>` of a quote. */
+  /**
+   * Raw Markdown of the body with `\n` line breaks, without the `>` of a quote. A line that had none may stand further
+   * right, so that it stays text.
+   */
   body: string;
   /** Source length through the last line of the block, or the whole source when the block is not closed. */
   length: number;
@@ -206,13 +209,17 @@ const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.par
 /** A line without `>` that could underline a heading or stand below the head of a table. */
 const RULED = /\n {0,3}(?=[-=:|][-=:| \t]*(?:\n|$))/g;
 
+/** The title, and below it only code or an empty list item, up to where such a line stands far right. */
+const BODY_START = /^(.*\n(?:(?: {4,98}\S.*| {0,3}(?:[*+]|\d+[.)]) *)\n)*) {99}(?=[-=:|])/;
+
 /**
  * The Markdown inside a quote. marked takes the signs off, but does not read the lines: it would put those of a quote
  * inside together differently. A line without `>` only goes on with the paragraph above it, so it stands far right.
+ * Where the title is that paragraph, the body has none yet: there the line starts one and stands where it is written.
  */
 const insideQuote = (raw: string, tokenizer: Tokenizer): string => {
   tokenizer.lexer.blockTokens = () => tokenizer.lexer.tokens;
-  return readQuote(tokenizer, raw.replace(RULED, `\n${" ".repeat(40)}`))!.text;
+  return readQuote(tokenizer, raw.replace(RULED, `\n${" ".repeat(99)}`))!.text.replace(BODY_START, "$1");
 };
 
 /**

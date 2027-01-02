@@ -102,3 +102,51 @@ test.each(["> Quote\n> - Item", "> [!note] Box\n> - Item"])(
     for (const [view, finds] of Object.entries(EDITORS)) expect(finds(text), `${view}: ${text}`).toBe(false);
   },
 );
+
+test.each([
+  ["- Item", "<li"],
+  ["- Item\n- Second", "<li"],
+  ["1. Item\n2. Second", "<li"],
+  [ROWS.join("\n"), "<table"],
+])("a line of dashes right below %j is a line across the page", (text, kept) => {
+  for (const [view, render] of Object.entries(VIEWS)) {
+    const html = render(`${text}\n---`);
+    expect(html, view).toContain(kept);
+    expect(html, view).toContain("<hr");
+    expect(html, view).not.toMatch(/<h[1-6]\b/);
+  }
+});
+
+/** The text of the one box of a page, with every space that is written in it. */
+const boxText = (html: string) =>
+  /k2b-notice-card__body[^>]*>([^]*)<\/div><\/aside>/
+    .exec(html)![1]!
+    .replace(/<br[^>]*>\n?/g, "\n")
+    .replace(/<[^>]*>/g, "")
+    .trim();
+
+test.each([
+  ["> Text", "| Room | Count |\n| --- | --- |\n| Hall | 3 |"],
+  ["> Text", "===\nmore"],
+  ["> Text", "--- | ---\n:::"],
+  ["> - Item", "===\nmore"],
+  ["> - Item", ":::\n--- | ---"],
+  ["", "-- \nAnna"],
+  ["", "|  |  |\n|---|---|\n| 1 | 2 |"],
+  ["", ":::\n    more"],
+  ["", "===\n==="],
+  [">     code", "===\nmore"],
+])("a box with the line %j reads the lines without a sign below it, %j, as text with no added space", (first, below) => {
+  const text = ["> [!note] Box", first, below].filter(Boolean).join("\n");
+  const expected = below.split("\n").map((line) => line.trim());
+  const views = { ...VIEWS, "first view": (source: string) => earlyViewHtml(earlyViewOf(source), undefined) };
+  for (const [view, render] of Object.entries(views)) {
+    const html = render(text);
+    const lines = boxText(html).split("\n").slice(-expected.length);
+    expect(
+      lines.map((line) => line.trimEnd().replace(/^ {1,4}(?! )/, "")),
+      `${view}: ${text}`,
+    ).toEqual(expected);
+    expect(html.includes("<pre"), `${view}: ${text}`).toBe(first.endsWith("code") && view !== "first view");
+  }
+});

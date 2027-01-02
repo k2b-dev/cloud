@@ -178,6 +178,15 @@ class InfoBlockWidget extends HtmlWidget {
   }
 }
 
+/** The body of a quote's notice, where each line without a `>` stands as the person wrote it. */
+const bodyAsWritten = (body: string, written: string): string => {
+  const lines = written.split("\n");
+  return body
+    .split("\n")
+    .map((line, index) => (/^ {0,3}>/.test(lines[index]!) ? line : lines[index]!))
+    .join("\n");
+};
+
 /**
  * The notices of a note, in both forms, from the same reader as the book view: a `:::` notice ends at its own `:::`,
  * a quote ends where Markdown ends it, and code or list content stays source.
@@ -196,9 +205,12 @@ export const noticesIn = (text: string) => {
         : quotes.get(from);
     if (notice?.closed) {
       const block = text.slice(from, from + notice.length).replace(/\n$/, "");
-      const source = notice.word === undefined ? notice.body : withoutQuoteSigns(block.slice(line.length + 1));
+      const written = block.slice(line.length + 1);
+      const quote = notice.word !== undefined;
+      const source = quote ? withoutQuoteSigns(written) : notice.body;
+      const body = quote ? bodyAsWritten(notice.body, written) : notice.body;
       const bodyFrom = from + line.length + 1 + source.length - source.trimStart().length;
-      found.push({ from, to: from + block.length, bodyFrom, notice, source: source.trim() });
+      found.push({ from, to: from + block.length, bodyFrom, notice: { ...notice, body }, source: source.trim() });
     }
     from += line.length + 1;
   }
