@@ -56,6 +56,21 @@ describe("AccessSummary", () => {
     }
   });
 
+  test("an account that Cloud describes has this word, as in the dialog", async () => {
+    const empfang = entry("16", { type: "service_account", serviceAccountId: "a1" }, "read", {
+      displayName: "Empfang",
+      serviceAccountKind: "agent",
+      serviceAccountDescription: "Agent",
+      serviceAccountManagedByApp: true,
+    });
+    const ui = await renderSummary("de", { entries: [mia, lagerbot, empfang] });
+    try {
+      expect(ui.listed()).toEqual(["Mia HoffmannVerwalten", "LagerbotDienstkontoAnsehen", "EmpfangAgentAnsehen"]);
+    } finally {
+      ui.cleanup();
+    }
+  });
+
   // N4-summary-allgemein: like the dialog, the line names General only where the resource offers it, as Mail does not.
   test("an app without All signed-in people leaves General out of the line", async () => {
     const ui = await renderSummary("de", { entries: [mia, logistik, code("4")], allowAuthenticated: false });

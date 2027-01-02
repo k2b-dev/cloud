@@ -42,8 +42,11 @@ suiteFor(
   let anna: string;
   let ben: string;
   let clara: string;
+  let administrator: string;
+  let group: string;
   let program: string;
   let browser: Record<string, string>;
+  /** Nobody changes these. A test that changes an agent takes one of its own from `addTeam()`. */
   let team: Agent;
   let desk: Agent;
   let gustav: Agent;
@@ -71,34 +74,56 @@ suiteFor(
     return List.parse(body);
   };
   const person = (userId: string): Principal => ({ type: "user", userId });
+  const grants = () => [
+    { principal: person(anna), level: "admin" as const },
+    { principal: person(ben), level: "read" as const },
+  ];
+  const addTeam = () => agents.addTeam({ name: "Lost and found", grants: grants() });
+  /** Who has which level. Entries from the same moment have no order, so this is sorted. */
+  const levels = (access: z.infer<typeof Entry>[]) => access.map(({ displayName, permission }) => `${displayName} ${permission}`).sort();
+  /** Holds a row in a transaction of its own while `run` asks. */
+  const whileHeld = async <T>(lock: (tx: TransactionSQL) => Promise<unknown>, run: () => Promise<T>): Promise<T> => {
+    const held = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<void>();
+    const other = sql.begin(async (tx) => {
+      await lock(tx);
+      held.resolve();
+      await end.promise;
+    });
+    await held.promise;
+    try {
+      return await run();
+    } finally {
+      end.resolve();
+      await other;
+    }
+  };
 
   beforeAll(async () => {
     anna = await agents.addPerson("Anna Berger");
     ben = await agents.addPerson("Ben Muster");
     clara = await agents.addPerson("Clara Muster");
+    administrator = await agents.addPerson("David Muster");
+    await sql`UPDATE auth.users SET admin = true WHERE id = ${administrator}::uuid`;
+    const [reception] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+      VALUES ('example-reception', 'example-reception', 'local') RETURNING id`;
+    group = reception!.id;
     browser = await sessionOf(anna);
     const account = await serviceAccounts.createStandalone({ name: "Example program" });
     if (!account.ok) throw new Error(account.error.message);
     program = account.data.id;
-    const grants = [
-      { principal: person(anna), level: "admin" as const },
-      { principal: person(ben), level: "read" as const },
-    ];
-    team = await agents.addTeam({ name: "Lost and found", grants });
-    desk = await agents.addPrivateChats({ name: "Front desk", grants });
+    team = await addTeam();
+    desk = await agents.addPrivateChats({ name: "Front desk", grants: grants() });
     gustav = await agents.addPersonal(anna, { name: "Gustav" });
   }, 60_000);
   afterAll(() => agents.cleanUp());
 
   test("a manager reads, gives, changes and takes access, and each answer names the state that the next change starts from", async () => {
-    const start = await read(team);
-    // Both came in the same moment, so their order says nothing.
-    expect(start.access.map(({ displayName, permission }) => `${displayName} ${permission}`).sort()).toEqual([
-      "Anna Berger admin",
-      "Ben Muster read",
-    ]);
+    const agent = await addTeam();
+    const start = await read(agent);
+    expect(levels(start.access)).toEqual(["Anna Berger admin", "Ben Muster read"]);
 
-    const given = await call(browser, "POST", `${team.shortId}/access`, {
+    const given = await call(browser, "POST", `${agent.shortId}/access`, {
       principal: { type: "service_account", serviceAccountId: program },
       permission: "read",
       expectedRevision: start.revision,
@@ -109,45 +134,65 @@ suiteFor(
     expect(revision).not.toBe(start.revision);
 
     const benEntry = start.access.find(({ displayName }) => displayName === "Ben Muster")!;
-    const raised = await call(browser, "PATCH", `${team.shortId}/access/${benEntry.id}`, {
+    const raised = await call(browser, "PATCH", `${agent.shortId}/access/${benEntry.id}`, {
       permission: "admin",
       expectedRevision: revision,
     });
     expect(raised).toMatchObject({ status: 200, body: { updated: true } });
-    const taken = await call(browser, "DELETE", `${team.shortId}/access/${entry.id}?expectedRevision=${raised.body.revision}`);
+    const taken = await call(browser, "DELETE", `${agent.shortId}/access/${entry.id}?expectedRevision=${raised.body.revision}`);
     expect(taken).toMatchObject({ status: 200, body: { deleted: true } });
-    const end = await read(team);
+    const end = await read(agent);
     expect(end.revision).toBe(taken.body.revision);
-    expect(end.access.map(({ displayName, permission }) => `${displayName} ${permission}`)).toEqual([
-      "Anna Berger admin",
-      "Ben Muster admin",
-    ]);
-    await call(browser, "PATCH", `${team.shortId}/access/${benEntry.id}`, { permission: "read" });
+    expect(levels(end.access)).toEqual(["Anna Berger admin", "Ben Muster admin"]);
+  });
+
+  test("one recipient has one entry, however the request writes the ID", async () => {
+    const agent = await addTeam();
+    const recipients = (write: (id: string) => string): Principal[] => [
+      person(write(clara)),
+      { type: "group", groupId: write(group) },
+      { type: "service_account", serviceAccountId: write(program) },
+    ];
+    const capitals = recipients((id) => id.toUpperCase());
+    // Nobody names the state that the change starts from, so only the recipient tells that the entry is there.
+    const give = (principal: Principal) => call(browser, "POST", `${agent.shortId}/access`, { principal, permission: "read" });
+    for (const [index, principal] of recipients((id) => id).entries()) {
+      expect(capitals[index]).not.toEqual(principal);
+      expect(await give(capitals[index]!), principal.type).toMatchObject({ status: 201, body: { access: { principal } } });
+      const after = await read(agent);
+      for (const again of [capitals[index]!, principal])
+        expect(await give(again), principal.type).toMatchObject({
+          status: 409,
+          body: { message: expect.stringContaining("already has access") },
+        });
+      expect(await read(agent)).toEqual(after);
+    }
+    expect((await read(agent)).access).toHaveLength(5);
   });
 
   test("a second window with an older state changes nothing and reads why", async () => {
-    const old = await read(team);
+    const agent = await addTeam();
+    const old = await read(agent);
     const entry = old.access.find(({ displayName }) => displayName === "Ben Muster")!;
-    const first = await call(browser, "POST", `${team.shortId}/access`, {
+    const first = await call(browser, "POST", `${agent.shortId}/access`, {
       principal: person(clara),
       permission: "read",
       expectedRevision: old.revision,
     });
     expect(first.status).toBe(201);
-    const before = await read(team);
+    const before = await read(agent);
     for (const [method, path, body] of [
       ["POST", "", { principal: { type: "authenticated" }, permission: "read", expectedRevision: old.revision }],
       ["PATCH", `/${entry.id}`, { permission: "admin", expectedRevision: old.revision }],
       ["DELETE", `/${entry.id}?expectedRevision=${old.revision}`, undefined],
     ] as const) {
-      const late = await call(browser, method, `${team.shortId}/access${path}`, body, "de");
+      const late = await call(browser, method, `${agent.shortId}/access${path}`, body, "de");
       expect(late, method).toMatchObject({
         status: 409,
         body: { code: "CONFLICT", message: expect.stringContaining("Jemand anderes hat den Zugriff auf diesen Agenten geändert") },
       });
     }
-    expect(await read(team)).toEqual(before);
-    await call(browser, "DELETE", `${team.shortId}/access/${before.access.find(({ displayName }) => displayName === "Clara Muster")!.id}`);
+    expect(await read(agent)).toEqual(before);
   });
 
   test("the last manager stays, and every refused recipient gets a sentence in the language of the person", async () => {
@@ -198,8 +243,7 @@ suiteFor(
       ] as const;
     const before = await read(team);
     const entry = before.access.find(({ displayName }) => displayName === "Ben Muster")!.id;
-    const [stranger, user] = [await sessionOf(clara), await sessionOf(ben)];
-    await sql`UPDATE auth.users SET admin = true WHERE id = ${clara}::uuid`;
+    const [stranger, user] = [await sessionOf(administrator), await sessionOf(ben)];
     for (const [index, [method, path, body]] of requests(team.shortId, entry).entries()) {
       const [missing] = [requests("222222", entry)[index]!];
       const unknown = await call(browser, missing[0], missing[1], missing[2]);
@@ -215,7 +259,6 @@ suiteFor(
       const own = requests(gustav.shortId, entry)[index]!;
       expect(await call(browser, own[0], own[1], own[2]), method).toEqual(unknown);
     }
-    await sql`UPDATE auth.users SET admin = false WHERE id = ${clara}::uuid`;
     expect((await call({}, "GET", `${team.shortId}/access`)).status).toBe(401);
     expect(await read(team)).toEqual(before);
     // The app on the phone is the person.
@@ -224,13 +267,14 @@ suiteFor(
   });
 
   test("the agent of another agent is one in its list, with its name and the word Agent", async () => {
-    const given = await call(browser, "POST", `${team.shortId}/access`, {
+    const agent = await addTeam();
+    const given = await call(browser, "POST", `${agent.shortId}/access`, {
       principal: { type: "service_account", serviceAccountId: desk.accountId },
       permission: "read",
     });
     expect(given.status).toBe(201);
     for (const locale of ["en", "de"])
-      expect((await read(team, locale)).access).toContainEqual(
+      expect((await read(agent, locale)).access).toContainEqual(
         expect.objectContaining({
           displayName: "Front desk",
           serviceAccountKind: "agent",
@@ -238,43 +282,55 @@ suiteFor(
           serviceAccountManagedByApp: true,
         }),
       );
-    await call(browser, "DELETE", `${team.shortId}/access/${Added.parse(given.body).access.id}`);
   });
 
   test("a dialog opens while somebody else changes the agent, and a change that meets another one can be tried again", async () => {
-    const before = await read(team);
-    /** Holds a row in a transaction of its own while `run` asks. */
-    const whileHeld = async <T>(lock: (tx: TransactionSQL) => Promise<unknown>, run: () => Promise<T>): Promise<T> => {
-      const held = Promise.withResolvers<void>();
-      const end = Promise.withResolvers<void>();
-      const other = sql.begin(async (tx) => {
-        await lock(tx);
-        held.resolve();
-        await end.promise;
-      });
-      await held.promise;
-      try {
-        return await run();
-      } finally {
-        end.resolve();
-        await other;
-      }
-    };
+    const agent = await addTeam();
+    const before = await read(agent);
     expect(
       await whileHeld(
-        (tx) => tx`SELECT 1 FROM ai.agents WHERE id = ${team.id}::uuid FOR UPDATE`,
-        () => read(team),
+        (tx) => tx`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
+        () => read(agent),
       ),
     ).toEqual(before);
 
-    const add = () => call(browser, "POST", `${team.shortId}/access`, { principal: person(clara), permission: "read" }, "de");
+    const add = () => call(browser, "POST", `${agent.shortId}/access`, { principal: person(clara), permission: "read" }, "de");
     expect(await whileHeld((tx) => tx`SELECT 1 FROM auth.users WHERE id = ${clara}::uuid FOR UPDATE`, add)).toEqual({
       status: 409,
       body: { code: "CONFLICT", message: "Jemand anderes ändert gerade Zugriffe. Versuch es noch einmal.", retryable: true },
     });
-    expect(await read(team)).toEqual(before);
-    const again = await add();
-    expect(again.status).toBe(201);
-    await call(browser, "DELETE", `${team.shortId}/access/${Added.parse(again.body).access.id}`);
+    expect(await read(agent)).toEqual(before);
+    expect((await add()).status).toBe(201);
+  });
+
+  test("a stranger learns nothing from a change that is running", async () => {
+    const agent = await addTeam();
+    const stranger = await sessionOf(administrator);
+    const entry = (await read(agent)).access.find(({ displayName }) => displayName === "Ben Muster")!.id;
+    const requests = (shortId: string) =>
+      [
+        ["POST", `${shortId}/access`, { principal: person(clara), permission: "read" }],
+        ["PATCH", `${shortId}/access/${entry}`, { permission: "admin" }],
+        ["DELETE", `${shortId}/access/${entry}`, undefined],
+      ] as const;
+    const before = await read(agent);
+    // What a change locks: the agent, the recipient of a new entry, and the person of the entry that it changes.
+    for (const [held, lock] of Object.entries({
+      agent: (tx: TransactionSQL) => tx`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
+      people: (tx: TransactionSQL) => tx`SELECT 1 FROM auth.users WHERE id IN (${clara}::uuid, ${ben}::uuid) FOR UPDATE`,
+    }))
+      await whileHeld(lock, async () => {
+        for (const [index, [method, path, body]] of requests(agent.shortId).entries()) {
+          const [, missing] = requests("222222")[index]!;
+          const unknown = await call(stranger, method, missing, body);
+          expect(unknown, `${method}, ${held}`).toMatchObject({ status: 404, body: { code: "NOT_FOUND" } });
+          expect(await call(stranger, method, path, body), `${method}, ${held}`).toEqual(unknown);
+        }
+        // The situation is real: the same request of a manager meets the lock.
+        if (held === "people")
+          for (const [method, path, body] of requests(agent.shortId))
+            expect(await call(browser, method, path, body), method).toMatchObject({ status: 409, body: { retryable: true } });
+      });
+    expect(await read(agent)).toEqual(before);
   });
 });

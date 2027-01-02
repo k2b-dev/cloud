@@ -1,6 +1,7 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { isOrganizationAccount } from "../../access/service-account-facts";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { signedInScopes } from "../../server/credential-scope";
@@ -84,7 +85,9 @@ export const directoryShares = {
     if (!(await recipientExists(params.recipientId))) return fail(err.notFound("Service account"));
     const target = principal.data;
     if (target.type === "service_account") {
-      const [account] = await sql`SELECT id FROM auth.service_accounts WHERE id = ${target.serviceAccountId}::uuid AND kind <> 'code'`;
+      // The directory names neither the account of a Code nor that of an agent, so a share of one would never show anything.
+      const [account] = await sql`SELECT id FROM auth.service_accounts WHERE id = ${target.serviceAccountId}::uuid
+        AND kind <> 'code' AND managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE}`;
       if (!account) return fail(err.notFound("Directory entry"));
     }
     try {

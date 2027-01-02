@@ -1,10 +1,12 @@
 // Who finds the account of a shared agent where people choose who gets access: only a person who manages this agent at this
 // moment and is there themselves. Every kind of caller meets every way that the search has, with the sign-in that they really
-// use where a test can have one.
+// use where a test can have one. The audit log has a search of its own, in which an administrator finds all of them.
 
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import type { MiddlewareHandler } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import auditRoutes from "../../../apps/cloud/services/accounts/src/api/audit";
+import { serviceAccountLookup } from "../../../apps/cloud/services/accounts/src/frontend/audit/entities";
 import { asAccount, inBrowser, inEveryWay } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import { deleteSharedAgent } from "../../../packages/cloud/src/ai/agents/shared-agents";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
@@ -73,6 +75,7 @@ const QUESTIONS: Record<string, { query: string; for: Shown[] }> = {
     for: ["team", "private_chats"],
   },
   "only accounts of the organization": { query: "service_account_owner=organization&per_page=100", for: [] },
+  "everything but shared agents": { query: "shared_agents=false&per_page=100", for: [] },
   "disabled accounts": { query: "kinds=service_account&service_account_status=disabled&per_page=100", for: [] },
   "the app and the type of an agent": { query: "search=core.agent&per_page=100", for: [] },
   "a page after the last one": { query: "kinds=service_account&per_page=10&page=40", for: [] },
@@ -86,6 +89,8 @@ suiteFor(
   const agents = prepareAgents();
   const callers = {} as Record<Name, Caller>;
   const people: Record<string, string> = {};
+  /** The service account with "Use", for which an administrator keeps the directory shares. */
+  let program: string;
   let before: Record<string, Record<string, unknown>>;
   let shown: Record<Shown, { id: string; shortId: string; accountId: string }>;
 
@@ -130,6 +135,15 @@ suiteFor(
     if (!user) throw new Error("Missing person");
     return user;
   };
+  const endAgent = async ({ shortId }: { shortId: string }) => {
+    // Only Core ends an agent.
+    const core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
+    try {
+      expect((await deleteSharedAgent({ shortId }, { authority: await inBrowser(people.manager!) })).ok).toBe(true);
+    } finally {
+      core.mockRestore();
+    }
+  };
   const addGroup = async (name: string) => {
     const [group] = await sql<
       { id: string }[]
@@ -167,13 +181,14 @@ suiteFor(
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${outer}::uuid, ${inner}::uuid)`;
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${people.byGroup!}::uuid, ${inner}::uuid)`;
     const [using, managing] = [await addProgram("Example program"), await addProgram("Example program of the group")];
+    program = using.id;
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${managing.id}::uuid, ${inner}::uuid)`;
 
     const own = await agents.addPersonal(people.manager!, { name: "Gustav" });
     const session = await createTestSession(people.manager!);
     const ways = await inEveryWay(people.manager!, own.accountId);
-    const program = await asAccount(using.id);
-    if (program.actor.kind !== "service_account") throw new Error("The program is missing");
+    const asProgram = await asAccount(using.id);
+    if (asProgram.actor.kind !== "service_account") throw new Error("The program is missing");
     const [code] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, handle, title)
       VALUES ('code:app:example', 'code', 'code-7k2q9m4xwt', 'Example') RETURNING id`;
     const codeAccount = await serviceAccounts.get({ id: code!.id });
@@ -195,8 +210,8 @@ suiteFor(
       "a service account in a group with Manage": managing.caller,
       "the account of a Code": {
         authority: {
-          ...program,
-          actor: { ...program.actor, serviceAccount: codeAccount },
+          ...asProgram,
+          actor: { ...asProgram.actor, serviceAccount: codeAccount },
           accessSubject: { type: "service_account", serviceAccountId: codeAccount.id },
         },
       },
@@ -317,16 +332,22 @@ suiteFor(
       sql`UPDATE auth.access SET permission = ${permission}::auth.permission_level WHERE user_id = ${people.manager!}::uuid
         AND id IN (SELECT access_id FROM ai.agent_access)`;
     expect(await searches("a manager in the browser")).toBe(2);
-    await change("read");
-    expect(await searches("a manager in the browser")).toBe(0);
-    expect(await searches("a manager on the phone")).toBe(0);
-    await change("admin");
+    try {
+      await change("read");
+      expect(await searches("a manager in the browser")).toBe(0);
+      expect(await searches("a manager on the phone")).toBe(0);
+    } finally {
+      await change("admin");
+    }
     expect(await searches("a manager in the browser")).toBe(2);
 
-    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${people.byGroup!}::uuid`;
-    expect(await searches("a manager through a nested group")).toBe(0);
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id)
-      SELECT ${people.byGroup!}::uuid, id FROM auth.groups WHERE name = 'example-inner'`;
+    try {
+      await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${people.byGroup!}::uuid`;
+      expect(await searches("a manager through a nested group")).toBe(0);
+    } finally {
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+        SELECT ${people.byGroup!}::uuid, id FROM auth.groups WHERE name = 'example-inner'`;
+    }
     expect(await searches("a manager through a nested group")).toBe(2);
   });
 
@@ -342,38 +363,114 @@ suiteFor(
     expect((await byName("a manager in the browser")).sort()).toEqual([shown.team.accountId, second.accountId].sort());
     // Whoever manages one of them finds only this one.
     expect(await byName("a guest who manages")).toEqual([shown.team.accountId]);
-    // Only Core ends an agent.
-    const core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
-    try {
-      expect((await deleteSharedAgent({ shortId: second.shortId }, { authority: await inBrowser(people.manager!) })).ok).toBe(true);
-    } finally {
-      core.mockRestore();
-    }
+    await endAgent(second);
     expect(await byName("a manager in the browser")).toEqual([shown.team.accountId]);
   });
 
-  test("no list of accounts other than this search has one, also for a manager and for an administrator who manages", async () => {
-    await sql`UPDATE auth.users SET admin = true WHERE id = ${people.manager!}::uuid`;
-    const user = await userOf(people.manager!);
-    const list = (config: object) =>
-      accountsAppService.entity.list({
-        actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
-        pagination: { page: 1, perPage: 100 },
-        ...config,
-      });
-    const ids = Object.values(shown).map(({ accountId }) => accountId);
-    for (const config of [
-      { kinds: ["service_account"] },
-      { search: AGENTS.team },
-      { serviceAccountIds: ids },
-      { serviceAccountKinds: ["agent", "resource_bound"] },
-      { serviceAccountOwner: "organization" },
-    ]) {
-      const text = JSON.stringify(await list(config));
-      for (const secret of [...ids, ...Object.values(AGENTS)]) expect(text, JSON.stringify(config)).not.toContain(secret);
-    }
-    await sql`UPDATE auth.users SET admin = false WHERE id = ${people.manager!}::uuid`;
+  test("an administrator finds every one in the audit log and none where people share, and the log keeps the name", async () => {
+    const administrator = callers["an administrator"];
+    if (!("headers" in administrator)) throw new Error("The administrator has no sign-in");
+    const agent = await agents.addTeam({
+      name: "Night watch",
+      grants: [{ principal: { type: "user", userId: people.manager! }, level: "admin" }],
+    });
+    const routes = new Hono().route("/api/accounts/audit", auditRoutes).route("/api/accounts", createAccountsEntitiesRoutes());
+    const request = (path: string, caller: Caller) =>
+      routes.request(path, { headers: { "x-forwarded-for": uniqueCallerAddress(), ...("headers" in caller ? caller.headers : {}) } });
+    const AUDIT = "/api/accounts/audit";
+    /** What the filter of the page offers, as it asks from the browser of the administrator. */
+    const offered = async (text: string, id: string) => {
+      const browser = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(async (path: string | URL | Request) => request(String(path), administrator), { preconnect: fetch.preconnect }),
+      );
+      const context = { signal: AbortSignal.timeout(10_000), limit: 50 };
+      try {
+        const lookup = serviceAccountLookup();
+        return { searched: (await lookup.load(text, context)).items, named: await lookup.resolve([id], context) };
+      } finally {
+        browser.mockRestore();
+      }
+    };
+    const item = { value: agent.accountId, label: "Night watch" };
+    expect(await offered("night wat", agent.accountId)).toEqual({ searched: [item], named: [item] });
+    for (const query of ["search=night%20watch", `service_account_ids=${agent.accountId}`])
+      expect((await ask(administrator, query)).body, query).toMatchObject({ items: [], pagination: { total: 0 } });
+    // Whoever manages the agent finds it where people share, but the log is only for administrators.
+    expect((await ask(callers["a manager in the browser"], "search=night%20watch")).body).toMatchObject({ pagination: { total: 1 } });
+    expect((await request(`${AUDIT}/service-accounts?search=night`, callers["a manager in the browser"])).status).toBe(403);
+    // As before: the account of a personal agent and of a Code stay out.
+    expect((await offered("Gustav", agent.accountId)).searched).toEqual([]);
+    expect((await offered("code:app:example", agent.accountId)).searched).toEqual([]);
+
+    const action = `test.agent.${crypto.randomUUID().slice(0, 8)}`;
+    await sql`INSERT INTO audit.events (action, outcome, actor_account_kind, actor_account_id)
+      VALUES (${action}, 'allowed', 'service_account', ${agent.accountId}::uuid)`;
+    /** The entry as the log shows it, found by its action, by the name of the agent and by its account. */
+    const entries = async () =>
+      Promise.all(
+        [`action=${action}`, "search=night%20watch", `serviceAccountId=${agent.accountId}&action=${action}`].map(async (query) => {
+          const answer = await request(`${AUDIT}?${query}`, administrator);
+          expect(answer.status).toBe(200);
+          const { events } = z
+            .object({ events: z.array(z.object({ action: z.string(), actor: z.object({ label: z.string().optional() }) })) })
+            .parse(await answer.json());
+          return events.find((event) => event.action === action)?.actor.label;
+        }),
+      );
+    expect(await entries()).toEqual(["Night watch", "Night watch", "Night watch"]);
+    await endAgent(agent);
+    expect(await serviceAccounts.get({ id: agent.accountId })).toBeNull();
+    expect(await entries()).toEqual(["Night watch", "Night watch", "Night watch"]);
   });
+
+  /** Runs while the person who manages both agents is an administrator, too. */
+  const whileAdministrator = async (run: (user: Awaited<ReturnType<typeof userOf>>) => Promise<void>) => {
+    await sql`UPDATE auth.users SET admin = true WHERE id = ${people.manager!}::uuid`;
+    try {
+      await run(await userOf(people.manager!));
+    } finally {
+      await sql`UPDATE auth.users SET admin = false WHERE id = ${people.manager!}::uuid`;
+    }
+  };
+
+  test("no directory share can name one, also from an administrator who manages it", () =>
+    whileAdministrator(async (actor) => {
+      const caller = callers["a manager in the browser"];
+      const share = (serviceAccountId: string) =>
+        directoryShares.grant({ actor, recipientId: program, principal: { type: "service_account", serviceAccountId } });
+      const shares = () => directoryShares.list({ actor, recipientId: program, page: 1, perPage: 100 });
+      const was = await shares();
+      const missing = await share(crypto.randomUUID());
+      expect(missing).toMatchObject({ ok: false, error: { status: 404 } });
+      for (const { accountId } of Object.values(shown)) {
+        // They do find it where they give access, but not where the directory is shared.
+        expect(found((await ask(caller, `service_account_ids=${accountId}`)).body).total).toBe(1);
+        expect(found((await ask(caller, `service_account_ids=${accountId}&shared_agents=false`)).body).total).toBe(0);
+        expect(await share(accountId)).toEqual(missing);
+      }
+      expect(await shares()).toEqual(was);
+    }));
+
+  test("no list of accounts other than this search has one, also for an administrator who manages", () =>
+    whileAdministrator(async (user) => {
+      const list = (config: object) =>
+        accountsAppService.entity.list({
+          actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
+          pagination: { page: 1, perPage: 100 },
+          ...config,
+        });
+      const ids = Object.values(shown).map(({ accountId }) => accountId);
+      for (const config of [
+        { kinds: ["service_account"] },
+        { search: AGENTS.team },
+        { serviceAccountIds: ids },
+        { serviceAccountKinds: ["agent", "resource_bound"] },
+        { serviceAccountOwner: "organization" },
+      ]) {
+        const text = JSON.stringify(await list(config));
+        for (const secret of [...ids, ...Object.values(AGENTS)]) expect(text, JSON.stringify(config)).not.toContain(secret);
+      }
+    }));
 
   test("a thousand agents cost a search as many statements as none", async () => {
     const query = "search=many&kinds=service_account&per_page=100";

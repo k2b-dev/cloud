@@ -16,6 +16,7 @@ export {
   PrincipalPickerV2 as PrincipalPicker,
   type PrincipalPickerV2Props as PrincipalPickerProps,
 } from "./PrincipalPickerV2";
+export { principalFace } from "./principal-face";
 export type { ResourceApiKey, ResourceApiKeyPermissionOption } from "./ResourceApiKeys";
 export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as ResourceApiKeysProps } from "./ResourceApiKeysV2";
 export { ServiceAccounts, type ServiceAccountsProps } from "./service-accounts/ServiceAccounts";

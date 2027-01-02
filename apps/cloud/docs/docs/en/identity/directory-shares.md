@@ -25,6 +25,9 @@ key carries the name that its person typed, and a share reveals this name to the
 machine. Personal-group owner details and machine creator, delegation and
 resource-binding details are omitted.
 
+The accounts of Code and of [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent)
+cannot be shared this way. The picker does not offer them, and the API answers `404`.
+
 ## Search as the machine
 
 Use the account's own API key, or an OAuth token with the `read` scope:

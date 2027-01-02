@@ -467,6 +467,11 @@ button.fa-open.fa-ttl {
 .fa-grow[data-tone="bad"] {
   color: var(--k2-bad);
 }
+.fa-word {
+  flex: none;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
 .fa-lv {
   margin-left: auto;
   color: var(--k2-n500);

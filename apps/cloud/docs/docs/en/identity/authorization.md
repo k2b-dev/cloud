@@ -132,8 +132,8 @@ Nothing can be shared with the
 [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
 so the search leaves it out as well, for every filter and in the total. Only
 administrators get these accounts, when they ask for them with
-`sign_in_accounts_of_apps=true`. The audit log does so. Do not send this parameter from a
-search for somebody to share with.
+`sign_in_accounts_of_apps=true`. Do not send this parameter from a search for somebody to
+share with. The audit log finds these accounts too, in a search of its own.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -150,6 +150,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 | `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
+| `shared_agents` | `false` | The caller also finds the accounts of the [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) that they manage |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
@@ -734,14 +735,15 @@ kinds and status unrestricted unless `serviceAccountKinds` or
 `serviceAccountStatus` is supplied. `PermissionEditor` forwards both options
 and defaults grant selection to active accounts; existing grant rows remain
 visible. Use the filters to match the resource's accepted recipients. `serviceAccountFilter` narrows the offered service accounts further on the
-client, for example to accounts bound to this resource. They never widen
+client, for example to accounts bound to this resource. `allowSharedAgents={false}` leaves out the
+shared agents that the person manages, for a resource that refuses them. These options never widen
 directory visibility; the service still checks every assignment. This picker grants no access itself.
 
 On a page built with `@k2b/ui/v2`, use `PrincipalPicker` from `@k2b/cloud/access/v2`, such as for the people of a new
 chat. It holds the chosen principals as chips, each removable by its name, with `value` and `onChange`
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
-`allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
+`allowServiceAccounts`, `allowSharedAgents`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
 `takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
 accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
 handle. The search waits 200 ms after typing and aborts an older search. Each match shows its

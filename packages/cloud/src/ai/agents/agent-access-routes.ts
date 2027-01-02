@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { PrincipalSchema } from "../../contracts/shared";
+import { type Principal, PrincipalSchema } from "../../contracts/shared";
 import { type AuthContext, auth, getLocale, ok, respond, v } from "../../server";
 import { AccessMutationBusyError } from "../../server/services/access";
 import type { AgentCaller } from "./agent-changes";
@@ -8,10 +8,23 @@ import { grantAgentAccess, listAgentGrants, revokeAgentAccess, updateAgentAccess
 import { agentWords } from "./agent-messages";
 import { AGENT_ACCESS_LEVELS } from "./contracts";
 
+/** With its ID as the database writes it, in small letters. So one recipient is never two. */
+const RecipientSchema = PrincipalSchema.transform((principal): Principal => {
+  switch (principal.type) {
+    case "user":
+      return { type: "user", userId: principal.userId.toLowerCase() };
+    case "group":
+      return { type: "group", groupId: principal.groupId.toLowerCase() };
+    case "service_account":
+      return { type: "service_account", serviceAccountId: principal.serviceAccountId.toLowerCase() };
+    default:
+      return principal;
+  }
+});
 const PermissionSchema = z.enum(AGENT_ACCESS_LEVELS);
 /** The `revision` of the last answer. With it a change is refused when somebody else was faster. */
 const expectedRevision = z.string().max(100).optional();
-const GrantSchema = z.object({ principal: PrincipalSchema, permission: PermissionSchema, expectedRevision }).strict();
+const GrantSchema = z.object({ principal: RecipientSchema, permission: PermissionSchema, expectedRevision }).strict();
 const UpdateSchema = z.object({ permission: PermissionSchema, expectedRevision }).strict();
 const RevokeSchema = z.object({ expectedRevision }).strict();
 

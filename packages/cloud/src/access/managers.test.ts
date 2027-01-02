@@ -100,6 +100,14 @@ describe("isManagerEntry", () => {
     }
   });
 
+  test("never counts an account that an application manages, which a list shows as an agent", () => {
+    const account = entry({ type: "service_account", serviceAccountId: "agent" }, "admin", "agent");
+    const shown = { ...account, serviceAccountManagedByApp: true as const };
+    expect(isManagerEntry(account)).toBe(true);
+    expect(isManagerEntry(shown)).toBe(false);
+    expect(removesLastManager([person("qdt"), shown], [shown])).toBe(true);
+  });
+
   test("never counts public access, keys that vanish with their resource or user, or lower levels", () => {
     expect(isManagerEntry(entry({ type: "public" }))).toBe(false);
     for (const kind of ["resource_bound", "user_delegated", "code", undefined] as const) {

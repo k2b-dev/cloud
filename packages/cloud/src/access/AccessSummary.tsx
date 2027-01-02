@@ -3,7 +3,7 @@ import { Show } from "solid-js";
 import { cloudAvatarImage } from "../account/Avatar";
 import { type AccessSummaryProps, createAccessSummary } from "./access-summary";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountKindDisplay, serviceAccountWord } from "./service-account-kind";
 
 /** Faces before "+n", as in the approved mockup. */
 const FACES = 5;
@@ -34,7 +34,7 @@ export function AccessSummary(props: AccessSummaryProps) {
                     src: cloudAvatarImage({ kind: "service_account", userId: principal.serviceAccountId, avatarHash: entry.avatarHash }),
                     icon: `ti ${display?.icon ?? "ti-key"}`,
                     shape: "square" as const,
-                    badge: display?.label,
+                    badge: serviceAccountWord(entry, access()),
                   };
                 })()
               : {}),

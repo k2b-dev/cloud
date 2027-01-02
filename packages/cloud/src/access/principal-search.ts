@@ -45,6 +45,8 @@ export type PrincipalSearchOptions = {
   allowPublic?: boolean;
   allowAuthenticated?: boolean;
   allowServiceAccounts?: boolean;
+  /** Defaults to true: a person finds the accounts of the shared agents that they manage. */
+  allowSharedAgents?: boolean;
   kinds?: readonly ("user" | "group")[];
   serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
@@ -118,6 +120,7 @@ export async function searchPrincipals(
     if (options.allowServiceAccounts !== false && options.serviceAccountOwner) {
       url.searchParams.set("service_account_owner", options.serviceAccountOwner);
     }
+    if (options.allowServiceAccounts !== false && options.allowSharedAgents === false) url.searchParams.set("shared_agents", "false");
     url.searchParams.set("per_page", "10");
     // With a reason for listed principals, the server must return them too, so they can show greyed.
     const excluded = options.takenReason ? [] : (options.existing ?? []);
