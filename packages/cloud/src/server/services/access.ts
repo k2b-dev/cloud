@@ -121,6 +121,8 @@ export type AccessEntry = {
   serviceAccountHandle?: string;
   serviceAccountDescription?: string;
   serviceAccountHref?: string;
+  /** The person who owns the account of a `service_account` principal. Whoever may read the list may read this name. */
+  serviceAccountOwnerName?: string;
 };
 
 export type AccessUserSource =
@@ -227,6 +229,26 @@ const managesOnlyOwnObject = () =>
     message: "This account belongs to an object, so it can manage only this object. Everywhere else it can edit at most.",
   });
 
+/**
+ * The one answer for every account that this caller cannot add, whatever the reason. It must not tell an account that does
+ * not exist from a disabled one or from the account of another person.
+ */
+const accountNotAvailable = () =>
+  fail({
+    code: "ACCOUNT_NOT_AVAILABLE",
+    status: 403,
+    message:
+      "This service account cannot be added here. It does not exist, it is disabled, or it belongs to a person. The account of a person can be added only by that person, and only where the application supports it.",
+  });
+/** Only the person who owns the account reads this. */
+const accountNeedsNoShare = () =>
+  fail({
+    code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON",
+    status: 403,
+    message:
+      "This service account already reaches everything that you reach, so it gets no access of its own. Add an account that has only the access you give it.",
+  });
+
 /** It only proves which app is calling. {@link buildAccessServiceAccountCondition} counts no entry for it. */
 const onlySignsAppIn = () =>
   fail({
@@ -237,14 +259,40 @@ const onlySignsAppIn = () =>
   });
 
 type AccountOwnerRow = {
+  owned_by_user_id: string | null;
   signs_app_in: boolean;
   managed: boolean;
   own_of_person: boolean;
   owned_by_type: string | null;
   owned_by_id: string | null;
 };
-const accountOwnerSql = () => sql`${signInAccountOfAppSql(sql`account`)} AS signs_app_in, account.managed_by_app IS NOT NULL AS managed,
+const accountOwnerSql = () => sql`account.owned_by_user_id, ${signInAccountOfAppSql(sql`account`)} AS signs_app_in,
+  account.managed_by_app IS NOT NULL AS managed,
   account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
+
+/** An account that `requestedBy` may add: one that belongs to no person, or to exactly the person who asks. */
+const addableBy = (requestedBy: AccessSubject | null | undefined) =>
+  sql`(account.owned_by_user_id IS NULL OR account.owned_by_user_id = ${requestedBy?.type === "user" ? requestedBy.userId : null}::uuid)`;
+
+/** The account, kept as it is until the grant is written. Undefined for one that does not exist, is disabled, or is not `among`. */
+const lockActiveAccount = async (serviceAccountId: string, db: AccessDb, among: SQLQuery): Promise<AccountOwnerRow | undefined> => {
+  const [account] = await db<AccountOwnerRow[]>`
+    SELECT ${accountOwnerSql()} FROM auth.service_accounts account
+    WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' AND ${among} FOR SHARE
+  `;
+  return account;
+};
+
+/**
+ * Why `requestedBy` cannot add this account of a person, or null. Only the person who owns it can, signed in or through a
+ * program that has all their rights: for both, the access subject of the request is the person. An account with all rights
+ * of its person and one that Cloud keeps for a person get no share from anybody.
+ */
+const ownerRefusal = (account: AccountOwnerRow, requestedBy: AccessSubject | null | undefined) => {
+  if (account.owned_by_user_id === null) return null;
+  if (requestedBy?.type !== "user" || requestedBy.userId !== account.owned_by_user_id) return accountNotAvailable();
+  return account.own_of_person && !account.managed ? null : accountNeedsNoShare();
+};
 
 /** Why this account cannot get `permission` at `object`, or null. Taking everything away is always possible. */
 const grantRefusal = (account: AccountOwnerRow, permission: PermissionLevel, object: CloudResourceRef | undefined) => {
@@ -301,14 +349,60 @@ const chosenBasis = (serviceAccountId: SQLQuery, resource: ResourceAccess) => sq
     FOR SHARE OF basis
   )`;
 
+/** What a grant to an account of a person needs: both or none. */
+export type OwnAccountGrant = {
+  resourceAccess: ResourceAccess;
+  /**
+   * The `accessSubject` of the request. Only the person who owns the account can add it. `null` if nobody asks, such as
+   * for work of the application itself; then no account of a person can be added.
+   */
+  requestedBy: AccessSubject | null;
+};
+
+type NewAccess = { principal: Principal; permission: PermissionLevel; object?: CloudResourceRef } & (
+  | OwnAccountGrant
+  | { resourceAccess?: undefined; requestedBy?: undefined }
+);
+
+/**
+ * What `createAccess()` decides before it writes: the refusal, or the account that gets the entry, `null` for every other
+ * recipient. A preview of a grant asks this with the parameters of the grant and returns the refusal unchanged.
+ */
+export const checkNewAccess = async (params: NewAccess, db: AccessDb = sql): Promise<Result<AccountOwnerRow | null>> => {
+  const { principal, permission } = params;
+  if (principal.type === "user") {
+    const [user] = await db<{ id: string }[]>`
+      SELECT id FROM auth.users WHERE id = ${principal.userId}::uuid
+    `;
+    return user ? ok(null) : fail(err.notFound("User"));
+  }
+  if (principal.type === "group") {
+    const [group] = await db<{ id: string }[]>`
+      SELECT id FROM auth.groups WHERE id = ${principal.groupId}::uuid
+    `;
+    return group ? ok(null) : fail(err.notFound("Group"));
+  }
+  if (principal.type !== "service_account") return ok(null);
+  const account = await lockActiveAccount(principal.serviceAccountId, db, addableBy(params.requestedBy));
+  if (!account) return accountNotAvailable();
+  // Before every other answer about the account, because those say something about it.
+  const refusal = ownerRefusal(account, params.requestedBy) ?? grantRefusal(account, permission, params.object);
+  if (refusal) return refusal;
+  return account.own_of_person && !params.resourceAccess ? accountNotAvailable() : ok(account);
+};
+
 /**
  * Create a new access entry.
  * Returns the created entry ID.
  *
  * For an account of a person with rights of its own, pass every entry that applies to exactly this object as
- * `resourceAccess`, inherited ones apart. The new entry then rests on the one through which that person manages the
- * object. Without such an entry the grant is refused with `ACCOUNT_OWNER_DOES_NOT_MANAGE`. If the account already has an
- * entry at the object, call `renewAccess()` instead of refusing.
+ * `resourceAccess`, inherited ones apart, and who makes the request as `requestedBy`. The new entry then rests on the one
+ * through which that person manages the object. Without such an entry the grant is refused with
+ * `ACCOUNT_OWNER_DOES_NOT_MANAGE`. If the account already has an entry at the object, call `renewAccess()` instead of
+ * refusing.
+ *
+ * Only the person who owns such an account can add it. Everybody else gets `ACCOUNT_NOT_AVAILABLE`, as for an account that
+ * does not exist or is disabled.
  *
  * An account that belongs to an object may get `admin` only at exactly this object. Name the object of the entry as
  * `object`, the way its accounts are stored. Without it, or at another object, `admin` is refused with
@@ -317,64 +411,28 @@ const chosenBasis = (serviceAccountId: SQLQuery, resource: ResourceAccess) => sq
  * The account with which an app itself signs in gets nothing through shares. Every level except `none` is refused with
  * `ACCOUNT_ONLY_SIGNS_APP_IN`, here, in `renewAccess()` and in `updateAccess()`.
  */
-export const createAccess = async (
-  params: { principal: Principal; permission: PermissionLevel; resourceAccess?: ResourceAccess; object?: CloudResourceRef },
-  db: AccessDb = sql,
-): Promise<Result<{ id: string }>> => {
-  const { principal, permission } = params;
+export const createAccess = async (params: NewAccess, db: AccessDb = sql): Promise<Result<{ id: string }>> => {
+  const { principal, permission, resourceAccess } = params;
+  const checked = await checkNewAccess(params, db);
+  if (!checked.ok) return checked;
 
-  let userId: string | null = null;
-  let groupId: string | null = null;
-  let serviceAccountId: string | null = null;
-  let authenticatedOnly = false;
+  const userId = principal.type === "user" ? principal.userId : null;
+  const groupId = principal.type === "group" ? principal.groupId : null;
+  const serviceAccountId = principal.type === "service_account" ? principal.serviceAccountId : null;
+  const authenticatedOnly = principal.type === "authenticated";
 
-  if (principal.type === "user") {
-    userId = principal.userId;
-    // Verify user exists
-    const [user] = await db<{ id: string }[]>`
-      SELECT id FROM auth.users WHERE id = ${userId}::uuid
-    `;
-    if (!user) {
-      return fail(err.notFound("User"));
-    }
-  } else if (principal.type === "group") {
-    groupId = principal.groupId;
-    // Verify group exists
-    const [group] = await db<{ id: string }[]>`
-      SELECT id FROM auth.groups WHERE id = ${groupId}::uuid
-    `;
-    if (!group) {
-      return fail(err.notFound("Group"));
-    }
-  } else if (principal.type === "service_account") {
-    serviceAccountId = principal.serviceAccountId;
-    const [serviceAccount] = await db<AccountOwnerRow[]>`
-      SELECT ${accountOwnerSql()} FROM auth.service_accounts account
-      WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' FOR SHARE
-    `;
-    if (!serviceAccount) {
-      return fail(err.notFound("Service account"));
-    }
-    const refusal = grantRefusal(serviceAccount, permission, params.object);
-    if (refusal) return refusal;
-    if (serviceAccount.own_of_person) {
-      const { resourceAccess } = params;
-      if (!resourceAccess)
-        return fail(err.badInput("This application cannot share with an account of a person that has rights of its own yet"));
-      const account = sql`${serviceAccountId}::uuid`;
-      const granted = await writeWithBasis(
-        db,
-        (tx) => tx<{ id: string }[]>`
+  if (checked.data?.own_of_person && resourceAccess) {
+    const account = sql`${serviceAccountId}::uuid`;
+    const granted = await writeWithBasis(
+      db,
+      (tx) => tx<{ id: string }[]>`
         WITH ${chosenBasis(account, resourceAccess)}
         INSERT INTO auth.access (service_account_id, permission, basis_id)
         SELECT ${account}, ${permission}::auth.permission_level, chosen.id FROM chosen CROSS JOIN named WHERE named.own_rows IS NOT NULL
         RETURNING id
       `,
-      );
-      return granted?.[0] ? ok({ id: granted[0].id }) : ownerDoesNotManage();
-    }
-  } else if (principal.type === "authenticated") {
-    authenticatedOnly = true;
+    );
+    return granted?.[0] ? ok({ id: granted[0].id }) : ownerDoesNotManage();
   }
   // public: user/group null, authenticated_only false
 
@@ -394,10 +452,10 @@ export const createAccess = async (
 /**
  * Give an entry at rest a new basis and level, when the account of a person with rights of its own is added again and the
  * person manages the object another way now. An entry that still counts stays as it is and answers with a conflict, as for
- * any recipient who already has access. `resourceAccess` as in `createAccess()`.
+ * any recipient who already has access. `resourceAccess`, `requestedBy` and the refusals as in `createAccess()`.
  */
 export const renewAccess = async (
-  params: { id: string; permission: PermissionLevel; resourceAccess: ResourceAccess },
+  params: { id: string; permission: PermissionLevel } & OwnAccountGrant,
   db: AccessDb = sql,
 ): Promise<Result<void>> => {
   const { own, inherited } = params.resourceAccess;
@@ -407,9 +465,12 @@ export const renewAccess = async (
     FROM auth.access a LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id WHERE a.id = ${params.id}::uuid
   `;
   if (entry?.signs_app_in) return params.permission === "none" ? updateAccess({ id: params.id, permission: "none" }, db) : onlySignsAppIn();
-  if (params.permission === "admin") return fail(ownAccountCannotManage());
   if (!entry) return fail(err.notFound("Access entry"));
-  if (!entry.at_rest) return fail(err.conflict("This account already has access"));
+  if (!entry.at_rest || !entry.service_account_id) return fail(err.conflict("This account already has access"));
+  const account = await lockActiveAccount(entry.service_account_id, db, addableBy(params.requestedBy));
+  const notByThisPerson = account ? ownerRefusal(account, params.requestedBy) : accountNotAvailable();
+  if (notByThisPerson) return notByThisPerson;
+  if (params.permission === "admin") return fail(ownAccountCannotManage());
   const renewed = await writeWithBasis(
     db,
     (tx) => tx`
@@ -557,16 +618,28 @@ export class AccessMutationBusyError extends HTTPException {
  * ordinary request budget (or the caller's shorter timeout). Identity row
  * contention still aborts immediately to avoid account-deletion cascade inversions.
  */
-export const lockAccessMutationAuthority = (params: AccessMutation, db: AccessDb): Promise<boolean> => retainAuthority(params, db, false);
+export const lockAccessMutationAuthority = (params: AccessMutation, db: AccessDb): Promise<boolean> =>
+  retainAuthority(params, db, { recipients: addableBy(params.subject) });
+
+/** The same for a change of this service account itself, such as its name or its key. */
+export const lockAccountChangeAuthority = (
+  { subject, serviceAccountId }: { subject: AccessSubject; serviceAccountId: string },
+  db: AccessDb,
+): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db);
 
 /** The same for a person who deletes this service account in the transaction. */
 export const lockAccountDeletionAuthority = (
   { subject, serviceAccountId }: { subject: Extract<AccessSubject, { type: "user" }>; serviceAccountId: string },
   db: AccessDb,
-): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db, true);
+): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db, { deletesAccount: true });
 
 type AccessMutation = { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery };
-const retainAuthority = async (params: AccessMutation, db: AccessDb, deletesAccount: boolean): Promise<boolean> => {
+const retainAuthority = async (
+  params: AccessMutation,
+  db: AccessDb,
+  /** `recipients`: which accounts `principal` may name. */
+  { deletesAccount = false, recipients = sql`TRUE` }: { deletesAccount?: boolean; recipients?: SQLQuery } = {},
+): Promise<boolean> => {
   try {
     await lockAccessDirectory(db, deletesAccount);
 
@@ -576,17 +649,16 @@ const retainAuthority = async (params: AccessMutation, db: AccessDb, deletesAcco
           { service_account_id: string | null; user_id: string | null }[]
         >`SELECT service_account_id, user_id FROM auth.access WHERE id = ${accessId}::uuid`
       : [];
-    const accountIds = uniqueIds([
-      subject?.type === "service_account" ? subject.serviceAccountId : (subject?.delegatedByServiceAccountId ?? ""),
-      principal?.type === "service_account" ? principal.serviceAccountId : (entry?.service_account_id ?? ""),
-    ]);
-    const accounts = accountIds.length
-      ? await db<
-          { id: string; status: string; owned_by_user_id: string | null; account_access: string }[]
-        >`SELECT id, status, owned_by_user_id, account_access FROM auth.service_accounts
-          WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) ORDER BY id FOR SHARE NOWAIT`
-      : [];
     const subjectAccountId = subject?.type === "service_account" ? subject.serviceAccountId : subject?.delegatedByServiceAccountId;
+    const recipientId = principal?.type === "service_account" ? principal.serviceAccountId : null;
+    const kept = uniqueIds([subjectAccountId ?? "", recipientId ? "" : (entry?.service_account_id ?? "")]);
+    const accounts =
+      kept.length || recipientId
+        ? await db<
+            { id: string; status: string; owned_by_user_id: string | null; account_access: string }[]
+          >`SELECT id, status, owned_by_user_id, account_access FROM auth.service_accounts account
+          WHERE id = ANY(${toPgUuidArray(kept)}::uuid[]) OR (id = ${recipientId}::uuid AND ${recipients}) ORDER BY id FOR SHARE NOWAIT`
+        : [];
     if (subjectAccountId && !accounts.some((account) => account.id === subjectAccountId && account.status === "active")) return false;
     const userIds = uniqueIds([
       subject?.type === "user" ? subject.userId : "",

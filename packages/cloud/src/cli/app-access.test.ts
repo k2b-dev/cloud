@@ -116,7 +116,7 @@ test("the list says when an entry does not count now", async () => {
   const hidden: AccessEntry = { ...resting, serviceAccountKind: "resource_bound" };
   const [without, ...rest] = await listed([entry, hidden]);
   expect(without).toHaveLength(1);
-  expect(rest).toEqual([]);
+  expect(rest).toEqual([expect.stringMatching(/^1 entry of a service account .* is not shown\./)]);
   const all = await listed([entry, hidden], "en", { "include-service-accounts": true });
   expect(all[0]).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
   expect(all[1]).toBe(accessMessages.resolve(["en"]).t.atRest);
