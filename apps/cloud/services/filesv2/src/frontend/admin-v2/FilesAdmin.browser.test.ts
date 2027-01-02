@@ -168,16 +168,17 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   },
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
-    // Each account has the icon and the word that it has where somebody picks it.
-    for (const [name, icon, word] of [
-      ["Rechnungs-Agent", "robot", "Dienstkonto"],
-      ["Empfang", "robot", "Agent"],
-      ["Etiketten", "code", "Dienstkonto"],
+    // Each account has the picture or sign and the word that it has where somebody picks it.
+    for (const [name, face, word] of [
+      ["Rechnungs-Agent", ".k2-av", "Dienstkonto"],
+      ["Empfang", ".k2-av", "Agent"],
+      ["Etiketten", ".k2-mk .ti-code", "Dienstkonto"],
     ] as const) {
       const row = page.locator(".fa-grow").filter({ hasText: name });
       expect(await row.locator(".fa-word").innerText()).toBe(word);
-      expect(await row.locator(`.ti-${icon}`).count()).toBe(1);
+      expect(await row.locator(face).count()).toBe(1);
     }
+    expect(await page.locator(".fa-grow").filter({ hasText: "Buchhaltung" }).locator(".k2-mk .ti-users-group").count()).toBe(1);
   },
   fehler: async (page) => {
     await page.getByText("Filegate ist gerade nicht erreichbar.").waitFor({ state: "visible" });

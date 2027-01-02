@@ -1,4 +1,5 @@
 import { accessMemberEntries } from "@k2b/cloud/access/members";
+import { principalFace } from "@k2b/cloud/access/v2";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { personColor } from "@k2b/ui";
@@ -16,6 +17,7 @@ import {
   Icon,
   Illustration,
   Input,
+  Mark,
   Menu,
   type MenuEntry,
   type NavProps,
@@ -45,10 +47,16 @@ import { useStateMessages } from "../state-messages";
 import { downloadEntry, fullPath, storageActions } from "./actions";
 import { fileMark, State } from "./drawing";
 import { type AdminClock, initials, useAdminFormat } from "./format";
-import { createMachines, type MachinesData } from "./Machines";
+import { createMachines, type MachineGrant, type MachinesData } from "./Machines";
 import { filesAdminMessages } from "./messages";
 import { createStoragePages } from "./storage-pages";
 import Versions from "./Versions";
+
+/** Who a permission belongs to, with the same picture or sign as in the picker that granted it. */
+const GrantFace = (props: { entry: MachineGrant; name: string }) => {
+  const face = principalFace(props.entry.principal, props.name, props.entry);
+  return "avatar" in face ? <Avatar {...face.avatar} decorative /> : <Mark {...face.mark} />;
+};
 
 export type StoragesData = {
   location: AdminLocation;
@@ -815,23 +823,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                     <For each={machineGrants()?.items ?? []}>
                                       {(entry) => (
                                         <div class="fa-grow">
-                                          <span
-                                            class="fa-sign"
-                                            data-kind={entry.principal.type === "service_account" ? "bot" : undefined}
-                                            aria-hidden="true"
-                                          >
-                                            <Icon
-                                              name={
-                                                entry.principal.type === "service_account"
-                                                  ? entry.serviceAccountKind === "code"
-                                                    ? "code"
-                                                    : "robot"
-                                                  : entry.principal.type === "group"
-                                                    ? "users"
-                                                    : "user"
-                                              }
-                                            />
-                                          </span>
+                                          <GrantFace entry={entry} name={entry.displayName ?? t().unknownAccount} />
                                           <span class="fa-trunc">{entry.displayName ?? t().unknownAccount}</span>
                                           {/* what the picker says about it, such as "Agent" */}
                                           <Show when={accessMemberEntries([entry], { locale: locale() })[0]?.detail}>
