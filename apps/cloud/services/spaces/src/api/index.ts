@@ -3,14 +3,11 @@ import { AccessMemberSchema, PaginationQuerySchema, parsePagination, toAccessMem
 import {
   type AccessSubject,
   type AuthContext,
-  actorCredentialScopeCeiling,
   auth,
   contentDisposition,
-  expectUserBackedActor,
   getDateConfig,
   getLocale,
   getTimeZone,
-  hasPermission,
   jsonResponse,
   middleware,
   rateLimit,
@@ -19,7 +16,7 @@ import {
   userFromActor,
   v,
 } from "@k2b/cloud/server";
-import { coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { coreSettings } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
@@ -119,22 +116,21 @@ import {
 } from "../frontend/[id]/_components/workspace/workspace-types";
 import { CreateEventInvitationDraftInputSchema, EventInvitationContextSchema, EventInvitationDraftSchema } from "../integration";
 import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
-import { openSpace, type SpaceMinimum, spaceMember, spaceRequest } from "../permissions";
+import { openSpace, type SpaceMinimum, signInAllows, spaceMember, spaceRequest } from "../permissions";
 import { myTasksMessages } from "../pwa/messages";
 import { RecurrenceRemovalSchema, RemoveRecurrenceSchema } from "../recurrence-contracts";
 import { spacesService } from "../service";
-import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
 import { InvalidActivityCursorError } from "../service/activity";
 import { authorizedSpace } from "../service/authorized-space";
 import { resolveByteRange } from "../service/byte-range";
 import { loadCalendarEvents, loadCalendarSources } from "../service/calendar-view";
 import type { BoardOrderEntry } from "../service/columns";
-import type { CommentAuthor } from "../service/comments";
 import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
 import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } from "../service/overview";
+import { actingAccount, readerOf, type SpaceAccount, type SpaceReader } from "../service/people";
 import {
   projectCalendarItems,
   projectColumns,
@@ -155,7 +151,6 @@ import {
   resolvePublicIds,
   resolveSpacePublicIds,
 } from "../service/public-resources";
-import type { ReactionViewer } from "../service/reactions";
 import * as taskWork from "../service/task-work";
 import { WORMHOLE_DESTINATION_PAGE } from "../service/wormholes";
 import { isTaskOverdue } from "../task-overdue";
@@ -319,102 +314,24 @@ const parseUuidCsv = (value: string | undefined, label: string): Result<string[]
   return ok(parsed.data);
 };
 
-const getUserBackedActor = (c: Context<AuthContext>): User | null => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
+/** The person whose rights apply: in the browser and in every program with all their rights. */
+const getPerson = (c: Context<AuthContext>): User | null => auth.getCaller(c).person;
+
+const requirePerson = (c: Context<AuthContext>): Result<User> => {
+  const person = getPerson(c);
+  if (!person) return fail(err.forbidden("This endpoint requires a person or a program with all rights of a person"));
+  return ok(person);
 };
 
-const getSpaceActivityActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user"
-    ? ({ kind: "user", id: actor.user.id } as const)
-    : ({ kind: "service_account", id: actor.serviceAccount.id } as const);
-};
+/** The account that acts. Everything new stores it, so a history can name the program too. */
+const getActingAccount = (c: Context<AuthContext>): SpaceAccount => actingAccount(auth.getAuthority(c));
 
-const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-  return ok(user);
-};
+/** Whose tasks, comments and reactions the request reads and changes. */
+const getReader = (c: Context<AuthContext>): SpaceReader => readerOf(c.get("accessSubject"), getLocale(c));
 
-/** Comments are written by the user behind the request or by a standalone or agent account under its own name. */
-const getCommentAuthor = (c: Context<AuthContext>): Result<CommentAuthor> => {
-  const user = getUserBackedActor(c);
-  if (user) return ok({ kind: "user", id: user.id });
-  const actor = c.get("actor");
-  if (actor.kind === "service_account" && serviceAccountUsesOwnGrants(actor.serviceAccount.kind)) {
-    return ok({ kind: "service_account", id: actor.serviceAccount.id });
-  }
-  return fail(err.forbidden("This endpoint requires a user-backed actor"));
-};
-
-/** Reads personalize reactions for the account behind the call, also for accounts that cannot react. */
-const getReactionViewer = (c: Context<AuthContext>): ReactionViewer => {
-  const user = getUserBackedActor(c);
-  if (user) return { kind: "user", id: user.id };
-  const actor = c.get("actor");
-  return actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id };
-};
-
-const getSpaceAccessSubject = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
-  const accessSubject = c.get("accessSubject");
-  const actor = c.get("actor");
-  const serviceAccount = actor.kind === "service_account" ? actor.serviceAccount : null;
-  return {
-    user,
-    subject: accessSubject,
-    serviceAccount,
-    credentialCeiling: actorCredentialScopeCeiling(actor, null),
-  };
-};
-
-type ScopedSpaceAccess = {
-  subject: AccessSubject;
-  boundSpaceId: string | null;
-};
-
-const getScopedSpaceAccess = (c: Context<AuthContext>): Result<ScopedSpaceAccess> => {
-  const subject = getSpaceAccessSubject(c);
-
-  if (subject.serviceAccount?.kind === "resource_bound") {
-    if (
-      subject.serviceAccount.appId !== SPACES_APP_ID ||
-      subject.serviceAccount.resourceType !== SPACE_RESOURCE_TYPE ||
-      !isSpaceResourceId(subject.serviceAccount.resourceId)
-    ) {
-      return fail(err.forbidden("Access denied"));
-    }
-
-    if (!hasPermission(subject.credentialCeiling, "read")) {
-      return fail(err.forbidden("Access denied"));
-    }
-
-    return ok({
-      subject: subject.subject,
-      boundSpaceId: subject.serviceAccount.resourceId,
-    });
-  }
-
-  // A standalone or agent account acts under its own grants, capped by its credential scopes.
-  if (subject.serviceAccount && serviceAccountUsesOwnGrants(subject.serviceAccount.kind)) {
-    if (
-      subject.subject.type !== "service_account" ||
-      subject.subject.serviceAccountId !== subject.serviceAccount.id ||
-      !hasPermission(subject.credentialCeiling, "read")
-    ) {
-      return fail(err.forbidden("Access denied"));
-    }
-    return ok({ subject: subject.subject, boundSpaceId: null });
-  }
-
-  if (subject.subject.type !== "user") return fail(err.forbidden("Access denied"));
-
-  return ok({
-    subject: subject.subject,
-    boundSpaceId: null,
-  });
-};
+/** Whose access entries count for a read across Spaces, once the sign-in allows to read at all. */
+const getReadingSubject = (c: Context<AuthContext>): Result<AccessSubject> =>
+  signInAllows(auth.getAuthority(c), "read") ? ok(c.get("accessSubject")) : fail(err.forbidden("Access denied"));
 
 const mailIntegrationRequest = (c: Context<AuthContext>) => ({
   cookie: c.req.header("Cookie"),
@@ -430,7 +347,6 @@ const mailIntegrationRequest = (c: Context<AuthContext>) => ({
  * Global roles never imply resource access; recovery operations use adminApp.
  */
 const checkSpaceAccess = async <L extends SpaceMinimum>(c: Context<AuthContext>, shortId: string, requiredLevel: L) => {
-  const subject = getSpaceAccessSubject(c);
   const spaceId = await resolvePublicId("spaces", shortId);
   if (!spaceId) {
     return {
@@ -461,7 +377,7 @@ const checkSpaceAccess = async <L extends SpaceMinimum>(c: Context<AuthContext>,
     };
   }
 
-  return { space, proof: access.proof, internalId: access.spaceId, permission: access.permission, user: subject.user };
+  return { space, proof: access.proof, internalId: access.spaceId, permission: access.permission, user: getPerson(c) };
 };
 
 const requireExistingSpace = async (c: Context<AuthContext>, shortId: string) => {
@@ -486,12 +402,13 @@ const respondMessage = async (c: Context, resultPromise: Promise<Result<void> | 
 };
 
 /**
- * Ensures an item exists and belongs to the requested space before mutation handlers run.
+ * Ensures an item exists and belongs to the requested space before mutation handlers run. A route that answers with
+ * the item names its viewer.
  */
-const requireItemInSpace = async (spaceId: string, itemShortId: string, viewer?: ReactionViewer) => {
+const requireItemInSpace = async (spaceId: string, itemShortId: string, viewer?: SpaceReader) => {
   const itemId = await resolvePublicId("items", itemShortId);
   if (!itemId) return fail(err.notFound("Item"));
-  const item = await spacesService.item.get({ id: itemId, viewer });
+  const item = await spacesService.item.get({ id: itemId, ...(viewer ? { viewer } : { locale: null }) });
   if (!item || item.spaceId !== spaceId) {
     return fail(err.notFound("Item"));
   }
@@ -617,7 +534,7 @@ const app = new Hono<AuthContext>()
     }),
     async (c) => {
       const internalId = await resolvePublicId("items", c.req.param("itemId") ?? "");
-      const item = internalId ? await spacesService.item.get({ id: internalId, viewer: getReactionViewer(c) }) : null;
+      const item = internalId ? await spacesService.item.get({ id: internalId, viewer: getReader(c) }) : null;
       const [projected] = item ? await projectItems([item]) : [];
       // An unreadable item is reported as missing so its ID does not reveal that it exists.
       if (!projected || (await checkSpaceAccess(c, projected.spaceId, "read")).error) return respond(c, fail(err.notFound("Item")));
@@ -645,7 +562,7 @@ const app = new Hono<AuthContext>()
       const query = c.req.valid("query");
       const locale = getLocale(c);
       const text = (value: CloudCliText) => localizeCloudCliText(locale, value);
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       // These messages are already in the request locale; mark them so they are not replaced.
       const localized = (result: Parameters<typeof respond>[1]) => {
@@ -655,7 +572,7 @@ const app = new Hono<AuthContext>()
 
       let spaceShortId = ResourceShortIdSchema.safeParse(query.space).success ? query.space : null;
       if (!spaceShortId || !(await resolvePublicId("spaces", spaceShortId))) {
-        const spaces = await spacesService.space.list({ subject: access.data.subject, boundSpaceId: access.data.boundSpaceId });
+        const spaces = await spacesService.space.list({ subject: access.data });
         const matches = spaces.items.filter((space) => space.name === query.space);
         if (matches.length === 0)
           return localized(
@@ -717,7 +634,7 @@ const app = new Hono<AuthContext>()
             ),
           }),
         );
-      const item = await spacesService.item.get({ id: matches[0]!.id, viewer: getReactionViewer(c) });
+      const item = await spacesService.item.get({ id: matches[0]!.id, viewer: getReader(c) });
       if (!item) return respond(c, fail(err.notFound("Item")));
       return respond(c, ok({ space: projectedSpace!, item: (await projectItems([item]))[0]! }));
     },
@@ -728,7 +645,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "Load the selected overview work view",
-      description: "Load selected work and counters for an unbound user-backed actor, using the same permission checks as SSR.",
+      description: "Load the selected work and the counters of the current account, using the same permission checks as SSR.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(OverviewWorkSchema, "Selected overview work"),
@@ -749,17 +666,15 @@ const app = new Hono<AuthContext>()
       }),
     ),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
       const query = c.req.valid("query");
       return respond(
         c,
         ok(
           await loadOverviewWork({
-            userId: user.data.id,
+            reader: getReader(c),
+            readOnly: !signInAllows(auth.getAuthority(c), "write"),
             view: query.view,
             kinds: query.kinds,
             dateConfig: getDateConfig(c),
@@ -784,12 +699,9 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
-      const counts = await loadOverviewCounts({ userId: user.data.id, dateConfig: getDateConfig(c) });
+      const counts = await loadOverviewCounts({ reader: getReader(c), dateConfig: getDateConfig(c) });
       c.header("Cache-Control", "private, no-store");
       const { t } = myTasksMessages.resolve([getLocale(c)]);
       return respond(c, ok({ count: counts.mine, text: t.summary(counts) }));
@@ -812,13 +724,10 @@ const app = new Hono<AuthContext>()
     }),
     v("query", z.object({ open: ResourceShortIdSchema.optional().describe("The Space the page shows, listed wherever it stands") })),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
       const sidebar = await loadSpacesSidebar({
-        userId: user.data.id,
+        reader: getReader(c),
         cookieHeader: c.req.header("Cookie"),
         dateConfig: getDateConfig(c),
         openSpaceId: c.req.valid("query").open,
@@ -843,12 +752,13 @@ const app = new Hono<AuthContext>()
     }),
     v("query", OverviewSpacesQuerySchema),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
       const query = c.req.valid("query");
+      const mayWrite = signInAllows(auth.getAuthority(c), "write");
+      if (query.write === "true" && !mayWrite) return respond(c, ok({ spaces: [], more: 0 }));
       const page = await spacesService.space.listWithPermission({
-        subject: access.data.subject,
+        subject: access.data,
         requiredLevel: query.write === "true" ? "write" : "read",
         query: query.q,
         pagination: { page: 1, perPage: SIDEBAR_SPACES },
@@ -858,7 +768,12 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
-          spaces: spaces.map((space) => ({ id: space.id, name: space.name, color: space.color, canWrite: space.permission !== "read" })),
+          spaces: spaces.map((space) => ({
+            id: space.id,
+            name: space.name,
+            color: space.color,
+            canWrite: mayWrite && space.permission !== "read",
+          })),
           more: Math.max(0, page.total - spaces.length),
         }),
       );
@@ -880,14 +795,14 @@ const app = new Hono<AuthContext>()
     }),
     v("query", OverviewActivityQuerySchema),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       try {
         const page = await spacesService.activity.list({
-          subject: access.data.subject,
-          boundSpaceId: access.data.boundSpaceId,
+          subject: access.data,
           cursor: c.req.valid("query").cursor,
           limit: c.req.valid("query").limit,
+          locale: getLocale(c),
         });
         return respond(
           c,
@@ -923,11 +838,10 @@ const app = new Hono<AuthContext>()
     }),
     v("query", OverviewSearchQuerySchema),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       const hits = await spacesService.item.searchAcross({
-        subject: access.data.subject,
-        boundSpaceId: access.data.boundSpaceId,
+        subject: access.data,
         query: c.req.valid("query").q,
         kinds: "all",
         limit: c.req.valid("query").limit,
@@ -954,7 +868,7 @@ const app = new Hono<AuthContext>()
     }),
     v("query", WorkspaceViewQuerySchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
       const { href, from, to, includeTray } = c.req.valid("query");
       const target = parseSpacesWorkspaceHref(href);
@@ -1000,7 +914,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
 
       const spaceShortId = c.req.param("id") ?? "";
@@ -1036,7 +950,7 @@ const app = new Hono<AuthContext>()
     }),
     v("query", RecurringOccurrenceQuerySchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
       const spaceId = await resolvePublicId("spaces", c.req.param("id") ?? "");
       const itemId = await resolvePublicId("items", c.req.param("itemId") ?? "");
@@ -1118,7 +1032,7 @@ const app = new Hono<AuthContext>()
         spacesService.item.checklist.create({
           itemId: item.data.id,
           data: c.req.valid("json"),
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
         }),
       );
     },
@@ -1146,7 +1060,7 @@ const app = new Hono<AuthContext>()
           itemId: item.data.id,
           id: entryId,
           data: c.req.valid("json"),
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
         }),
       );
     },
@@ -1170,7 +1084,7 @@ const app = new Hono<AuthContext>()
       const result = await spacesService.item.checklist.remove({
         itemId: item.data.id,
         id: entryId,
-        actor: getSpaceActivityActor(c),
+        actor: getActingAccount(c),
       });
       return respond(c, result.ok ? ok({ deleted: true }) : result);
     },
@@ -1259,7 +1173,7 @@ const app = new Hono<AuthContext>()
             mimeType: file.type || "application/octet-stream",
             content: new Uint8Array(await file.arrayBuffer()),
             userId: access.user?.id ?? null,
-            actor: getSpaceActivityActor(c),
+            actor: getActingAccount(c),
           }),
         );
       } catch (error) {
@@ -1349,7 +1263,7 @@ const app = new Hono<AuthContext>()
           shortId: c.req.param("attachmentId") ?? "",
           itemId: item.data.id,
           spaceId: access.internalId!,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
         }),
         "attachmentDeleted",
       );
@@ -1624,11 +1538,10 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       const result = await spacesService.space.list({
-        subject: access.data.subject,
-        boundSpaceId: access.data.boundSpaceId,
+        subject: access.data,
       });
       return respond(c, ok(await projectSpaces(result.items)));
     },
@@ -1652,14 +1565,15 @@ const app = new Hono<AuthContext>()
     }),
     v("json", CreateSpaceSchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
       const user = userResult.data;
+      if (!signInAllows(auth.getAuthority(c), "write")) return respond(c, fail(err.forbidden("Access denied")));
       const data = c.req.valid("json");
       return respond(
         c,
         projectMutation(
-          spacesService.space.create({ data, creatorId: user.id, actor: getSpaceActivityActor(c), locale: getLocale(c) }),
+          spacesService.space.create({ data, creatorId: user.id, actor: getActingAccount(c), locale: getLocale(c) }),
           projectSpaces,
         ),
       );
@@ -1716,7 +1630,7 @@ const app = new Hono<AuthContext>()
 
       const { proof, error } = await checkSpaceAccess(c, id, "write");
       if (error) return error;
-      return respond(c, projectMutation(authorizedSpace.update(proof!, { data, actor: getSpaceActivityActor(c) }), projectSpaces));
+      return respond(c, projectMutation(authorizedSpace.update(proof!, { data, actor: getActingAccount(c) }), projectSpaces));
     },
   )
 
@@ -2482,7 +2396,7 @@ const app = new Hono<AuthContext>()
       const { internalId: spaceId, error } = await checkSpaceAccess(c, spaceShortId, "read");
       if (error) return error;
 
-      const result = await spacesService.item.list({ spaceId: spaceId!, includeCompleted, viewer: getReactionViewer(c) });
+      const result = await spacesService.item.list({ spaceId: spaceId!, includeCompleted, viewer: getReader(c) });
       return respond(c, ok(await projectItems(result.items)));
     },
   )
@@ -2505,11 +2419,8 @@ const app = new Hono<AuthContext>()
     }),
     v("json", ItemFilterSchema),
     async (c) => {
-      const user = getUserBackedActor(c);
       const spaceShortId = c.req.param("id") ?? "";
       const filter = c.req.valid("json");
-      if (filter.assignedTo === "me" && !user) return respond(c, fail(err.forbidden("The me filter requires a user-backed actor")));
-
       const { internalId: spaceId, error } = await checkSpaceAccess(c, spaceShortId, "read");
       if (error) return error;
       const resolvedFilter = await resolveItemFilter(spaceId!, filter);
@@ -2518,8 +2429,7 @@ const app = new Hono<AuthContext>()
       const result = await spacesService.item.listFiltered({
         spaceId: spaceId!,
         filter: resolvedFilter.data,
-        currentUserId: user?.id,
-        viewer: getReactionViewer(c),
+        viewer: getReader(c),
         dateConfig,
       });
       const publicResult = await projectItemListResult(result, filter.groupBy);
@@ -2599,7 +2509,7 @@ const app = new Hono<AuthContext>()
       if (data.requestKey) {
         const replay = await authorizedSpace.replayCreate(proof!, {
           data,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           access: auth.getAuthority(c),
         });
         if (!replay.ok) return respond(c, replay);
@@ -2614,7 +2524,7 @@ const app = new Hono<AuthContext>()
           publicRequest: data,
           createdBy: user?.id ?? null,
           dateConfig: getDateConfig(c),
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           access: auth.getAuthority(c),
         }),
       );
@@ -2641,7 +2551,7 @@ const app = new Hono<AuthContext>()
 
       const { internalId: spaceId, error } = await checkSpaceAccess(c, spaceShortId, "read");
       if (error) return error;
-      const item = await requireItemInSpace(spaceId!, itemId, getReactionViewer(c));
+      const item = await requireItemInSpace(spaceId!, itemId, getReader(c));
       if (!item.ok) return respond(c, item);
       return respond(c, ok((await projectItems([item.data]))[0]!));
     },
@@ -2686,7 +2596,8 @@ const app = new Hono<AuthContext>()
             id: itemCheck.data.id,
             data: resolvedData.data,
             dateConfig: getDateConfig(c),
-            actor: getSpaceActivityActor(c),
+            locale: getLocale(c),
+            actor: getActingAccount(c),
             access: auth.getAuthority(c),
           }),
           projectItems,
@@ -2770,7 +2681,7 @@ const app = new Hono<AuthContext>()
           id: itemCheck.data.id,
           data,
           access: spaceRequest(c).authority,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           dateConfig: getDateConfig(c),
         }),
       );
@@ -2805,7 +2716,7 @@ const app = new Hono<AuthContext>()
         authorizedSpace.removeItem(proof!, {
           id: itemCheck.data.id,
           access: spaceRequest(c).authority,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           dateConfig: getDateConfig(c),
         }),
         "itemDeleted",
@@ -2858,7 +2769,8 @@ const app = new Hono<AuthContext>()
             completed,
             claimId,
             force,
-            actor: getSpaceActivityActor(c),
+            locale: getLocale(c),
+            actor: getActingAccount(c),
           }),
           projectItems,
         ),
@@ -2897,7 +2809,7 @@ const app = new Hono<AuthContext>()
           itemId: item.data.id,
           wormholeId,
           actor: spaceRequest(c),
-          workActor: getSpaceActivityActor(c),
+          workActor: getActingAccount(c),
           claimId,
           force,
         });
@@ -2970,8 +2882,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "Claim task work",
-      description:
-        "Claim an open task. Claiming as a person or a service account other than a personal automation key also assigns you to the task.",
+      description: "Claim an open task. Claiming also assigns the task to you; a program with all rights of a person assigns that person.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(TaskWorkSchema, "Updated task work"),
@@ -2989,7 +2900,7 @@ const app = new Hono<AuthContext>()
         taskWork.change({
           itemId: item.data.id,
           spaceId: access.internalId!,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           authority: auth.getAuthority(c),
           operation: "claim",
           ...c.req.valid("json"),
@@ -3021,7 +2932,7 @@ const app = new Hono<AuthContext>()
         taskWork.change({
           itemId: item.data.id,
           spaceId: access.internalId!,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           authority: auth.getAuthority(c),
           operation: "release",
           ...c.req.valid("json"),
@@ -3051,7 +2962,7 @@ const app = new Hono<AuthContext>()
         taskWork.change({
           itemId: item.data.id,
           spaceId: access.internalId!,
-          actor: getSpaceActivityActor(c),
+          actor: getActingAccount(c),
           authority: auth.getAuthority(c),
           operation: "progress",
           ...c.req.valid("json"),
@@ -3151,7 +3062,8 @@ const app = new Hono<AuthContext>()
             commit,
             claimId,
             force,
-            actor: getSpaceActivityActor(c),
+            locale: getLocale(c),
+            actor: getActingAccount(c),
           }),
           projectItems,
         ),
@@ -3182,7 +3094,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
 
       const { proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
@@ -3210,7 +3122,7 @@ const app = new Hono<AuthContext>()
     }),
     v("json", CreateSpaceApiKeySchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
       const user = userResult.data;
       const data = c.req.valid("json");
@@ -3247,7 +3159,7 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
+      const userResult = requirePerson(c);
       if (!userResult.ok) return respond(c, userResult);
       const user = userResult.data;
       const credentialId = c.req.param("credentialId") ?? "";
@@ -3648,7 +3560,7 @@ const adminApp = new Hono<AuthContext>()
     async (c) => {
       const { internalId: spaceId, error } = await requireExistingSpace(c, c.req.param("id") ?? "");
       if (error) return error;
-      return respondMessage(c, spacesService.space.remove({ id: spaceId!, actorId: expectUserBackedActor(c).id }), "spaceDeleted");
+      return respondMessage(c, spacesService.space.remove({ id: spaceId!, actorId: getPerson(c)?.id }), "spaceDeleted");
     },
   );
 
@@ -3668,7 +3580,8 @@ const calendarApp = new Hono<AuthContext>()
     describeRoute({
       tags: ["Calendar"],
       summary: "List Cloud calendar sources",
-      description: "List calendars offered to an unbound user-backed actor by their discoverable apps.",
+      description:
+        "List the calendars that discoverable apps offer to a person, in the browser or through a program with all their rights.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(CalendarSourcesResponseSchema, "Calendar sources"),
@@ -3677,10 +3590,9 @@ const calendarApp = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("The calendar view requires an unbound user-backed actor")));
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       try {
         return respond(c, ok({ sources: await loadCalendarSources(c, { deadlineMs: 10_000 }) }));
@@ -3709,10 +3621,9 @@ const calendarApp = new Hono<AuthContext>()
       message: "Provide from and to with explicit offsets and at most 42 elapsed days",
     })),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
-      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("The calendar view requires an unbound user-backed actor")));
-      const user = requireUserBackedActor(c);
+      const user = requirePerson(c);
       if (!user.ok) return respond(c, user);
       const { from, to } = c.req.valid("query");
       const range = CalendarRangeSchema.safeParse({ from, to });
@@ -3751,12 +3662,12 @@ const calendarApp = new Hono<AuthContext>()
     }),
     v("query", CalendarQuerySchema),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       const { from, to } = c.req.valid("query");
 
       const result = await spacesService.item.calendar.list({
-        ...access.data,
+        subject: access.data,
         from,
         to,
         // An all-day deadline is a day in the reader's timezone, not the server's.
@@ -3780,14 +3691,14 @@ const calendarApp = new Hono<AuthContext>()
     }),
     v("query", OverlapQuerySchema),
     async (c) => {
-      const access = getScopedSpaceAccess(c);
+      const access = getReadingSubject(c);
       if (!access.ok) return respond(c, access);
       const { from, to, excludeItemId } = c.req.valid("query");
       const internalExcludeItemId = excludeItemId ? ((await resolvePublicId("items", excludeItemId)) ?? undefined) : undefined;
       if (excludeItemId && !internalExcludeItemId) return respond(c, fail(err.notFound("Item")));
 
       const result = await spacesService.item.calendar.checkOverlap({
-        ...access.data,
+        subject: access.data,
         from,
         to,
         excludeItemId: internalExcludeItemId,
@@ -3887,9 +3798,16 @@ function discussionRoutes() {
           if (error) return error;
           const item = await requireItemInSpace(spaceId!, itemId);
           if (!item.ok) return respond(c, item);
-          const actor = getCommentAuthor(c);
-          if (!actor.ok) return respond(c, actor);
-          return respond(c, spacesService.item.reactions.add({ itemId: item.data.id, spaceId: spaceId!, emoji, actor: actor.data }));
+          return respond(
+            c,
+            spacesService.item.reactions.add({
+              itemId: item.data.id,
+              spaceId: spaceId!,
+              emoji,
+              actor: getActingAccount(c),
+              reader: getReader(c),
+            }),
+          );
         },
       )
 
@@ -3916,9 +3834,16 @@ function discussionRoutes() {
           if (error) return error;
           const item = await requireItemInSpace(spaceId!, itemId);
           if (!item.ok) return respond(c, item);
-          const actor = getCommentAuthor(c);
-          if (!actor.ok) return respond(c, actor);
-          return respond(c, spacesService.item.reactions.remove({ itemId: item.data.id, spaceId: spaceId!, emoji, actor: actor.data }));
+          return respond(
+            c,
+            spacesService.item.reactions.remove({
+              itemId: item.data.id,
+              spaceId: spaceId!,
+              emoji,
+              actor: getActingAccount(c),
+              reader: getReader(c),
+            }),
+          );
         },
       )
 
@@ -3946,11 +3871,10 @@ function discussionRoutes() {
           const itemCheck = await requireItemInSpace(spaceId!, itemId);
           if (!itemCheck.ok) return respond(c, itemCheck);
 
-          const user = getUserBackedActor(c);
           const result = await spacesService.comment.list({
             itemId: itemCheck.data.id,
             recurrenceId: c.req.valid("query").recurrence_id,
-            viewerUserId: user?.id ?? null,
+            reader: getReader(c),
           });
           return respond(c, ok(await projectComments(result.items)));
         },
@@ -3978,11 +3902,10 @@ function discussionRoutes() {
           const itemCheck = await requireItemInSpace(spaceId!, itemId);
           if (!itemCheck.ok) return respond(c, itemCheck);
           const query = c.req.valid("query");
-          const user = getUserBackedActor(c);
           const result = await spacesService.comment.list({
             itemId: itemCheck.data.id,
             recurrenceId: query.recurrence_id,
-            viewerUserId: user?.id ?? null,
+            reader: getReader(c),
             pagination: { page: query.page, perPage: query.per_page },
           });
           return respond(c, ok({ ...result, items: await projectComments(result.items) }));
@@ -4009,8 +3932,6 @@ function discussionRoutes() {
         v("query", RecurringOccurrenceQuerySchema),
         v("json", CreateCommentSchema),
         async (c) => {
-          const author = getCommentAuthor(c);
-          if (!author.ok) return respond(c, author);
           const spaceShortId = c.req.param("id") ?? "";
           const itemId = c.req.param("itemId") ?? "";
           const { requestId, content } = c.req.valid("json");
@@ -4027,7 +3948,8 @@ function discussionRoutes() {
                 itemId: itemCheck.data.id,
                 recurrenceId: c.req.valid("query").recurrence_id,
                 dateConfig: getDateConfig(c),
-                author: author.data,
+                author: getActingAccount(c),
+                reader: getReader(c),
                 content,
               }),
               projectComments,
@@ -4052,9 +3974,6 @@ function discussionRoutes() {
         }),
         v("json", UpdateCommentSchema),
         async (c) => {
-          const userResult = requireUserBackedActor(c);
-          if (!userResult.ok) return respond(c, userResult);
-          const user = userResult.data;
           const spaceShortId = c.req.param("id") ?? "";
           const itemId = c.req.param("itemId") ?? "";
           const commentId = c.req.param("commentId") ?? "";
@@ -4070,14 +3989,17 @@ function discussionRoutes() {
           if (!itemCheck.ok) return respond(c, itemCheck);
           const internalCommentId = await resolvePublicId("comments", commentId);
           if (!internalCommentId) return respond(c, fail(err.notFound("Comment")));
-          const existing = await spacesService.comment.get({ id: internalCommentId, viewerUserId: user.id });
+          const existing = await spacesService.comment.get({ id: internalCommentId, reader: getReader(c) });
           if (!existing || existing.itemId !== itemCheck.data.id) {
             return respond(c, fail(err.notFound("Comment")));
           }
 
           return respond(
             c,
-            projectMutation(spacesService.comment.update({ id: internalCommentId, content, userId: user.id }), projectComments),
+            projectMutation(
+              spacesService.comment.update({ id: internalCommentId, content, author: getActingAccount(c), reader: getReader(c) }),
+              projectComments,
+            ),
           );
         },
       )
@@ -4097,9 +4019,6 @@ function discussionRoutes() {
           },
         }),
         async (c) => {
-          const userResult = requireUserBackedActor(c);
-          if (!userResult.ok) return respond(c, userResult);
-          const user = userResult.data;
           const spaceShortId = c.req.param("id") ?? "";
           const itemId = c.req.param("itemId") ?? "";
           const commentId = c.req.param("commentId") ?? "";
@@ -4112,7 +4031,7 @@ function discussionRoutes() {
           if (!itemCheck.ok) return respond(c, itemCheck);
           const internalCommentId = await resolvePublicId("comments", commentId);
           if (!internalCommentId) return respond(c, fail(err.notFound("Comment")));
-          const existing = await spacesService.comment.get({ id: internalCommentId, viewerUserId: user.id });
+          const existing = await spacesService.comment.get({ id: internalCommentId, reader: getReader(c) });
           if (!existing || existing.itemId !== itemCheck.data.id) {
             return respond(c, fail(err.notFound("Comment")));
           }
@@ -4121,7 +4040,8 @@ function discussionRoutes() {
             c,
             spacesService.comment.remove({
               id: internalCommentId,
-              userId: user.id,
+              author: getActingAccount(c),
+              reader: getReader(c),
             }),
             "commentDeleted",
           );

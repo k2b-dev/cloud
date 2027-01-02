@@ -17,6 +17,7 @@ import { spacesService } from "@/service";
 import { authorizedSpace } from "@/service/authorized-space";
 import { spacesLive } from "@/service/live";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
+import { readerOf, type SpaceReader } from "@/service/people";
 import { spacesPublicResources } from "@/service/public-resources";
 import type { ReactionViewer } from "@/service/reactions";
 import { resolveRecurringOccurrence } from "@/service/recurrence";
@@ -51,6 +52,10 @@ type HistoryReadRequest = {
   authorizationHeader?: string;
   authority: RequestAuthority | null;
 };
+
+/** The person who opened the page, with the language of the names they read. */
+const readerIn = (params: { dateConfig?: DateContext }, userId: string): SpaceReader =>
+  readerOf({ type: "user", userId }, params.dateConfig?.locale ?? "en");
 
 /** The newest changes of the item, or of its series, so the history stands in the first picture. */
 const loadHistory = async (params: HistoryReadRequest & { spaceId: string; userId: string; itemId: string }) => {
@@ -242,8 +247,7 @@ const loadListItems = async (params: {
     spaceId: params.spaceId,
     // The table shows flat rows, so only the list orders and counts by group.
     filter: { ...toListFilter(params.filter), groupBy: params.currentView === "list" ? params.filter.groupBy : "none" },
-    currentUserId: params.userId,
-    viewer: { kind: "user", id: params.userId },
+    viewer: readerIn(params, params.userId),
     dateConfig: params.dateConfig,
   });
 };
@@ -289,8 +293,7 @@ const loadKanbanBuckets = async (params: {
       filter: kanbanBucketFilter({ bucket, virtualKinds, filter: params.filter, page: 1, pageSize: KANBAN_PAGE_SIZE }),
       ...(filtered ? { unfiltered: kanbanBucketFilter({ bucket, virtualKinds, filter: defaultFilter, page: 1, pageSize: 1 }) } : {}),
     })),
-    currentUserId: params.userId,
-    viewer: { kind: "user", id: params.userId },
+    viewer: readerIn(params, params.userId),
     dateConfig: params.dateConfig,
   });
   return buckets.map((bucket, index) => {
@@ -351,8 +354,7 @@ const loadCalendarTray = async (params: {
   const pages = await spacesService.item.listFilteredBatch({
     spaceId: params.spaceId,
     lists: chosen.map((query) => ({ filter: { ...toListFilter(query), pageSize: TASK_TRAY_SIZE } })),
-    currentUserId: params.userId,
-    viewer: { kind: "user", id: params.userId },
+    viewer: readerIn(params, params.userId),
     dateConfig: params.dateConfig,
   });
   const read = (query: FilterState | null) => {
@@ -472,7 +474,7 @@ const loadCalendarState = async (params: {
 const resolveRecurringDetail = async (params: {
   item: SpaceItem;
   occurrenceId: string;
-  viewer?: ReactionViewer;
+  viewer: ReactionViewer;
   spaceId: string;
   dateConfig?: DateContext;
 }): Promise<{ item: SpaceItem; context: NonNullable<SpaceItemDetail["recurringContext"]> } | null> => {
@@ -482,7 +484,7 @@ const resolveRecurringDetail = async (params: {
 
   if (params.item.recurringEventId) {
     if (params.item.recurrenceId !== recurrenceId || !params.item.startsAt || !params.item.endsAt) return null;
-    const series = await spacesService.item.get({ id: params.item.recurringEventId });
+    const series = await spacesService.item.get({ id: params.item.recurringEventId, locale: params.viewer.locale });
     if (!series || series.spaceId !== params.spaceId || !series.recurrence || !series.startsAt || !series.endsAt) return null;
     const occurrence = resolveRecurringOccurrence({
       event: {
@@ -633,7 +635,7 @@ const loadSelectedItemState = async (
 
   let selectedItem = params.itemsResult.items.find((item) => item.id === selectedItemId) ?? null;
   if (!selectedItem) {
-    selectedItem = await spacesService.item.get({ id: selectedItemId, viewer: { kind: "user", id: params.userId } });
+    selectedItem = await spacesService.item.get({ id: selectedItemId, viewer: readerIn(params, params.userId) });
     if (selectedItem?.spaceId !== params.spaceId) selectedItem = null;
   }
   if (!selectedItem) return null;
@@ -641,7 +643,7 @@ const loadSelectedItemState = async (
   const recurringDetail = params.selectedOccurrenceId
     ? await resolveRecurringDetail({
         item: selectedItem,
-        viewer: { kind: "user", id: params.userId },
+        viewer: readerIn(params, params.userId),
         occurrenceId: params.selectedOccurrenceId,
         spaceId: params.spaceId,
         dateConfig: params.dateConfig,
@@ -660,7 +662,7 @@ const loadSelectedItemState = async (
     spacesService.comment.list({
       itemId: commentTarget.itemId,
       recurrenceId: commentTarget.recurrenceId,
-      viewerUserId: params.userId,
+      reader: readerIn(params, params.userId),
       pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
     }),
     loadHistory({ ...params, itemId: commentTarget.itemId }),
@@ -948,12 +950,12 @@ export const loadSpaceItemDetail = async (
   const permissions = await resolvePermissions({ spaceId: space.id, request: params.request });
   if (!permissions) return { kind: "accessDenied", title: t.accessDenied, message: t.spaceAccessDenied };
 
-  const item = await spacesService.item.get({ id: params.itemId, viewer: { kind: "user", id: params.user.id } });
+  const item = await spacesService.item.get({ id: params.itemId, viewer: readerIn(params, params.user.id) });
   if (!item || item.spaceId !== permissions.spaceId) return { kind: "notFound", title: t.notFound, message: t.itemNotFound };
   const recurringDetail = params.occurrenceId
     ? await resolveRecurringDetail({
         item,
-        viewer: { kind: "user", id: params.user.id },
+        viewer: readerIn(params, params.user.id),
         occurrenceId: params.occurrenceId,
         spaceId: permissions.spaceId,
         dateConfig: params.dateConfig,
@@ -973,7 +975,7 @@ export const loadSpaceItemDetail = async (
     spacesService.comment.list({
       itemId: commentTarget.itemId,
       recurrenceId: commentTarget.recurrenceId,
-      viewerUserId: params.user.id,
+      reader: readerIn(params, params.user.id),
       pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
     }),
     loadHistory({ ...params, spaceId: permissions.spaceId, userId: params.user.id, itemId: commentTarget.itemId }),

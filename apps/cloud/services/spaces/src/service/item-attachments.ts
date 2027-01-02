@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type Authorized, authorizedId, createPermissionContext, type RequestAuthority } from "@k2b/cloud/server";
+import { type Authorized, authorizedId, type RequestAuthority } from "@k2b/cloud/server";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import {
   attachmentMediaType,
@@ -9,7 +9,7 @@ import {
   type SpaceItemAttachment,
 } from "@/contracts";
 import { withShortId } from "../lib/short-id";
-import { spaceRule } from "../permissions";
+import { spacePermissions, spaceRule } from "../permissions";
 import { record, type SpaceActivityIdentity } from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
 
@@ -179,7 +179,7 @@ export const streamContent = async ({
       },
       async pull(controller) {
         // A slow reader may resume after its access was revoked.
-        const current = await createPermissionContext(authority).require(spaceRule, spaceId, "read");
+        const current = await spacePermissions(authority).require(spaceRule, spaceId, "read");
         if (!current.ok) return controller.error(new Error("Access denied"));
         const next = await slice(current.data, offset);
         if (!next?.byteLength) return controller.error(new Error("The attachment was deleted while it was read"));

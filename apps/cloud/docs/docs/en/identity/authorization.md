@@ -392,7 +392,7 @@ A user ID alone cannot establish authority.
 A resource-bound service account must pass three checks:
 
 1. the `binding` of your grant rule admits it, for example because its `owner.ref` names the
-   requested resource, by type and ID;
+   requested resource, by type and ID. Spaces admits it at every Space;
 2. a grant matches it, one to exactly this account or a public one;
 3. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.

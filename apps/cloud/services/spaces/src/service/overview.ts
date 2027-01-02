@@ -6,6 +6,7 @@ import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_compon
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
 import { countMyWork, dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
+import { type SpaceAccount, type SpaceReader, subjectOf } from "./people";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 /** Rows per page of each view's list; For me keeps the PWA's whole first page. */
@@ -17,7 +18,7 @@ const OVERVIEW_PAGE: Record<OverviewView, number> = { mine: 100, today: 30, upco
  * lists exactly what it counts once every page is loaded.
  */
 export async function loadOverviewWork(params: {
-  userId: string;
+  reader: SpaceReader;
   view: OverviewView;
   /** Tasks only (the PWA's My tasks, the default), or the reader's work with their events (For me on the web). */
   kinds?: WorkKinds;
@@ -28,8 +29,10 @@ export async function loadOverviewWork(params: {
   offset?: number;
   /** The ids of the Spaces the person reaches, when the request resolved them already. */
   spaceIds?: ReachableSpaceIds;
+  /** The sign-in allows no change, whatever the entries of the Spaces say. */
+  readOnly?: boolean;
 }): Promise<OverviewWork> {
-  const spaceIds = params.spaceIds ?? (await listReachableSpaceIds({ type: "user", userId: params.userId }));
+  const spaceIds = params.spaceIds ?? (await listReachableSpaceIds(subjectOf(params.reader)));
   const day = params.offset ? undefined : params.day;
   const offset = params.offset ?? 0;
   const limit = OVERVIEW_PAGE[params.view];
@@ -45,12 +48,14 @@ export async function loadOverviewWork(params: {
       offset,
     }),
     params.view === "mine"
-      ? listMyTasks({ userId: params.userId, kinds: params.kinds, limit, offset, dateConfig: params.dateConfig, spaceIds })
+      ? listMyTasks({ reader: params.reader, kinds: params.kinds, limit, offset, dateConfig: params.dateConfig, spaceIds })
       : Promise.resolve([]),
     // The same permission check as a change through the API, read once for every row.
-    spacesService.space
-      .list({ subject: { type: "user", userId: params.userId }, requiredLevel: "write" })
-      .then((page) => new Set(page.items.map((space) => space.id))),
+    params.readOnly
+      ? new Set<string>()
+      : spacesService.space
+          .list({ subject: subjectOf(params.reader), requiredLevel: "write" })
+          .then((page) => new Set(page.items.map((space) => space.id))),
   ]);
   const items = params.view === "mine" ? mine : params.view === "today" ? dashboard.events : dashboard.todos;
   const row = (item: (typeof items)[number]) => ({
@@ -92,7 +97,7 @@ export async function loadOverviewWork(params: {
 }
 
 /** The counts of the overview's views alone, for a line about the reader's work, such as the Cloud app's Start. */
-export async function loadOverviewCounts(params: { userId: string; dateConfig: DateContext }): Promise<OverviewWork["counts"]> {
+export async function loadOverviewCounts(params: { reader: SpaceReader; dateConfig: DateContext }): Promise<OverviewWork["counts"]> {
   const dashboard = await dashboardSnapshot({ ...params, view: "counts", todoLimit: 0 });
   return { mine: dashboard.assignedToMeCount, today: dashboard.todayCount, upcoming: dashboard.upcomingCount };
 }
@@ -161,7 +166,7 @@ async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: s
  * out. The PWA's title switcher lists the same Spaces and finds the rest with a search.
  */
 export async function loadSpacesSidebar(params: {
-  userId: string;
+  reader: SpaceAccount;
   cookieHeader?: string;
   dateConfig?: DateContext;
   myWorkCount?: number | Promise<number>;
@@ -173,10 +178,10 @@ export async function loadSpacesSidebar(params: {
   const pinnedSpaceIds = parsePinnedSpaceIds(params.cookieHeader);
   const recentSpaceIds = parseRecentSpaceIds(params.cookieHeader);
   const named = [...pinnedSpaceIds, ...recentSpaceIds, ...(params.openSpaceId ? [params.openSpaceId] : [])];
-  const spaceIds = await (params.spaceIds ?? listReachableSpaceIds({ type: "user", userId: params.userId }));
+  const spaceIds = await (params.spaceIds ?? listReachableSpaceIds(subjectOf(params.reader)));
   const [listed, myWorkCount] = await Promise.all([
     readSidebarSpaces({ spaceIds, named, limit: SIDEBAR_SPACES }),
-    params.myWorkCount ?? countMyWork(params.userId, spaceIds, params.dateConfig),
+    params.myWorkCount ?? countMyWork(params.reader, spaceIds, params.dateConfig),
   ]);
   return { spaces: listed.spaces, unlistedSpaceCount: listed.unlisted, pinnedSpaceIds, recentSpaceIds, myWorkCount };
 }

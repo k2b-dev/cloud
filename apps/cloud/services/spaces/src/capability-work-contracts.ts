@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AssignedToFilterSchema,
+  AssignedToInputSchema,
   DeadlineAllDaySchema,
   DeadlineFilterSchema,
   DeadlineInputSchema,
@@ -14,7 +14,7 @@ const paging = {
 };
 const selection = {
   spaceId: ResourceShortIdSchema.optional().describe("Omit to search all accessible Spaces."),
-  assignedTo: AssignedToFilterSchema.default("all").describe("Assignment filter; me requires a user-backed actor."),
+  assignedTo: AssignedToInputSchema,
 };
 export const TaskFocusInputSchema = z
   .object({
