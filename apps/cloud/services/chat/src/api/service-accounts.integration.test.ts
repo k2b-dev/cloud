@@ -416,7 +416,10 @@ suite("service accounts in Chat", () => {
         const response = await f.request(headers, "", "POST", {
           members: [{ type: "user", userId: anna.id }],
         });
-        expect(response.status).toBe(400);
+        expect({ status: response.status, body: await response.json() }).toMatchObject({
+          status: 400,
+          body: { code: "BAD_INPUT", message: "Create chats with a personal account." },
+        });
       }
     });
   });

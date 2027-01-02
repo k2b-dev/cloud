@@ -54,7 +54,7 @@ export const createPerson = async (name = "Mara Lind", options: { admin?: boolea
   return { id, name, principal: { type: "user", userId: id }, headers: { cookie: `session_token=${await createTestSession(id)}` } };
 };
 
-const bearer = async (serviceAccountId: string, scopes: string[]) => {
+const bearer = async (serviceAccountId: string, scopes: string[] | null) => {
   const created = await serviceAccountCredentials.createApiToken({ serviceAccountId, name: `test ${unique()}`, scopes });
   if (!created.ok) throw new Error(created.error.message);
   return { authorization: `Bearer ${created.data.token}` };
@@ -68,6 +68,16 @@ export const createAccount = async (scopes = ["read", "write", "admin"], boundTo
     VALUES (${name}, ${boundTo ? "resource_bound" : "standalone"}, ${boundTo && "files"}, ${boundTo && "storage"}, ${boundTo}) RETURNING id`;
   const id = row!.id;
   return { id, name, principal: { type: "service_account", serviceAccountId: id }, headers: await bearer(id, scopes) };
+};
+
+/** An account of a person with permissions of its own. Its key has no scopes. */
+export const createOwnAccount = async (person: Caller): Promise<Caller> => {
+  const name = `Helper ${unique()}`;
+  const [row] = await sql<{ id: string }[]>`
+    INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)
+    VALUES (${name}, NULL, ${person.id}::uuid, 'own') RETURNING id`;
+  const id = row!.id;
+  return { id, name, principal: { type: "service_account", serviceAccountId: id }, headers: await bearer(id, null) };
 };
 
 /** A key that works on behalf of a person. */

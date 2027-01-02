@@ -66,7 +66,7 @@ suiteFor(
   let bens: SignIn;
   let own: { id: string; signIn: SignIn };
   let object: { id: string; signIn: SignIn };
-  let outside: Record<(typeof OUTSIDE)[number], SignIn>;
+  let outside: Record<(typeof OUTSIDE)[number] | "own without an entry", SignIn>;
 
   const browserOf = async (person: Person): Promise<SignIn> => ({ cookie: `session_token=${await createTestSession(person.id)}` });
   const keyOf = async (serviceAccountId: string, scopes: string[] | null = null) => {
@@ -212,7 +212,13 @@ suiteFor(
     object = await added("object");
     await grant({ type: "service_account", serviceAccountId: object.id }, "write");
     const [other, organization, appItself] = [await added("other object"), await added("organization"), await added("app")];
-    outside = { "other object": other.signIn, organization: organization.signIn, app: appItself.signIn };
+    const alone = await keyOf(unwrap(await serviceAccounts.createOwnOfPerson({ name: "Alone", userId: anna.id })).id);
+    outside = {
+      "other object": other.signIn,
+      organization: organization.signIn,
+      app: appItself.signIn,
+      "own without an entry": alone.signIn,
+    };
     // Written past the check of Cloud, which refuses such an entry: it must give the account of an app nothing.
     const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
       VALUES (${appItself.id}::uuid, 'write') RETURNING id`;
