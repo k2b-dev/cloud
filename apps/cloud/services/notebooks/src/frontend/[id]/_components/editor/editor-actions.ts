@@ -1,22 +1,14 @@
 import { startCompletion } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
-import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import {
-  buildDataBlockTemplate,
-  dataBlockRefSelection,
-  inCode,
-  listIndentAvailability,
-  listKindAt,
-  MARK_REGEX,
-  TAG_REGEX,
-} from "@k2b/editor/markdown";
-import type { SyntaxNode, Tree } from "@lezer/common";
+import { buildDataBlockTemplate, dataBlockRefSelection, inCode, listIndentAvailability, MARK_REGEX, TAG_REGEX } from "@k2b/editor/markdown";
+import type { Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
+import { headingAt, headingNodeAt, lineStyle, parsedTree, quotedLines } from "./line-style";
 import { requestWebLink } from "./web-link";
 
 /**
@@ -42,9 +34,6 @@ const inlineMarks = {
   code: { node: "InlineCode", delimiter: "`" },
 };
 
-/** Same parse budget as the list commands; a range that cannot be parsed in time is left alone. */
-const PARSE_BUDGET_MS = 50;
-const parsedTree = (state: EditorState, pos: number) => ensureSyntaxTree(state, state.doc.lineAt(pos).to, PARSE_BUDGET_MS);
 const delimiterMarks = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]);
 
 /** True when `pos` sits inside a `#tag` or right before its `#`, where a mark would break the tag. */
@@ -114,37 +103,6 @@ const markSpans = (state: EditorState, tree: Tree, mark: InlineMark, from: numbe
 const containingMark = (state: EditorState, tree: Tree, mark: InlineMark, from: number, to: number) =>
   markSpans(state, tree, mark, from, to).findLast((span) => span.opening.to <= from && to <= span.closing.from);
 
-const headingNodeAt = (state: EditorState, tree: Tree) => {
-  const line = state.doc.lineAt(state.selection.main.head);
-  let heading: SyntaxNode | undefined;
-  tree.iterate({
-    from: line.from,
-    to: line.to,
-    enter(node) {
-      if (/^(?:ATXHeading[1-6]|SetextHeading[12])$/.test(node.name)) heading = node.node;
-    },
-  });
-  return heading;
-};
-const headingAt = (state: EditorState, tree: Tree) => Number(headingNodeAt(state, tree)?.name.at(-1) ?? 0);
-
-/** Whether the caret stands in a block of code, its fences included. */
-const inCodeBlock = (state: EditorState, tree: Tree) => {
-  for (const side of [-1, 1] as const)
-    for (let node: SyntaxNode | null = tree.resolveInner(state.selection.main.head, side); node; node = node.parent)
-      if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
-  return false;
-};
-
-/** The lines a quote is set on or taken from: a selection that ends at the start of a line leaves that line out. */
-const quotedLines = (state: EditorState) => {
-  const { from, to } = state.selection.main;
-  const first = state.doc.lineAt(from);
-  const last = state.doc.lineAt(to);
-  const end = to > from && last.from === to ? last.number - 1 : last.number;
-  return Array.from({ length: end - first.number + 1 }, (_, i) => state.doc.line(first.number + i));
-};
-
 export type CaretFormat = ReturnType<typeof caretFormat>;
 
 /** Lets a signal skip updates while the caret moves within the same formats. */
@@ -189,10 +147,7 @@ export const caretFormat = (state: EditorState) => {
     strikethrough: pressed("strikethrough"),
     highlight: pressed("highlight"),
     code: pressed("code"),
-    quote: quotedLines(state).every((line) => line.text.startsWith(">")),
-    codeBlock: inCodeBlock(state, tree),
-    list: listKindAt(state),
-    heading: headingAt(state, tree),
+    ...lineStyle(state, tree),
     ...listIndentAvailability(state),
   };
 };
