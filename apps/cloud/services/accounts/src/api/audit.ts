@@ -1,14 +1,4 @@
-import {
-  type AuthContext,
-  auth,
-  getLocale,
-  jsonResponse,
-  requiresAdmin,
-  resolveDisplayNames,
-  respond,
-  userFromActor,
-  v,
-} from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, resolveDisplayNames, respond, v } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
 import { historyActorLabel } from "@k2b/cloud/shared";
 import { err, fail, ok } from "@k2b/stdlib";
@@ -225,18 +215,17 @@ const app = new Hono<AuthContext>()
       }),
     ),
     async (c) => {
-      const user = userFromActor(c.get("actor"));
-      if (!user) return respond(c, fail(err.forbidden("Admin access required")));
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("Admin access required")));
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
       const result = await accountsAppService.entity.list({
-        actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
+        actor: { userId: person.id, uid: person.uid, roles: person.roles, provider: person.provider },
         pagination: { page: pagination.page, perPage: pagination.perPage },
         kinds: ["service_account"],
-        serviceAccountKinds: ["user_delegated", "resource_bound", "standalone", "agent"],
         serviceAccountIds: query.ids,
         search: query.search,
-        everySharedAgent: true,
+        forAuditLog: true,
       });
       const items = result.items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount] : []));
       return respond(c, ok(LogAccountsSchema.parse({ items, pagination: createPagination(pagination, result.total) })));

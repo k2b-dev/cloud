@@ -1476,8 +1476,11 @@ export const accountsAppService = {
       codeAccountHandle?: string;
       /** Only for a list in which people choose who gets access: it then offers them the agents that they manage. */
       agentsManagedBy?: RequestAuthority;
-      /** Only for the audit log, where an administrator finds every shared agent. For anybody else it finds none. */
-      everySharedAgent?: boolean;
+      /**
+       * For the audit log, which names every account: an administrator also finds the accounts of personal API keys and every
+       * shared agent. Anybody else finds nothing more with it.
+       */
+      forAuditLog?: boolean;
       locale?: string;
       kinds?: EntityKind[];
       provider?: UserProvider;
@@ -1511,18 +1514,20 @@ export const accountsAppService = {
         throw new Error("Guest accounts cannot use entity relation filters");
       }
       const { page, perPage } = paginate(config.pagination);
+      const administrator = isAdminActor(config.actor);
+      const forAuditLog = administrator && config.forAuditLog === true;
       const result = await entities.list({
         visibility: canSearchDirectory
           ? {
               type: "directory",
-              personalAccounts: isAdminActor(config.actor) && config.serviceAccountKinds?.includes("user_delegated") === true,
+              personalAccounts: forAuditLog || (administrator && config.serviceAccountKinds?.includes("user_delegated") === true),
             }
           : { type: "self_and_effective_groups", userId: config.actor.userId },
         ownAccountsOf: config.actor.userId,
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
         agentsManagedBy: config.agentsManagedBy,
-        everySharedAgent: config.everySharedAgent === true && isAdminActor(config.actor),
+        everySharedAgent: forAuditLog,
         locale: config.locale,
         kinds: config.kinds,
         provider: config.provider,
