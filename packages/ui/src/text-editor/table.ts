@@ -151,7 +151,7 @@ export type Choice = {
 };
 const choices = new WeakMap<EditorView, Choice>();
 /** While the server moves a row or a column for this person: `leave` takes the text of a cell that they leave. */
-type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
+export type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
 const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();

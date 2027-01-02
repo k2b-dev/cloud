@@ -4,7 +4,7 @@
  */
 import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
-import type { Choice, Edit, Place, Spot, TableTools } from "./table";
+import type { Choice, Edit, Place, Spot, TableTools, Waiting } from "./table";
 import { type Change, escapeCell, gridLine, rowCount, type Table, width } from "./table-lines";
 
 /**
@@ -1082,7 +1082,9 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
   let last = choices.get(view)?.field;
   const release = () => {
     clearTimeout(timer);
-    if (!waits.delete(view)) return;
+    // A slow answer comes after the time is up, and then the letters of a later move can wait here.
+    if (waits.get(view) !== waiting) return;
+    waits.delete(view);
     const choice = choices.get(view);
     for (const { at, text, held } of left) {
       const table = tablesIn(view.state)[at.table];
@@ -1097,7 +1099,7 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
     commit(view);
   };
   const timer = setTimeout(release, WAITS_MS);
-  waits.set(view, {
+  const waiting: Waiting = {
     leave: () => {
       const { a, edit, field, table } = choices.get(view)!;
       const at = { ...a, table };
@@ -1113,11 +1115,12 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
         return now ? { ...cell, at: now } : [];
       });
     },
-  });
+  };
+  waits.set(view, waiting);
   if (whole === undefined) return release;
   replacing.set(view, whole);
   return () => {
-    replacing.delete(view);
+    if (replacing.get(view) === whole) replacing.delete(view);
     release();
   };
 };

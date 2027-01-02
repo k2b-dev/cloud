@@ -284,3 +284,23 @@ test("the first row moves away while the person types in it: the table stays one
     await ends(page, write(moves.reduce(apply, start), 1, 0, "ABCDEF"), way, way);
   });
 }, 120_000);
+
+test("the person moves a second row before the answer to their first move: the words that wait for it stand in their cells", async () => {
+  const way: Way = { wait: 0, tables: 2 };
+  await using note = await open(way);
+  const { page } = note;
+  await answersLater(page, async () => {
+    await cell(page, 1, 0).click();
+    await page.keyboard.press("Alt+ArrowDown");
+    await cell(page, 3, 1).click();
+    await page.keyboard.type("AB");
+    // The answer takes so long that the letters wait no longer.
+    await page.waitForFunction(() => window.noteHarness.text().includes("| AB |"));
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.type("CDEF");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("xy");
+  });
+  // The table changed before the second move, so the editor says that it did not happen.
+  await ends(page, write(write(apply(start, ["moveRowDown", 0, 1]), 3, 1, "CDEF"), 3, 2, "xy"), way, way);
+}, 60_000);
