@@ -1907,6 +1907,12 @@ function EditorInstance(
           {t().storageExhaustedDetail}
         </EditorNotice>
       </Show>
+      {/* The bar below drops its reason where it has little room, and this reason must reach whoever was writing. */}
+      <Show when={syncEnded.ended()?.code === "NOTE_NOT_FOUND"}>
+        <EditorNotice tone="warn" announce title={t().noteNotFound}>
+          {t().noteNotFoundDetail}
+        </EditorNotice>
+      </Show>
       <Show when={historyIncomplete()}>
         {/* The server's page showed it already when the note opened so; said only when it comes later. */}
         <EditorNotice tone="warn" title={t().historyIncompleteTitle} announce={!props.historyIncomplete}>

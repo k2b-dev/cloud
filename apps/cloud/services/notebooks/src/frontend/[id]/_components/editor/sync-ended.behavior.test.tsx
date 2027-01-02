@@ -508,6 +508,8 @@ describe("sync ended editor recovery", () => {
     const pill = editor.dom.root.querySelector('[data-sync-ended="NOTE_NOT_FOUND"]')!;
     expect(pill.textContent).toContain("This note is in the trash or was deleted");
     expect(pill.textContent).toContain("Keep on this device");
+    // The pill hides its reason where it has little room, so the note says it above the text as well.
+    expect(editor.dom.root.textContent).toContain("Nobody can write in it any more.");
   });
 
   test("the red pill announces its message to screen readers at once", async () => {
