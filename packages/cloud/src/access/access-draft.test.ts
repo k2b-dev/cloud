@@ -182,7 +182,7 @@ test("a removed denial saves before a level is lowered, so a handover of Manage 
 
 test("a person's own service account is granted last, after the entry it may rest on was lowered or removed", () => {
   const account = { type: "service_account" as const, serviceAccountId: "99999999-9999-4999-8999-999999999999" };
-  const display = { displayName: "Import", serviceAccountOwnerName: "Mia" };
+  const display = { displayName: "Import", serviceAccountOwner: "person" as const, serviceAccountOwnerName: "Mia" };
   let draft = emptyDraft([mia, lea]);
   draft = addPrincipal(draft, account, display, { permission: "write" });
   draft = removeRow(draft, draftRows(draft)[0]!);

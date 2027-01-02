@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Coordinate deployment upgrades
@@ -28,13 +28,33 @@ is described for the people who use them. For you, four things matter:
   the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends later: at
   the earliest 10 minutes after the application of the object is ready, if it still does not find
   the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
-- **Keys of a Space, a notebook or another object are refused** until a version of
-  their application takes their accounts over. The source keys of Pulse are such keys
-  too. You do not have to wait: a key that you create after the update works right away.
+- **Keys of a Space, a notebook or another object are refused** until their application has
+  started and taken their accounts over. Contacts, Notebooks, Pulse, Spaces and Venue do this
+  when they start. A program that calls before gets `401` and has to try again. An
+  application from elsewhere needs a version that can do it. You do not have to wait for that: a
+  key that you create after the update works right away.
   Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
   another one.
+
+### If you skip releases
+
+This page describes only what is new in this release. If you come from an older release, do
+what the releases in between ask for, too:
+
+- **Export first, while your old release still runs.** The update deletes the entries of the
+  [FAQ application](/en/docs/operations/deployment-requirements#remove-the-faq-application-when-upgrading)
+  and the databases of the old Studio apps. It also [stops the old Mail rules and
+  routines](/en/docs/operations/upgrade-to-code#2-export-on-the-old-release) and switches off the
+  [old Grids](/en/docs/operations/grids-cutover#export-before-you-upgrade) without carrying
+  over its data.
+- **Start Core first, then Mail, and the rest only when Mail is ready.** Mail does not start as
+  long as work of the old rules is open, such as a command, or a message that a rule or an
+  automatic reply still has to send. Messages that people scheduled do not matter here. Up to that
+  point, nothing of Studio is lost.
+  Assistant deletes the databases of the old Studio apps for good as soon as it starts, so it must
+  not start before Mail. [Step 5 of the update](#update) has the command.
 
 ### Find the keys that end
 
@@ -114,22 +134,24 @@ FROM auth.service_accounts account
 LEFT JOIN auth.service_account_credentials key ON key.service_account_id = account.id
   AND key.status = 'active' AND (key.expires_at IS NULL OR key.expires_at > now())
 LEFT JOIN (
-  SELECT NULL::text AS app, NULL::text AS id WHERE false
-  UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
-  UNION ALL SELECT 'contacts', book.short_id FROM contacts.books book
-  UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
-  UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
-  UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
-  UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
-  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
-  UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
-  UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
-  UNION ALL SELECT 'venue', venue.short_id FROM venue.venues venue
-) object ON object.app = account.app_id AND object.id = CASE
+  SELECT NULL::text AS app, NULL::text AS type, NULL::text AS id WHERE false
+  UNION ALL SELECT 'contacts', 'contact_book', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'contacts', 'contact_book', book.short_id FROM contacts.books book
+  UNION ALL SELECT 'grids', 'base', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
+  UNION ALL SELECT 'mail', 'mailbox', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
+  UNION ALL SELECT 'notebooks', 'notebook', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'notebooks', 'notebook', notebook.short_id FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'pulse', 'pulse_base', base.short_id FROM pulse.bases base WHERE base.deletion_started_at IS NULL
+  UNION ALL SELECT 'pulse', 'pulse_source', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND source.kind = 'http_ingest' AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'spaces', 'space', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'spaces', 'space', space.short_id FROM spaces.spaces space
+  UNION ALL SELECT 'venue', 'venue', venue.id::text FROM venue.venues venue
+  UNION ALL SELECT 'venue', 'venue', venue.short_id FROM venue.venues venue
+) object ON object.app = account.app_id AND object.type = account.resource_type AND object.id = CASE
   WHEN account.resource_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN lower(account.resource_id) ELSE account.resource_id END
 WHERE account.kind = 'resource_bound' AND object.id IS NULL
   AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
-    ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
+    ('notebooks', 'notebook'), ('pulse', 'pulse_base'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
 GROUP BY account.id
 ORDER BY account.app_id, account.resource_type, account.resource_id, account.id;
 ```
@@ -281,7 +303,14 @@ end.
 
 4. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).
-5. Start the other applications of the same release:
+5. If you [skip releases](#if-you-skip-releases), start Mail on its own and go on only after this
+   command succeeds:
+
+   ```bash
+   docker compose -f compose.prod.yml up -d --wait app-mail
+   ```
+
+   Then start the other applications of the same release:
 
    ```bash
    docker compose -f compose.prod.yml up -d
@@ -297,7 +326,7 @@ end.
 6. Read the logs of step 5 to the end, then open Cloud again with `cld admin maintenance off`. An
    application that `cld admin maintenance status` counts as quiet deletes no old account before
    that, but the deletion can begin as soon as you open Cloud.
-7. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+7. [Replace the keys that still wait](#replace-a-key-that-still-waits). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
 8. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
@@ -332,7 +361,8 @@ start. Go on with the next step.
 **If Compose says `unhealthy` or that a dependency failed to start,** go on waiting in the same
 way. Compose says this after about three minutes, also while Core still works. If you started
 everything at once, run `docker compose -f compose.prod.yml up -d` once more when Core is
-`healthy`. It starts the other applications.
+`healthy`. It starts the other applications. If you [skip releases](#if-you-skip-releases), start
+Mail on its own before that, as step 5 of [Update](#update) says.
 
 **If the log says that a step failed,** wait for the next lines. After a deadlock in the database
 Core tries again by itself, and the log begins again with the first step. The conversion has
@@ -406,13 +436,15 @@ From this version on, an orderly stop of Core also ends its answers as interrupt
 
 If all applications share one database role, there is nothing to do. With separate
 database roles, run this for each application role after the new Core has started and
-before you start the other applications (replace `application_role`):
+before you start the other applications (replace `application_role`). These are only the
+new rights. The role keeps those that it needed for the previous release:
 
 ```sql
 GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+GRANT SELECT (id, subject_service_account_id, owner_app_id, workload_type, workload_id, state, revision, confirmed_at, expires_at) ON auth.mandates TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 GRANT USAGE ON SCHEMA code TO application_role;
 GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
@@ -446,12 +478,19 @@ Each table is needed for something else:
   the names itself.
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
-  account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
-  a source key in Pulse.
+  account for the keys of an object.
+- **`auth.mandates`** exists already and holds the permissions for
+  [work in the background](/en/docs/identity/background-mandates). When a service account with all
+  rights of its person calls an application in the background, the application now checks the
+  mandate itself. Without the grant, it refuses such a call, and its log names the command that is
+  missing. Files also needs it for every download or upload link that somebody creates in the
+  background: without it, no such link opens. Everybody else works as before. Grant only these
+  columns, unless the application declares a revision of a capability. Then it
+  [needs more rights](/en/docs/operations/capability-revisions#database-grants).
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
-  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
-  every other application that calls `resourceEnded()` cannot delete or restore an
+  each object. Without the grant, Contacts, Grids, Mail, Notebooks, Pulse, Spaces, Venue
+  and every other application that calls `resourceEnded()` cannot delete or restore an
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
@@ -504,13 +543,10 @@ Every other metrics token ends, because it could not read the metrics.
 need a new key, see
 [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
 
-### Replace the source keys of Pulse
+### Replace a key that still waits
 
-After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
-key in its details. Enter it in the program that sends the data.
-
-If the account of another object still shows **Waiting for its app** after its application has started,
-do the same: create a new key at this object, and enter it where the old one was used.
+If the account of an object still shows **Waiting for its app** after its application has started,
+create a new key at this object, and enter it where the old one was used.
 
 An old key works again when its application [takes over its
 account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
@@ -631,7 +667,8 @@ With several thousand keys, the health check can call the application unhealthy 
 Read its log. As long as the number grows, wait. You can also stop the application and
 start it again at any time: that does no harm, and it goes on where it stopped.
 
-You can start all applications at the same time. None of them waits until another one is done,
+After Core, you can start all other applications at the same time. Only if you
+[skip releases](#if-you-skip-releases), Mail has to be ready before the rest. None of them waits until another one is done,
 and if one hangs, the others finish all the same. If an application says nothing to the
 database for five seconds in the middle of its work, the database takes back the last step,
 the log says so, and the application does not start. If it was only slow for a moment, start it
@@ -700,10 +737,16 @@ cld admin service-accounts enable <account-id> --yes
 
 ### If an older Core starts by mistake
 
-Stop it and start the new Core again. The older Core creates the index
-`uniq_service_accounts_user_delegated` again if every person has at most one personal API
-key. Creating a second one then fails with a database error until the new Core has
-started, because only its start removes the index.
+Stop it and start the new Core again. What happens until then depends on the service
+accounts that act with all rights of their person, because the older Core creates the index
+`uniq_service_accounts_user_delegated` again. Every personal API key has such an account, and
+an account counts also if it has no key:
+
+- **Somebody has more than one of these accounts:** the older Core cannot create the index
+  and does not start.
+- **Everybody has at most one:** the older Core starts. Creating a second one then fails
+  with a database error until the new Core has started, because only its start removes the
+  index.
 
 ### Go back
 

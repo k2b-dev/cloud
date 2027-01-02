@@ -18,6 +18,7 @@ export {
 } from "./PrincipalPickerV2";
 export type { ResourceApiKey, ResourceApiKeyPermissionOption } from "./ResourceApiKeys";
 export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as ResourceApiKeysProps } from "./ResourceApiKeysV2";
+export { accountLastUsed } from "./service-accounts/last-used";
 export { ServiceAccounts, type ServiceAccountsProps } from "./service-accounts/ServiceAccounts";
 
 /**

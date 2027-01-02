@@ -144,7 +144,9 @@ describe("Contacts administration access", () => {
   test("opens the access dialog with every grant on the book, so a person managing next to an agent is not locked", async () => {
     const entries = [
       manager("access-person", { type: "user", userId: "user-1" }, "Ada Lovelace"),
-      manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "CRM sync agent", { serviceAccountKind: "agent" }),
+      manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "CRM sync agent", {
+        serviceAccountOwner: "organization",
+      }),
     ];
     const ui = await setup(async () => Response.json(entries));
     try {

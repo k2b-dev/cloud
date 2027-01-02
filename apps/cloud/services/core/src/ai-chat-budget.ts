@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { type AiWakeupBudgetCheck, AiWakeupBudgetError } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, AiTurnFailure, markAiWakeupMissed } from "@k2b/cloud/ai/runtime";
+import { isAppSessionActor, requestCaller } from "@k2b/cloud/server";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
 import { hasBillableAiPricing } from "@k2b/cloud/shared";
@@ -16,7 +17,7 @@ import { CodeVersionError, requireCodeVersionApproval } from "./code/versions";
 /** Code owns its day allowance and policy. The platform supplies the actual
  * worker profile; it neither imports Core nor infers authority from attribution. */
 export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
-  const origin = input.runConfig.codeOrigin;
+  const { codeOrigin: origin, actor } = input.runConfig;
   if (!origin) {
     if (input.runConfig.wakeup) await admitWakeupChatTurn(input);
     return;
@@ -30,14 +31,24 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
       const code = await findCode(origin.codeId, db);
       const [run] = await db<{ version_id: string; trigger: string }[]>`SELECT version_id,trigger FROM code.runs
         WHERE id=${origin.runId}::uuid AND code_id=${origin.codeId}`;
+      // The stored turn names who acts. Its sign-in is over, so nothing else is read here.
+      const account =
+        actor && code?.owner.kind === "person"
+          ? requestCaller({
+              actor,
+              accessSubject: { type: "user", userId: code.owner.userId },
+              credentialKind: "invocation",
+              scopes: [],
+            }).account
+          : null;
       if (
         !code ||
         !run ||
         !codeAllowsTrigger(code, run.trigger) ||
         code.activeVersionId !== run.version_id ||
         code.owner.kind !== "person" ||
-        input.runConfig.actor?.kind !== "user" ||
-        input.runConfig.actor.user.id !== code.owner.userId ||
+        account?.kind !== "person" ||
+        account.id !== code.owner.userId ||
         input.runConfig.turnTrigger?.kind !== "automation" ||
         input.runConfig.turnTrigger.id !== code.id
       )
@@ -107,13 +118,19 @@ class AiWakeupAccessError extends AiTurnFailure {
 
 async function admitWakeupChatTurn(input: Parameters<AiChatTurnAdmission>[0]) {
   const { wakeup, actor, send, writerOrigin, turnTrigger } = input.runConfig;
+  // The stored turn names who acts. Its sign-in is over, so nothing else is read here.
+  const account =
+    actor && send
+      ? requestCaller({ actor, accessSubject: { type: "user", userId: send.accountId }, credentialKind: "invocation", scopes: [] }).account
+      : null;
   if (
     !wakeup ||
-    actor?.kind !== "user" ||
+    !actor ||
+    account?.kind !== "person" ||
     actor.delegation ||
-    actor.sessionKind === "app" ||
+    isAppSessionActor(actor) ||
     !send ||
-    send.accountId !== actor.user.id ||
+    send.accountId !== account.id ||
     writerOrigin?.kind !== "wakeup" ||
     writerOrigin.id !== wakeup.id ||
     writerOrigin.scheduledAt !== wakeup.scheduledAt ||
@@ -126,20 +143,20 @@ async function admitWakeupChatTurn(input: Parameters<AiChatTurnAdmission>[0]) {
       const fence = await db`SELECT id FROM ai.turns WHERE id=${input.turnId}::uuid AND conversation_id=${input.conversationId}::uuid
         AND status='running' AND lease_owner=${input.leaseOwner} AND lease_expires_at>clock_timestamp() FOR UPDATE`;
       if (!fence.length) throw new AiTurnFailure("not_allowed", "Alarm chat worker lease was lost.");
-      const user = await accounts.users.get({ id: actor.user.id }, { db });
+      const user = await accounts.users.get({ id: account.id }, { db });
       if (!user || isAccountExpired(user.accountExpires) || !(await isAccountAllowed(user, db)))
         throw new AiWakeupAccessError("Alarm owner is inactive.");
       // The queue refreshes the owner; recheck the durable receipt and worker fence on every resumption.
       const [valid] = await db`SELECT 1 FROM ai.chat_send_receipts r JOIN ai.conversations c ON c.id=r.conversation_id
         JOIN ai.wakeups w ON w.id=${wakeup.id}::uuid
-        WHERE r.id=${send.id}::uuid AND r.account_id=${actor.user.id}::uuid AND r.conversation_id=${input.conversationId}::uuid
+        WHERE r.id=${send.id}::uuid AND r.account_id=${account.id}::uuid AND r.conversation_id=${input.conversationId}::uuid
           AND c.created_by_user_id=r.account_id AND c.archived_at IS NULL
           AND w.conversation_id=c.id AND w.created_by=r.account_id AND w.status<>'deleted'
           AND r.queued_message_id=${send.id}::uuid AND r.key_hash=${send.keyHash} AND r.input_hash=${send.requestHash}
           AND r.origin=(${JSON.stringify(writerOrigin)}::text)::jsonb AND r.turn_trigger=(${JSON.stringify(turnTrigger)}::text)::jsonb`;
       if (!valid) throw new AiWakeupAccessError("Alarm authority is unavailable.");
       await installCodeChatBudget(
-        { turnId: input.turnId, codeId: `wakeup:${wakeup.id}`, ownerUserId: actor.user.id, profile: input.profile },
+        { turnId: input.turnId, codeId: `wakeup:${wakeup.id}`, ownerUserId: account.id, profile: input.profile },
         db,
         await wakeupBudgetLimits(db),
       );

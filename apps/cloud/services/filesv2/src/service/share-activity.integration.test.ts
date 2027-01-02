@@ -4,7 +4,7 @@ import type { RequestActor } from "@k2b/cloud/server";
 import type { Node } from "@k2b/filegate";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { testActor, testCall } from "../../test/files-call";
+import { filesActor, testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import type { BaseSummary } from "../contracts";
 import { type Binding, bindings } from "../data/bases";
@@ -160,7 +160,7 @@ suite("share create/revoke atomic history and security audit", () => {
       return requestActor.user.id;
     },
     async creatorActor() {
-      return actor;
+      return filesActor(actor);
     },
     async validateUploadTarget() {
       throw new Error("Upload is outside this test");

@@ -1,7 +1,8 @@
 import { sql } from "@k2b/cloud";
+import { aiActorUser } from "@k2b/cloud/ai";
 import type { AiChatTurnAdmission } from "@k2b/cloud/ai/runtime";
 import { ASSISTANT_PLACE_CONTEXT_MAX_BYTES, CodeCheckedVersionManifestSchema, type CodePageLinks } from "@k2b/cloud/contracts";
-import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
+import { REQUEST_IDLE_TIMEOUT_SECONDS, requestCaller } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { codeQueryContracts } from "./contracts";
@@ -88,15 +89,20 @@ export function codeChatPagesPrompt(pages: readonly CodeChatPages[]): string | u
 export async function loadCodeChatPagesPrompt(
   input: Pick<Parameters<AiChatTurnAdmission>[0], "turnId" | "conversationId" | "runConfig" | "signal">,
 ) {
-  if (input.runConfig.actor?.kind !== "user" || input.runConfig.actor.user.profile === "guest") return undefined;
-  const userId = input.runConfig.actor.user.id;
+  const { actor } = input.runConfig;
+  const person = aiActorUser(actor);
+  if (!actor || !person || person.profile === "guest") return undefined;
+  const userId = person.id;
+  // The pages are for people themselves, not for a program with all their rights. The stored turn names who acts.
+  const { account } = requestCaller({ actor, accessSubject: { type: "user", userId }, credentialKind: "invocation", scopes: [] });
+  if (account.kind !== "person") return undefined;
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(CODE_CHAT_PAGE_READ_MS)]);
   try {
     return codeChatPagesPrompt(
       await readPageSnapshot(signal, () =>
         loadCodeChatPages({
           conversationId: input.conversationId,
-          userId: userId,
+          userId,
           signal,
         }),
       ),

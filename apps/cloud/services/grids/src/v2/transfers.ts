@@ -223,7 +223,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.transfers
       (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
-      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${personIdOf(caller) ?? null}::uuid,
+      VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller)},${personIdOf(caller) ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${access?.id ?? null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : exportFileName(name, source!.created_at)},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},

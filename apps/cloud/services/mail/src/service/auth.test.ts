@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { ServiceAccountKind } from "@k2b/cloud/contracts";
+import type { ServiceAccount, ServiceAccountKind, User } from "@k2b/cloud/contracts";
 import type { MailRequestContext } from "./auth";
-import { capByCredentialScopes, durableCredentialSnapshot } from "./auth";
+import {
+  actingAccount,
+  actorRefFromRequest,
+  auditActorFromRequest,
+  capByCredentialScopes,
+  durableCredentialSnapshot,
+  isPlatformAdmin,
+  userBackedActor,
+} from "./auth";
 import { commandStillAuthorized, type StoredCommandAuthorization } from "./command-authorization";
 
 const serviceContext = (credential: { credentialId?: string | null; credentialExpiresAt?: string | null }): MailRequestContext => ({
@@ -126,5 +134,94 @@ describe("Mail credential scope cap", () => {
     expect(capByCredentialScopes({ ...context, actor: { ...key, unscoped: true } }, "admin")).toBe("admin");
     // An empty list allows nothing.
     expect(capByCredentialScopes({ ...context, actor: key }, "admin")).toBe("none");
+  });
+});
+
+describe("who calls Mail", () => {
+  const PERSON = "11111111-1111-4111-8111-111111111111";
+  const ACCOUNT = "22222222-2222-4222-8222-222222222222";
+  const user = {
+    id: PERSON,
+    uid: "anna",
+    displayName: "Anna Example",
+    avatarHash: null,
+    provider: "local",
+    roles: ["admin"],
+  } as never as User;
+  const phoneUser = { ...user, roles: [] } satisfies User;
+
+  type Facts = Pick<ServiceAccount, "kind" | "owner" | "access" | "managedBy">;
+  const program = (facts: Facts, person: User | null = null): MailRequestContext => ({
+    actor: {
+      kind: "service_account",
+      serviceAccount: { id: ACCOUNT, name: "Script", title: "Title of an object", status: "active", ...facts } as never,
+      scopes: ["admin"],
+      credentialId: null,
+      ...(person ? { delegatedUser: person } : { delegatedUser: null }),
+    },
+    accessSubject: person ? { type: "user", userId: person.id } : { type: "service_account", serviceAccountId: ACCOUNT },
+  });
+  const mailbox = { kind: "resource" as const, ref: { type: "mail.mailbox", id: "Box123" } };
+  const own = { access: "own" as const, managedBy: null };
+  const callers: Record<string, MailRequestContext> = {
+    "a person in the browser": { actor: { kind: "user", user }, accessSubject: { type: "user", userId: PERSON } },
+    "the Cloud app on a phone": {
+      actor: { kind: "user", user: phoneUser, sessionKind: "app" },
+      accessSubject: { type: "user", userId: PERSON },
+    },
+    "a program with all rights of a person": program(
+      { kind: "user_delegated", owner: { kind: "person", userId: PERSON }, access: "owner", managedBy: null },
+      user,
+    ),
+    "a person's own account": program({ kind: null, owner: { kind: "person", userId: PERSON }, ...own }),
+    "an account of an object": program({ kind: "resource_bound", owner: mailbox, ...own }),
+    Code: program({
+      kind: "code",
+      owner: mailbox,
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "Code12" } },
+    }),
+    "an account of the organization": program({ kind: "standalone", owner: { kind: "organization" }, ...own }),
+    "the account with which an app signs in": program({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "cloud.app", id: "demo" } },
+      access: "own",
+      managedBy: { appId: "demo", for: null },
+    }),
+  };
+
+  const person = {
+    account: { kind: "user", id: PERSON },
+    person: PERSON,
+    administers: true,
+    stored: { kind: "user", userId: PERSON },
+    audited: { userId: PERSON, uid: "anna", provider: "local", roles: ["admin"] },
+  };
+  const itself = {
+    account: { kind: "service_account", id: ACCOUNT },
+    person: null,
+    administers: false,
+    stored: { kind: "service_account", serviceAccountId: ACCOUNT, delegatedUserId: null },
+    audited: { userId: null, uid: null, provider: null, roles: [] },
+  };
+  const expected: Record<string, object> = {
+    "a person in the browser": person,
+    "the Cloud app on a phone": { ...person, administers: false, audited: { ...person.audited, roles: [] } },
+    "a program with all rights of a person": {
+      ...person,
+      account: itself.account,
+      stored: { ...itself.stored, delegatedUserId: PERSON },
+    },
+  };
+
+  test.each(Object.keys(callers))("%s", (name) => {
+    const context = callers[name]!;
+    expect({
+      account: actingAccount(context),
+      person: userBackedActor(context)?.id ?? null,
+      administers: isPlatformAdmin(context),
+      stored: actorRefFromRequest(context),
+      audited: auditActorFromRequest(context),
+    }).toEqual((expected[name] ?? itself) as never);
   });
 });

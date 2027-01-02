@@ -44,7 +44,7 @@ import {
   UniversalSearchDataSchema,
 } from "@k2b/cloud/contracts";
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
-import { accessRevision, type RequestAuthority, resolveDisplayNames, userFromActor } from "@k2b/cloud/server";
+import { accessRevision, type RequestAuthority, requestCaller, resolveDisplayNames } from "@k2b/cloud/server";
 import { type AuditActor, accountsAppService, audit, coreGeo, coreGeoMap } from "@k2b/cloud/services";
 import { coreUserEvents, coreUserEventTypes } from "@k2b/cloud/services/core-user-events";
 import { principalLabel } from "@k2b/cloud/shared";
@@ -184,19 +184,14 @@ const codeDecisionBinding = ({ comment: _comment, ...binding }: z.infer<typeof C
 
 const CORE_APP_ID = "core";
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
-    : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
-        provider: "service_account",
-        roles: context.actor.scopes,
-      };
+const capabilityAuditActor = ({ authority }: CapabilityExecutionContext): AuditActor | null => {
+  // The framework supplies it with every call; without it nobody is known who acts.
+  if (!authority) return null;
+  const { account, person, credential } = requestCaller(authority);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: `service-account:${account.id}`, provider: "service_account", roles: credential?.scopes ?? [] };
+};
 
 /** Audit envelope for irreversible Core Actions; `requestId` joins the row to the capability execution. */
 const actionAudit = (context: CapabilityExecutionContext, actionId: string, targetType: string, targetId: string) => ({
@@ -695,7 +690,7 @@ export const aiCapabilities = defineCapabilities({
       data: AiOpenQuestionsSchema,
       openWorld: false,
       async run(input, context) {
-        const person = userFromActor(context.actor);
+        const person = context.authority && requestCaller(context.authority).person;
         if (context.accessSubject.type !== "user" || !person || person.id !== context.accessSubject.userId)
           return fail(err.forbidden("Your own waiting list requires a person"));
         return ok({
@@ -1040,8 +1035,9 @@ export const aiCapabilities = defineCapabilities({
       data: z.array(z.object({ principal: PrincipalSchema, label: z.string() }).strict()),
       openWorld: false,
       async run(input, context) {
-        if (context.actor.kind !== "user") return fail(err.forbidden("Recipient search requires a user."));
-        const user = context.actor.user;
+        // A person, or a program with all rights of this person. An account with rights of its own sees nobody's directory.
+        const user = context.authority && requestCaller(context.authority).person;
+        if (!user) return fail(err.forbidden("Recipient search requires a user."));
         const result = await accountsAppService.entity.list({
           actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
           search: input.query,

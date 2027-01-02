@@ -29,7 +29,7 @@ import { signEditorToken } from "../src/service/collabora";
 import { FilesError } from "../src/service/errors";
 import { connectFilegate, type FilesFilegate } from "../src/service/filegate-facade";
 import { activityFilegate } from "./activity-filegate";
-import { testActor, testCall } from "./files-call";
+import { testActor, testAuthority, testCall } from "./files-call";
 import { assertPrivateDatabase } from "./private-database";
 
 const suite = suiteFor("database", "nats");
@@ -1489,11 +1489,13 @@ suite("Files activity with real storage", () => {
         ["app", "app:notebooks"],
         ["assistant", "agent"],
       ] as const) {
+        const caller: RequestActor = {
+          ...actor,
+          delegation: { kind: "invocation", callingAppId: "notebooks", credentialKind: "session", invocationId: `invoke-${origin}` },
+        };
         const context: CapabilityExecutionContext = {
-          actor: {
-            ...actor,
-            delegation: { kind: "invocation", callingAppId: "notebooks", credentialKind: "session", invocationId: `invoke-${origin}` },
-          },
+          authority: testAuthority(caller),
+          actor: caller,
           accessSubject: testCall(actor).accessSubject,
           user: actor.user,
           locale: "en",

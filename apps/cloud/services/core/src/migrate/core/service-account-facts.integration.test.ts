@@ -350,7 +350,8 @@ databaseSuite()("the facts about a service account", () => {
         key: "person [mail:read] write, 8",
         oauth: "person [mail:read] write, 2",
         passedOn: "person [mail:read] write, 2",
-        mandate: "person [] write, 7",
+        // Only for an account with all rights of its person, one more statement asks whether the mandate still counts.
+        mandate: "person [] write, 8",
       },
       object: itself("read"),
       // The app signs in with it, so what is shared with it does not count.

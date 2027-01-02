@@ -1,25 +1,24 @@
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, auth, requestCaller } from "@k2b/cloud/server";
 import { err } from "@k2b/stdlib";
 import type { Context } from "hono";
 import type { UserFilesCall, Via } from "./service/activity";
 import { FilesError } from "./service/errors";
 import { filesRequestActor, hasNoStorage } from "./service/machine-access";
 
-export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserFilesCall {
-  const actor = c.get("actor");
-  if (hasNoStorage(actor)) throw new FilesError("forbidden", 403);
-  const delegation = actor.delegation;
+export function requestCall<E extends AuthContext>(c: Context<E>): UserFilesCall {
+  const authority = auth.getAuthority(c);
+  if (hasNoStorage(authority)) throw new FilesError("forbidden", 403);
+  const { delegation } = authority.actor;
   let via: Via;
   if (delegation?.kind === "invocation") via = delegation.mandateId || delegation.workloadType ? "agent" : `app:${delegation.callingAppId}`;
-  else if (c.get("credentialKind") === "session")
-    via = c.get("sessionKind") === "app" || (actor.kind === "user" && actor.sessionKind === "app") ? "app" : "web";
+  else if (authority.credentialKind === "session") via = requestCaller(authority).credential?.kind === "mobile" ? "app" : "web";
   // CLI stays api until the platform forwards the OAuth client identity.
   else via = "api";
   return {
     kind: "user",
-    actor: filesRequestActor(actor, c.req.header("x-request-id")?.slice(0, 64) ?? delegation?.requestId ?? null),
-    accessSubject: c.get("accessSubject"),
+    actor: filesRequestActor(authority, c.req.header("x-request-id")?.slice(0, 64) ?? delegation?.requestId ?? null),
+    accessSubject: authority.accessSubject,
     via,
     requestId: c.req.header("x-request-id")?.slice(0, 64) ?? delegation?.requestId ?? null,
     invocationId: delegation?.invocationId ?? null,
@@ -29,11 +28,12 @@ export function requestCall(c: Pick<Context<AuthContext>, "get" | "req">): UserF
 }
 
 export function capabilityCall(c: CapabilityExecutionContext): UserFilesCall {
-  if (hasNoStorage(c.actor)) throw err.forbidden("No Files storage binding.");
-  const delegation = c.actor.delegation;
+  const { authority } = c;
+  if (!authority || hasNoStorage(authority)) throw err.forbidden("No Files storage binding.");
+  const { delegation } = authority.actor;
   return {
     kind: "user",
-    actor: filesRequestActor(c.actor, c.requestId),
+    actor: filesRequestActor(authority, c.requestId),
     accessSubject: c.accessSubject,
     via:
       c.origin === "assistant" || delegation?.mandateId || delegation?.workloadType

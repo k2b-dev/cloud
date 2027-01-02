@@ -11,7 +11,7 @@ import {
   type PermissionContext,
   type PermissionLevel,
   type Principal,
-  type RequestActor,
+  requestCaller,
   resolveDisplayNames,
 } from "@k2b/cloud/server";
 import { accountIdentities, accounts, audit } from "@k2b/cloud/services";
@@ -20,7 +20,7 @@ import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate, TemplatePage } from "../template-contracts";
 import { FilesError, filesService } from ".";
 import type { UserFilesCall } from "./activity";
-import { actingPerson, currentMachine, filesScope, filesSubject, machineActor, requireShareable } from "./machine-access";
+import { actingPerson, currentMachine, type FilesActor, filesScope, filesSubject, machineActor, requireShareable } from "./machine-access";
 
 type Row = { id: string; name: string; description: string; filename: string; size: number; updated_at: Date };
 type AdminRow = Row & { access_names: string[] | string | null; access_count: number };
@@ -33,7 +33,7 @@ const view = (row: Row): FileTemplate => ({
   updatedAt: row.updated_at.toISOString(),
 });
 const fields = () => sql`id,name,description,filename,size,updated_at`;
-async function user(actor: RequestActor) {
+async function user(actor: FilesActor) {
   if (machineActor(actor)) {
     const account = await currentMachine(actor);
     if (!hasPermission(filesScope(actor), "read")) throw new FilesError("forbidden", 403);
@@ -43,7 +43,7 @@ async function user(actor: RequestActor) {
   if (self.user.profile !== "user") throw new FilesError("forbidden", 403);
   return self;
 }
-async function admin(actor: RequestActor) {
+async function admin(actor: FilesActor) {
   await accountIdentities.inventory(actor, { kind: "groups", provider: "local" });
   return user(actor);
 }
@@ -280,7 +280,8 @@ export function createTemplateService(files = filesService) {
       await get(id);
       if (!["user", "group", "authenticated", "service_account"].includes(principal.type)) throw new FilesError("forbidden", 403);
       if (principal.type === "service_account") await requireShareable(principal.serviceAccountId);
-      const authorityUser = actingPerson(actor);
+      const { person: authorityUser, credential } = requestCaller(actor.authority);
+      const mobile = credential?.kind === "mobile";
       if (!authorityUser) throw new FilesError("admin_required", 403);
       const accessId = await sql.begin(async (tx) => {
         if (
@@ -292,7 +293,7 @@ export function createTemplateService(files = filesService) {
             tx,
           )) ||
           !(await accounts.users.hasInstallationAdminInTransaction(
-            actor.kind === "user" ? actor : { kind: "user", user: authorityUser },
+            { kind: "user", user: authorityUser, ...(mobile ? { sessionKind: "app" as const } : {}) },
             tx,
           ))
         )
@@ -310,7 +311,8 @@ export function createTemplateService(files = filesService) {
     async revoke(call: UserFilesCall, id: string, accessId: string) {
       const actor = call.actor;
       await admin(actor);
-      const authorityUser = actingPerson(actor);
+      const { person: authorityUser, credential } = requestCaller(actor.authority);
+      const mobile = credential?.kind === "mobile";
       if (!authorityUser) throw new FilesError("admin_required", 403);
       await sql.begin(async (tx) => {
         if (
@@ -322,7 +324,7 @@ export function createTemplateService(files = filesService) {
             tx,
           )) ||
           !(await accounts.users.hasInstallationAdminInTransaction(
-            actor.kind === "user" ? actor : { kind: "user", user: authorityUser },
+            { kind: "user", user: authorityUser, ...(mobile ? { sessionKind: "app" as const } : {}) },
             tx,
           ))
         )

@@ -213,7 +213,7 @@ sharingSuite("Contact book sharing by machine managers", () => {
         });
         expect(granted.status).toBe(200);
         const entry = await granted.json();
-        expect(entry).toMatchObject({ displayName: `Contact helper ${suffix}`, serviceAccountKind: kind });
+        expect(entry).toMatchObject({ displayName: `Contact helper ${suffix}`, serviceAccountOwner: "organization" });
         expect((await machine(`/books/${book.shortId}`)).status).toBe(200);
         expect(
           (await machine(`/books/${book.shortId}/contacts`, { method: "POST", body: { firstName: "Fictional", lastName: "Contact" } }))

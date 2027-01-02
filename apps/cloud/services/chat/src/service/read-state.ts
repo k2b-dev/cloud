@@ -14,6 +14,7 @@ import {
   readableMemberCondition,
   subjectPrincipal,
 } from "./access";
+import { callerOf } from "./caller";
 import {
   MarkUnreadSchema,
   READ_ALL_BATCH,
@@ -181,7 +182,7 @@ const lockParticipant = (db: typeof sql, context: ChatContext, id: string) => {
 const createParticipant = async (db: typeof sql, context: ChatContext, id: string, seq?: number) => {
   const self = subjectPrincipal(context.accessSubject);
   // Background notifications use this person's last interactive Chat locale, never an agent's locale.
-  if (context.actor.kind === "user" && self.type === "user" && context.locale) {
+  if (callerOf(context).account.kind === "person" && self.type === "user" && context.locale) {
     await db`INSERT INTO chat.account_prefs (principal_type, principal_id, locale) VALUES ('user', ${self.id}::uuid, ${context.locale})
       ON CONFLICT (principal_type, principal_id) DO UPDATE SET locale = EXCLUDED.locale
       WHERE chat.account_prefs.locale IS DISTINCT FROM EXCLUDED.locale`;

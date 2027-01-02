@@ -5,7 +5,7 @@ section: AI
 order: 1025
 description: Use your allowed Assistant models in external text clients with the API key of a service account.
 tags: [ai, models, api, authentication, streaming]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # OpenAI-compatible API
@@ -31,11 +31,12 @@ What the account may do decides whether its key opens this API, and which models
 | Yours, with **Only where I add it** | After you [let it use your AI models](#let-an-account-use-your-ai-models) | You |
 | Of the organization | At once, but it finds only the models that are [shared with it](#connect-a-machine-account), and none without a share | The account itself |
 
-Prefer an account with **Only where I add it**. Its key then opens your models and what else
-you add it to. A key with **Everything I may do** also opens all your data in Cloud.
+Make an account of its own with **Only where I add it** for each program. Its key then opens
+your models and nothing else. An account that you use elsewhere too keeps everything it has
+there. A key with **Everything I may do** also opens all your data in Cloud.
 
-**Assistant settings → API access** shows the base URL and your model IDs.
-Configure the client with:
+**Assistant settings > AI gateway** shows the address and the ID of each of your models, with a
+button to copy it. The tab appears only while the API is on. Configure the client with:
 
 | Field | Value |
 | --- | --- |
@@ -66,8 +67,18 @@ EOF
 
 ## Let an account use your AI models
 
-An account with **Only where I add it** starts without access to your models. Add it to
-your AI gateway, the list of the service accounts that you added:
+An account with **Only where I add it** starts without access to your models. Add it under
+**Assistant settings > AI gateway**:
+
+1. Select the field under **Access** and choose one of your service accounts. **New service
+   account** creates one and shows its key once.
+2. Choose **Save**. Only then the key opens the address.
+
+The list says when each account was last used, here or anywhere else in Cloud. To take the models
+away again, remove the account there and save. Accounts with **Everything I may do** do not stand
+in the list, because their keys open the address anyway.
+
+A program can change the same list:
 
 ```bash
 curl 'https://<your-cloud>/api/ai/gateway/access' \
@@ -83,8 +94,8 @@ EOF
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/ai/gateway/access` | `200` with `access`, the list of the accounts that you added |
-| `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already |
+| `GET /api/ai/gateway/access` | `200` with `access`, the list of the accounts that you added. If you signed in yourself, each entry has `lastUsedAt` |
+| `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already. An entry at rest then counts again |
 | `DELETE /api/ai/gateway/access/{accessId}` | `200`, or `404` if you have no such entry |
 
 Only you can see and change this list: signed in yourself, which includes your paired Cloud
@@ -98,8 +109,14 @@ that does not exist, is disabled, or belongs to somebody else, the answer is `40
 `ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`, because it can use your models already. A `409` means that
 access was changed at the same moment: send the request again.
 
+`lastUsedAt` is the last use of the account's current key that Cloud recorded, here or anywhere
+else, as on the page **Service accounts**. It can lag a little. `null` means that this key was
+never used, or that the account has no key at the moment. A request with the key of a service
+account gets the list without `lastUsedAt`.
+
 An entry with `atRest: true` is [at rest](/en/docs/identity/service-accounts#show-what-is-at-rest):
-it stays in the list, but the key of its account gets `401` until the entry counts again.
+it stays in the list, but the key of its account gets `401` until the entry counts again. Add
+the account again to make it count.
 
 The entry opens your models and nothing more. What is shared with the account elsewhere counts
 on its own.
@@ -254,7 +271,7 @@ turns AI off during the request.
 ## Key isolation and revocation
 
 To stop a program, end its key, delete its account, or take only the models away from an account
-with **Only where I add it** (`DELETE /api/ai/gateway/access/{accessId}`). In a terminal,
+with **Only where I add it** under **Assistant settings > AI gateway**. In a terminal,
 `cld account service-accounts remove-key <account-id> --yes` ends the key. For an account of the
 organization, an administrator ends the key, disables the account, or removes it from the model.
 

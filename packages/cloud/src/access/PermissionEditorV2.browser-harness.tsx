@@ -54,7 +54,7 @@ const entries: AccessEntry[] = params.has("worst")
         principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000004" },
         displayName: "Lagerbot",
         permission: "write",
-        serviceAccountKind: "agent",
+        serviceAccountOwner: "organization",
         createdAt: "2026-11-03T00:00:00.000Z",
       },
       { id: id(5), principal: { type: "authenticated" }, permission: "read", createdAt: "2026-11-03T00:00:00.000Z" },
@@ -127,7 +127,7 @@ globalThis.fetch = Object.assign(
                 serviceAccount: {
                   id: "20000000-0000-4000-8000-000000000023",
                   name: "Inventurbot",
-                  kind: "agent",
+                  serviceAccountOwner: "organization",
                   appId: null,
                   resourceType: null,
                   resourceId: null,

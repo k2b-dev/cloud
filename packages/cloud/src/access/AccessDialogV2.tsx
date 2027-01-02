@@ -45,13 +45,7 @@ import { isServer } from "solid-js/web";
 import { insideMobileApp } from "../browser/app-session";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
-import {
-  type AccessDialogState,
-  type AccessMark,
-  type AccessQuestion,
-  createAccessDialogState,
-  isCodeAccount,
-} from "./access-dialog-state";
+import { type AccessDialogState, type AccessMark, type AccessQuestion, createAccessDialogState } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
 import { createGroupCoverage } from "./group-coverage";
@@ -61,6 +55,7 @@ import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
+import { isCodeAccount } from "./service-account-kind";
 import type { NewOwnAccountProps } from "./service-accounts/NewOwnAccount";
 import type { ServiceAccountForm } from "./service-accounts/ServiceAccountDialog";
 
@@ -357,7 +352,7 @@ function AccessContent(
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display.serviceAccountKind) ? "code" : kindOf(row));
+  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display) ? "code" : kindOf(row));
   const pick = (entry: PrincipalSearchEntry) => {
     const already = listedRow(entry.principal);
     const own = ownOf(entry);
@@ -372,7 +367,8 @@ function AccessContent(
           displayName: entry.label,
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
-          serviceAccountKind: entry.serviceAccountKind,
+          serviceAccountOwner: entry.serviceAccountOwner,
+          serviceAccountAccess: entry.serviceAccountAccess,
         },
         chosenAddLevel(),
       );
@@ -386,6 +382,8 @@ function AccessContent(
   // space keeps its height, so the foot stays where it is when the list goes and comes back.
   const offersOwn = () => Boolean(props.ownAccounts && state.canEdit());
   const onlyOwn = () => props.ownAccounts === "only";
+  /** Nothing to choose: an account is in the list or not, so its row and its offer name no level. */
+  const inOrOut = () => onlyOwn() && addLevels().length === 1;
   const [choosing, setChoosing] = createSignal(false);
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   const ownOf = (entry: PrincipalSearchEntry): OwnAccount | undefined =>
@@ -417,6 +415,21 @@ function AccessContent(
   const retryOwn = () => {
     field?.focus();
     void ownChoice.read();
+  };
+  // Focus that the program gives the field does not open the choice: the person is still at the list. A press in the field,
+  // the arrow key and the way there with Tab open it.
+  let focusGiven = false;
+  /** "Retry" goes with the failure. If it has the focus, `Failed` gives it to the field, which comes back first. */
+  const retryList = async () => {
+    focusGiven = Boolean(document.activeElement?.closest('[data-k2-part="Failed"]'));
+    await state.load();
+    // `Failed` gives the focus once the page has changed, just after this.
+    setTimeout(() => (focusGiven = false));
+  };
+  const focusField = () => {
+    focusGiven = true;
+    field?.focus();
+    focusGiven = false;
   };
   const closeChoice = () => {
     if (!choosing()) return;
@@ -464,13 +477,26 @@ function AccessContent(
   }
   /** The id of the title of each row that stands in the list, by the key of the row. */
   const rowTitles = new Map<string, string>();
-  /** The press that added an account is gone with its row: the focus goes to the level of the new one. */
-  const focusRow = (account: OwnAccount) =>
+  const buttonOfRow = (key: string | undefined) =>
+    document
+      .getElementById(rowTitles.get(key ?? "") ?? "")
+      ?.closest('[data-k2-part="Row"]')
+      ?.querySelector<HTMLElement>("button:not(:disabled)");
+  /** The pressed button went with the change: the focus goes to the first one that the row has now. */
+  const focusRowOf = (key: () => string | undefined) => queueMicrotask(() => buttonOfRow(key())?.focus());
+  /** An account that was added and not saved goes at once when it is removed: the focus goes to the next row, or to the field. */
+  const removeAndFocus = (row: DraftRow) => {
+    // a stored row that will be removed still stands there, with "Undo"
+    const keys = state.rows().map(({ key }) => key);
+    const at = keys.indexOf(row.key);
+    remove(row);
     queueMicrotask(() => {
-      const added = listedRow({ type: "service_account", serviceAccountId: account.id });
-      const title = document.getElementById((added && rowTitles.get(added.key)) ?? "");
-      title?.closest('[data-k2-part="Row"]')?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+      const button = [row.key, ...keys.slice(at + 1), ...keys.slice(0, at).reverse()].map(buttonOfRow).find(Boolean);
+      if (button) button.focus();
+      else focusField();
     });
+  };
+  const focusRow = (account: OwnAccount) => focusRowOf(() => listedRow({ type: "service_account", serviceAccountId: account.id })?.key);
   const pickOwn = (account: OwnAccount) => {
     state.addOwn(account, chosenAddLevel());
     setRevealed(undefined);
@@ -525,7 +551,7 @@ function AccessContent(
   };
   /** The level a new entry gets, said before it is chosen: an account that never manages gets Edit instead. */
   const levelOnAdd = (principal: Principal, display: Parameters<AccessDialogState["startLevel"]>[1]) =>
-    `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
+    inOrOut() ? t().add : `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
   /** Those words at the end of a row that adds somebody. The button of the row covers it, so a screen reader hears them there. */
   const LevelOnAdd = (wordsProps: { children: string }) => {
     const id = createUniqueId();
@@ -578,6 +604,10 @@ function AccessContent(
     level === "read" ? t().levelReadDescription : level === "write" ? t().levelWriteDescription : t().levelAdminDescription;
 
   // ── Rows ──────────────────────────────────────────────────────────────
+  const remove = (row: DraftRow) => {
+    setRevealed(undefined);
+    state.edit((draft) => removeRow(draft, row));
+  };
   const levelMenu = (row: DraftRow): MenuEntry[] => {
     const alone = state.lastManagers().has(row.key);
     const current = row.next ? levelKey(row.next.permission, row.next.scope) : "";
@@ -604,10 +634,7 @@ function AccessContent(
         danger: true,
         disabled: alone,
         description: alone ? t().lastManagerNote({ name: state.nameOf(row), level: state.manageLabel(row.principal) }) : undefined,
-        onClick: () => {
-          setRevealed(undefined);
-          state.edit((draft) => removeRow(draft, row));
-        },
+        onClick: () => remove(row),
       },
     ];
   };
@@ -629,14 +656,14 @@ function AccessContent(
     // The sentence of a paused entry needs a line of its own.
     const resting = () => row().entry?.atRest && !row().renewed;
     const refused = () => state.refusal(row());
-    const inline = () => grouped() && !phone() && !resting() && !refused();
+    const inline = () => grouped() && !phone() && !resting() && !refused() && !onlyOwn();
     const description = () => {
       if (refused()) return <Text tone="bad">{refused()}</Text>;
-      if (!resting() && isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
+      if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
-    const you = () => (state.isViewer(row()) || state.isYours(row()) ? t().you : undefined);
+    const you = () => (!onlyOwn() && (state.isViewer(row()) || state.isYours(row())) ? t().you : undefined);
     const detail = () => [you(), description()].filter(Boolean).join(" · ");
     const memberButton = () => (
       <Button variant="text" onClick={() => setMembers(!members())}>
@@ -699,7 +726,7 @@ function AccessContent(
                   <Show
                     when={!row().next && state.canEdit()}
                     fallback={
-                      <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
+                      <Show when={!isCodeAccount(row().display)}>
                         <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
                       </Show>
                     }
@@ -708,7 +735,10 @@ function AccessContent(
                     <Button
                       variant="text"
                       disabled={!editable() || !state.canRestore(row())}
-                      onClick={() => state.edit((draft) => restoreRow(draft, row()))}
+                      onClick={() => {
+                        state.edit((draft) => restoreRow(draft, row()));
+                        if (inOrOut()) focusRowOf(() => key);
+                      }}
                     >
                       {t().undo}
                     </Button>
@@ -720,9 +750,28 @@ function AccessContent(
                   when={row().next?.permission !== "none"}
                   fallback={<Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>}
                 >
-                  <Menu label={t().levelFor({ name: state.nameOf(row()) })} variant="ghost" disabled={!editable()} items={levelMenu(row())}>
-                    {state.levelLabel(row().principal, row().next)}
-                  </Menu>
+                  <Show
+                    when={inOrOut()}
+                    fallback={
+                      <Menu
+                        label={t().levelFor({ name: state.nameOf(row()) })}
+                        variant="ghost"
+                        disabled={!editable()}
+                        items={levelMenu(row())}
+                      >
+                        {state.levelLabel(row().principal, row().next)}
+                      </Menu>
+                    }
+                  >
+                    <Button
+                      variant="ghost"
+                      icon="x"
+                      label={t().remove({ name: state.nameOf(row()) })}
+                      danger={false /* nothing is removed before Save; until then a stored entry offers "Undo" */}
+                      disabled={!editable()}
+                      onClick={() => removeAndFocus(row())}
+                    />
+                  </Show>
                 </Show>
               </Show>
             </>
@@ -941,7 +990,7 @@ function AccessContent(
         when={state.loadState() === "ready"}
         fallback={
           <Show when={state.loadState() === "failed"} fallback={<Loading rows={4} lines={2} />}>
-            <Failed text={t().loadFailed} onRetry={() => void state.load()} />
+            <Failed text={t().loadFailed} onRetry={() => void retryList()} />
           </Show>
         }
       >
@@ -1028,7 +1077,7 @@ function AccessContent(
           ref={(element) => {
             field = element;
             props.onField?.(element);
-            element.addEventListener("focus", openChoice);
+            element.addEventListener("focus", () => !focusGiven && openChoice());
             element.addEventListener("click", openChoice);
           }}
           value={query()}

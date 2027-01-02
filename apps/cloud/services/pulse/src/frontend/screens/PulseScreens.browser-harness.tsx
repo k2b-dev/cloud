@@ -103,6 +103,7 @@ const screen = (): JSX.Element => {
         sources,
         offset: Number.isSafeInteger(offset) && offset > 0 ? offset : 0,
       })}
+      {...(variant === "member" ? { initialPermissions: { write: true, admin: false } } : {})}
       initialNav={nav}
       initialSearch={params.get("q") ?? ""}
     />

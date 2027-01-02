@@ -1,12 +1,13 @@
 import type { AiAnswerStyle } from "@k2b/cloud/ai";
 import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
-import { Link } from "@k2b/ssr/nav";
+import { Link, protectUnsavedInput } from "@k2b/ssr/nav";
 import { toast, useLocale } from "@k2b/ui";
 import {
   Button,
   Canvas,
   Check,
+  confirm,
   createDraft,
   createSettings,
   Empty,
@@ -21,20 +22,24 @@ import {
   useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
+import {
+  type AssistantPrefsTab,
+  assistantPrefsHref,
+  assistantPrefsSkillFromHref,
+  assistantPrefsTabFromHref,
+} from "../assistant-navigation";
 import type { AiSkillImport } from "../assistant-skill-files";
 import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
+import { AiGatewayTab, loadAiGatewayAddress } from "./assistant-ai-gateway.port";
 import {
-  ApiAccessTab,
   ApprovalsTab,
   type AssistantPrefsSeed,
   type AssistantSkillEditorRequest,
   ChatTab,
   createPersonalization,
-  loadOpenAiApiAccess,
   SkillsTab,
   SystemPromptTab,
 } from "./assistant-prefs-tabs.port";
@@ -46,7 +51,7 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `SettingsBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
+ * Chat, Skills, System prompt, Approvals and AI gateway are sections of the same form (`assistant-prefs-tabs.port.tsx`, `assistant-ai-gateway.port.tsx`);
  * the personal draft survives a tab change. A Skill and its grants share the same review and save action. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
@@ -76,6 +81,12 @@ export default function AssistantPrefsV2(props: {
   onSkill?: (skillId: string | null, options?: { replace?: boolean }) => void;
   /** The settings the server read for this page, so its first picture shows them; without them the page reads them. */
   initial?: AssistantPrefsSeed | null;
+  /** The person's time zone, so the server and the first render name the same day. */
+  timeZone: string;
+  /** When the server rendered the page, for the same reason. */
+  renderedAt: string;
+  /** Gets the question to ask before the page opens something else in this place; `undefined` when the settings go. */
+  guardLeave?: (mayLeave: ((href: string) => Promise<boolean>) | undefined) => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -88,7 +99,7 @@ export default function AssistantPrefsV2(props: {
   const [read] = createResource(reads, async (): Promise<AssistantPrefsSeed> => {
     const [prefs, access] = await Promise.all([
       assistantApi.getPrefs(),
-      loadOpenAiApiAccess().catch((error: unknown) => {
+      loadAiGatewayAddress().catch((error: unknown) => {
         if (props.tab === "api-access") throw error;
         return undefined;
       }),
@@ -218,6 +229,13 @@ export default function AssistantPrefsV2(props: {
   let accessFor: string | undefined;
   // The server's Skill for the editor the page opened on: its first picture only.
   let skillSeed = props.initial?.skillEditor;
+  // The server's accounts of the AI gateway: its first picture only. Opened again, the tab reads them.
+  let gatewaySeed = props.tab === "api-access" ? props.initial?.gatewayAccounts : undefined;
+  const takeGatewaySeed = () => {
+    const seed = gatewaySeed;
+    gatewaySeed = undefined;
+    return seed;
+  };
   // A new Skill's form when its save created it: the next editor goes on from it.
   let skillCarry: { id: string; carry: { now: SkillForm; sent: SkillForm } } | undefined;
   /** The editor of the Skill the address names: made anew for each Skill, and gone with the list. */
@@ -265,12 +283,52 @@ export default function AssistantPrefsV2(props: {
     imported = request.imported;
     props.onSkill?.(request.skillId ?? "new");
   };
+  /** What an address of this page would lose: the personal form lives across tabs, an open Skill or the AI gateway does not. */
+  const lostAt = (href: string) => {
+    const tab = assistantPrefsTabFromHref(href);
+    if (!tab) return settings.changes().length;
+    if (tab === props.tab && assistantPrefsSkillFromHref(href) === (props.skill ?? null)) return 0;
+    return settings.changes().length - personalChanges().length;
+  };
+  // A dialog, because "All chats" can lie over this page, and because a save can be running with the bar busy.
+  let asking = false;
+  const mayLeave = async (href: string) => {
+    if (lostAt(href) === 0) return true;
+    if (asking) return false;
+    asking = true;
+    try {
+      return await confirm({
+        title: text("Discard changes?"),
+        description: text("Unsaved changes will be lost."),
+        confirm: text("Discard"),
+        danger: true,
+      });
+    } finally {
+      asking = false;
+    }
+  };
+  props.guardLeave?.(mayLeave);
+  onCleanup(() => props.guardLeave?.(undefined));
+  // Back and Forward between addresses of this page. The bar asks when the whole page goes.
+  let within: string | undefined;
+  protectUnsavedInput({
+    dirty: settings.dirty,
+    leaves: ({ href }) => {
+      within = lostAt(href) > 0 ? href : undefined;
+      return within !== undefined;
+    },
+    confirm: ({ href }) => href !== within || mayLeave(href),
+  });
   const choose = async (tab: AssistantPrefsTab) => {
     // The Skills tab is also the way back from a Skill's editor to the list.
     if (tab === props.tab && !(tab === "skills" && props.skill)) return;
     if (settings.busy() || settings.question()) return;
-    // The personal form lives across tabs. Leaving an individual Skill closes its editor.
-    if (skillEditor() && !(await settings.confirmDiscard(() => settings.changes().length > personalChanges().length))) return;
+    // The personal form lives across tabs. Leaving an individual Skill or the AI gateway closes its editor.
+    if (
+      (skillEditor() || props.tab === "api-access") &&
+      !(await settings.confirmDiscard(() => settings.changes().length > personalChanges().length))
+    )
+      return;
     if (tab === props.tab) props.onSkill?.(null);
     else props.onTab(tab);
   };
@@ -280,7 +338,7 @@ export default function AssistantPrefsV2(props: {
     { id: "skills", label: text("Skills"), icon: "sparkles" },
     { id: "system-prompt", label: text("System prompt"), icon: "code" },
     { id: "approvals", label: text("Approvals"), icon: "shield-check" },
-    ...(data()?.access !== null ? [{ id: "api-access" as const, label: text("API access"), icon: "api" }] : []),
+    ...(data()?.access !== null ? [{ id: "api-access" as const, label: text("AI gateway"), icon: "api" }] : []),
   ];
 
   return (
@@ -546,7 +604,17 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "approvals"}>
                       <ApprovalsTab />
                     </Match>
-                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessTab access={access()} />}</Match>
+                    <Match when={props.tab === "api-access" && loaded().access}>
+                      {(address) => (
+                        <AiGatewayTab
+                          address={address()}
+                          takeAccounts={takeGatewaySeed}
+                          timeZone={props.timeZone}
+                          renderedAt={props.renderedAt}
+                          settings={settings}
+                        />
+                      )}
+                    </Match>
                   </Switch>
                 </div>
               </div>

@@ -229,7 +229,8 @@ const paths = (fixture: Fixture) => ({
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
  * The names of who holds a claim or acted come from the shared names of a history, in one statement of their own (+1). The
- * open task has three such reads: its claim, its comments and its history (+3).
+ * open task has three such reads: its claim, its comments and its history (+3). Its history also asks once whether the
+ * account that holds the claim still works (+1).
  */
 const STATEMENTS = {
   home: 9,
@@ -246,11 +247,11 @@ const STATEMENTS = {
   week: 32,
   day: 43,
   // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
-  "list with item": 53,
+  "list with item": 54,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
-  settings: 25,
+  settings: 22,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
-  "settings integrations": 29,
+  "settings integrations": 26,
   calendar: 9,
   "calendar month": 9,
   // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).
@@ -301,6 +302,8 @@ const CALENDAR_PAGES = {
  * below the small month, and the cells of the other days draw what the new rows have room for: worst month 17,567 B less,
  * worst calendar month 39,606 B more.
  * The Cloud calendar has no row with the next entry any more, and so no `today` (#7546): 33 B less.
+ * The entry of a person, in the list of access and among the people to assign, no longer names an empty kind of a service
+ * account: 35 B less for each. The settings carry no API keys any more: 38 B (usual) and 39 B (worst) less.
  * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
@@ -308,18 +311,18 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 11_438,
     "home today": 10_588,
     "home upcoming": 16_306,
-    list: 31_611,
-    table: 31_036,
-    kanban: 28_043,
-    "kanban filtered": 20_676,
+    list: 31_576,
+    table: 31_001,
+    kanban: 28_008,
+    "kanban filtered": 20_641,
     "kanban one column": 7_025,
     "kanban one column filtered": 6_003,
-    month: 22_475,
-    week: 13_191,
-    day: 11_908,
-    "list with item": 39_373,
-    settings: 7_523,
-    "settings integrations": 9_450,
+    month: 22_440,
+    week: 13_156,
+    day: 11_873,
+    "list with item": 39_338,
+    settings: 7_345,
+    "settings integrations": 9_272,
     calendar: 9_780,
     "calendar month": 16_314,
     admin: 7_134,
@@ -328,19 +331,19 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 60_794,
     "home today": 26_706,
     "home upcoming": 27_023,
-    list: 50_714,
-    table: 50_601,
-    kanban: 48_038,
-    "kanban filtered": 41_524,
+    list: 50_679,
+    table: 50_566,
+    kanban: 48_003,
+    "kanban filtered": 41_489,
     "kanban one column": 10_824,
     "kanban one column filtered": 9_499,
-    month: 171_205,
-    week: 106_658,
-    day: 37_058,
-    "list with item": 92_840,
-    settings: 31_731,
+    month: 171_170,
+    week: 106_623,
+    day: 37_023,
+    "list with item": 92_805,
+    settings: 30_257,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
-    "settings integrations": 40_304,
+    "settings integrations": 38_830,
     calendar: 179_160,
     "calendar month": 178_529,
     admin: 74_247,
@@ -430,6 +433,17 @@ const measure = async (fixture: Fixture, admin: string) => {
           })
           .transform(html);
         expect(tails.sort()).toEqual(["desktop", "phone"]);
+      }
+      // The service accounts of a Space read themselves in the browser, so their section comes with one loading state.
+      if (target.name === "settings integrations") {
+        new HTMLRewriter()
+          .on('#service-accounts [data-k2-part="Loading"]', {
+            element() {
+              tails.push("service accounts");
+            },
+          })
+          .transform(html);
+        expect(tails).toEqual(["service accounts"]);
       }
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1 - tails.length;
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
@@ -698,15 +712,16 @@ suite("every Spaces page's first view (integration)", () => {
       ["api-keys", "integrations"],
       ["danger", "general"],
     ] as const) {
+      // The service accounts stood there as API keys.
+      const section = old === "api-keys" ? "service-accounts" : old;
       const response = await request(`${settings}?tab=${old}`);
       expect({ status: response.status, location: response.headers.get("location") }).toEqual({
         status: 302,
-        location: `${settings}?tab=${tab}#${old}`,
+        location: `${settings}?tab=${tab}#${section}`,
       });
       const opened = await request(`${settings}?tab=${tab}`);
       expect(opened.status).toBe(200);
-      // The section the old address names stands in the tab; the API keys, the platform's own section, by their name.
-      expect(await opened.text()).toContain(old === "api-keys" ? 'aria-label="API keys"' : `id="${old}"`);
+      expect(await opened.text()).toContain(`id="${section}"`);
     }
   });
 
@@ -724,19 +739,20 @@ suite("every Spaces page's first view (integration)", () => {
       expect(response.status).toBe(200);
       return /Deletes [^<]*undone\./.exec(await response.text())?.[0];
     };
+    const accountsEnd = "Its service accounts end too, and programs with their API keys stop working. This cannot be undone.";
     // only open tasks: no done items, tags or templates named
-    expect(await line()).toBe("Deletes 3 open items and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes 3 open items and every comment. ${accountsEnd}`);
     await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, rank, completed_at)
       VALUES (${shortId()}, ${space!.id}::uuid, ${space!.column_id}::uuid, 'Finished', 9 * 1024, ${NOW}::timestamptz)`;
     await sql`INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${shortId()}, ${space!.id}::uuid, 'Only tag', '#6366f1')`;
     await sql`INSERT INTO spaces.item_templates (short_id, space_id, kind, name)
       VALUES (${shortId()}, ${space!.id}::uuid, 'task', 'Weekly'), (${shortId()}, ${space!.id}::uuid, 'event', 'Review')`;
-    expect(await line()).toBe("Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes 3 open and 1 done item, 1 tag, 2 templates, and every comment. ${accountsEnd}`);
     // nothing left but the Space itself
     await sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
     await sql`DELETE FROM spaces.tags WHERE space_id = ${space!.id}::uuid`;
     await sql`DELETE FROM spaces.item_templates WHERE space_id = ${space!.id}::uuid`;
-    expect(await line()).toBe("Deletes this Space and every comment. This cannot be undone.");
+    expect(await line()).toBe(`Deletes this Space and every comment. ${accountsEnd}`);
   });
 
   // The test database ran every migration once already; a second run adds nothing and keeps the admin's name index.

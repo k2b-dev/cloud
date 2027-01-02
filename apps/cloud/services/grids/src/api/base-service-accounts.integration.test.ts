@@ -48,6 +48,7 @@ type Entry = {
   ofBase?: true;
   atRest?: true;
   serviceAccountOwnerName?: string;
+  serviceAccountOwner?: string;
   principal: { serviceAccountId?: string; userId?: string };
 };
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
@@ -468,7 +469,7 @@ describe("The service accounts of a base", () => {
 
       expect(await add(anna, account)).toMatchObject({ status: 200, body: { permission: "read", serviceAccountOwnerName: "Anna" } });
       const added = await entryOf(ben, base, account);
-      expect(added).toMatchObject({ permission: "read", serviceAccountOwnerName: "Anna" });
+      expect(added).toMatchObject({ permission: "read", serviceAccountOwner: "person", serviceAccountOwnerName: "Anna" });
 
       // While Anna does not manage the base, the entry is paused, and Ben cannot make it count again.
       await setLevel(ben, base, await entryOf(ben, base, anna.id), "write");
@@ -476,7 +477,7 @@ describe("The service accounts of a base", () => {
       expect(await entryOf(ben, base, account)).toMatchObject({ id: added?.id, atRest: true });
       // Without Manage, the list does not say who owns an account, not even to Anna.
       const shown = await entryOf(anna, base, account);
-      expect(shown).toMatchObject({ id: added?.id, permission: "read", atRest: true });
+      expect(shown).toMatchObject({ id: added?.id, permission: "read", atRest: true, serviceAccountOwner: "person" });
       expect(shown).not.toHaveProperty("serviceAccountOwnerName");
       await setLevel(ben, base, await entryOf(ben, base, anna.id), "admin");
       expect(await entryOf(ben, base, account)).not.toHaveProperty("atRest");

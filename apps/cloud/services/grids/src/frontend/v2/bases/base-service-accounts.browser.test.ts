@@ -97,6 +97,7 @@ type Served = {
 const CHANGED_ACCESS = WERKSTATT_ACCOUNT_ACCESS.map((entry) =>
   entry.displayName === "Lagerabgleich" ? { ...entry, permission: "write" as const } : entry,
 );
+const SHARED = WERKSTATT_ACCOUNT_ACCESS.find((entry) => entry.displayName === "Lagerabgleich")!.id;
 const TOKEN = `cld_${"a1b2c3d4".repeat(3)}_${"0O1lI8B5".repeat(8)}`;
 /** Grids and the routes that Cloud adds to it, as far as the settings can tell. */
 const serve = async (tab: Page, { refusal, after = "admin", reading }: Served) => {
@@ -158,6 +159,9 @@ const serve = async (tab: Page, { refusal, after = "admin", reading }: Served) =
     }
     if (pathname.startsWith(API)) {
       calls.push(`${method} access`);
+      // Every test changes the same entry to Edit, so nothing else is taken.
+      const expected = method === "PATCH" && pathname === `${API}/${SHARED}` && route.request().postDataJSON().permission === "write";
+      if (!expected) return route.fulfill({ status: 400, json: { message: `Unexpected change: ${method} ${pathname}` } });
       return refusal ? route.fulfill(refusal) : route.fulfill({ json: null });
     }
     return route.fulfill({ status: 404, json: { message: "Not found" } });

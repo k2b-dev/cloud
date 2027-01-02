@@ -253,7 +253,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
       principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000002" },
       displayName: "Code of support@example.test",
       permission: "write",
-      serviceAccountKind: "code",
+      serviceAccountOwner: "code",
       serviceAccountDescription: "Service account of a mailbox",
       serviceAccountHref: `/app/mail/${mailboxId}/code`,
       createdAt: now,
@@ -263,7 +263,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
       principal: { type: "service_account", serviceAccountId: accountId },
       displayName: "Code of Werkstatt",
       permission: "write",
-      serviceAccountKind: "code",
+      serviceAccountOwner: "code",
       serviceAccountDescription: "Service account of an app",
       createdAt: now,
     };
@@ -287,7 +287,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
                 kind: "service_account",
                 serviceAccount: {
                   id: accountId,
-                  kind: "code",
+                  serviceAccountOwner: "code",
                   name: "Code of Werkstatt",
                   handle: "code-7k2q9m4xwt",
                   description: "Service account of an app",
@@ -326,7 +326,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
       // Save adds the account found by its handle, at the level a code account starts with
       await editor!.grantAccess({ type: "service_account", serviceAccountId: accountId }, "write", {
         displayName: "Code of Werkstatt",
-        serviceAccountKind: "code",
+        serviceAccountOwner: "code",
       });
 
       await settle();

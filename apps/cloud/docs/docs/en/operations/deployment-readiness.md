@@ -85,7 +85,7 @@ to its capability catalog. The existing base creation policy and base grants
 apply. Creation and ingest support remembered approval; clearing and deletion
 ask every time. Source creation and update keep their existing approval rules.
 The schema update records the creating access subject on new sources. Existing
-source tokens and API writes continue working; sources without a recorded
+API keys of a source and API writes continue working; sources without a recorded
 creator need a new source for `ingest.write`. No data backfill is required.
 Website collectors keep tokens in their backend secret store and send through
 the existing HTTP ingest endpoint. See [Pulse](/en/apps/pulse/automation#track-a-website-from-its-backend).

@@ -47,7 +47,7 @@ const props = (permission: Permission): MailboxDetailsProps => ({
         permission: "read",
         createdAt: "2026-10-01T00:00:00.000Z",
         displayName: "Triage agent",
-        serviceAccountKind: "agent",
+        serviceAccountOwner: "organization",
       },
       {
         id: "00000000-0000-4000-8000-000000000004",

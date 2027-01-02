@@ -13,7 +13,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
-import { testCall } from "../../test/files-call";
+import { testAuthority, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { filegateErrorCode } from "../api/filegate-error";
 import { filesCapabilities } from "../capabilities";
@@ -839,6 +839,7 @@ suite("Files service and durable bindings", () => {
     for (const path of paths.slice(1)) directory("freeipa", `users/alice/${path}`, 1001, 2001, "0640", false);
     const refs = paths.map((path) => ({ type: "filesv2.entry", id: entryRefId(baseId, path)! }));
     const context: CapabilityExecutionContext = {
+      authority: testAuthority(actor),
       actor,
       accessSubject: { type: "user", userId: actor.user.id },
       user: actor.user,
@@ -1881,6 +1882,7 @@ suite("Files service and durable bindings", () => {
         await filesCapabilities.queries["entry.search"].run(
           { query: "", tags: [], limit: 50 },
           {
+            authority: testAuthority(actor),
             actor,
             accessSubject: call.accessSubject,
             user: user!,
@@ -1913,6 +1915,7 @@ suite("Files service and durable bindings", () => {
           if (user) c.set("user", user);
           c.set("actor", actor);
           c.set("accessSubject", call.accessSubject);
+          c.set("credentialKind", "session");
           await next();
         })
         .get("/app/filesv2", ...page);

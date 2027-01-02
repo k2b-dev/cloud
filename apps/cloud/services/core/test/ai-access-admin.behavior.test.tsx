@@ -66,7 +66,7 @@ const accessRoutes = (kind: string) => ({
     },
     $post: async ({ json }: { json: { principal: AccessEntry["principal"]; permission: AccessEntry["permission"] } }) => {
       calls.push(`${kind} POST ${JSON.stringify(json)}`);
-      return Response.json({ access: { ...lea, ...json, displayName: "Code von Werkstatt", serviceAccountKind: "code" } });
+      return Response.json({ access: { ...lea, ...json, displayName: "Code von Werkstatt", serviceAccountOwner: "code" } });
     },
     ":accessId": {
       $patch: async ({ param, json }: { param: { accessId: string }; json: { permission: string } }) => {
@@ -87,7 +87,7 @@ if (!isServer) {
         entities: {
           $get: async ({ query }: { query: Record<string, string> }, options: { init: { signal: AbortSignal } }) => {
             expect(options.init.signal).toBeInstanceOf(AbortSignal);
-            expect(query).toMatchObject({ kinds: "service_account", service_account_kinds: "code" });
+            expect(query).toMatchObject({ kinds: "service_account" });
             // The platform rejects names before transport; the dialog supplies the lookup target.
             expect(query.search).toBe(handle);
             calls.push(`lookup ${query.target_type} ${query.target_id} ${query.search}`);
@@ -99,7 +99,7 @@ if (!isServer) {
                         kind: "service_account",
                         serviceAccount: {
                           id: codeAccountId,
-                          kind: "code",
+                          serviceAccountOwner: "code",
                           handle,
                           name: "Code von Werkstatt",
                           status: "active",

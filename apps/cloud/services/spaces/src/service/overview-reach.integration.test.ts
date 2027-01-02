@@ -145,7 +145,7 @@ suite("overview reads across the reachable Spaces", () => {
 
   test("the account of a Space reads activity where its entries say, and nowhere else", async () => {
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Reach key', 'resource_bound', 'spaces', 'space', ${direct.id}) RETURNING id`;
+      VALUES ('Reach key', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${direct.id}::uuid)) RETURNING id`;
     const subject = { type: "service_account" as const, serviceAccountId: account!.id };
     const others = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name)
       VALUES (${newShortId()}, 'Shared with the key'), (${newShortId()}, 'Not shared with the key') RETURNING id`;

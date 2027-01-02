@@ -1,4 +1,3 @@
-import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import {
   ATTENTION_SOURCES,
@@ -388,26 +387,23 @@ export const fixtureScrapesFor = (sourceId: string): PulseSourceScrape[] => {
   });
 };
 
-/** The page props of a base on Sources, as the server builds them, from the invented data above. */
-/** The key the shop's backend sends its events with, used a minute ago. */
-export const fixtureApiKeys: ResourceApiKey[] = [
-  {
-    id: "00000000-0000-4000-8000-0000000000c1",
-    serviceAccountId: "00000000-0000-4000-8000-0000000000c2",
-    name: "Webshop-Backend",
-    kind: "api_token",
+/** The accounts of a source as Cloud lists them: the shop's backend, and one whose key has ended. */
+export const fixtureServiceAccounts = (level: "read" | "write") => ({
+  items: [
+    { name: "Webshop-Backend", lastUsedAt: "2026-11-25T09:40:00.000Z", expiresAt: "2027-02-23T23:59:59.000Z" },
+    { name: "Nachtimport", lastUsedAt: null, expiresAt: null },
+  ].map(({ name, ...key }, index) => ({
+    id: `00000000-0000-4000-a000-00000000000${index + 1}`,
+    name,
+    avatarHash: null,
+    level,
     status: "active",
-    tokenPrefix: "puls_7f3a",
-    scopes: ["write"],
-    expiresAt: "2027-02-23T23:59:59.000Z",
-    lastUsedAt: "2026-11-25T09:40:00.000Z",
-    createdBy: null,
+    key: { id: `00000000-0000-4000-b000-00000000000${index + 1}`, state: "active", createdAt: "2026-09-12T08:00:00.000Z", ...key },
+    managedBy: null,
     createdAt: "2026-09-12T08:00:00.000Z",
-    revokedAt: null,
-    revokedBy: null,
-    permission: "write",
-  },
-];
+  })),
+  pagination: { page: 1, per_page: 20, total: 2, total_pages: 1, has_next: false },
+});
 
 /** The figures the server reads for a list of sources: the same sums over all of them, read at `readAt`. */
 export const figuresOf = (sources: PulseSource[], readAt = FIXTURE_NOW): SourceFigures => {
@@ -485,8 +481,6 @@ export const sourcesProps = (
     initialSourceMinutes: open ? { [open]: fixtureMinutesFor(open) } : {},
     initialSourceAlerts: open ? { [open]: fixtureAlertsFor(open) } : {},
     initialSourceHistory: open ? { [open]: fixtureHistoryFor(open) } : {},
-    // a source that receives data has the key it receives them with
-    initialSourceApiKeys: open && sources.find((source) => source.id === open)?.kind === "http_ingest" ? { [open]: fixtureApiKeys } : {},
     initialQueryCoverage: { base: true, baseData: true, sourceDetail: true },
     initialFigures: figuresOf(sources),
     initialDateConfig: { timeZone: "Europe/Berlin", locale: "de", firstDayOfWeek: 1 },

@@ -285,10 +285,11 @@ service account of a person counts toward the allowance of that person in the
 of its own: a grant for that account has no effect there.
 Use `user`/`userId`, `group`/`groupId`, or `service_account`/`serviceAccountId` for
 specific identities. Group membership follows the normal permission rules.
-Exported grants also carry `displayName` and, for service accounts,
-`serviceAccountKind`. Both are display metadata: Cloud resolves them again on
+Exported grants also carry `displayName`. Cloud resolves it again on
 every read, so the rule table shows a service account the same way
-as the principal picker, and editing them changes nothing.
+as the principal picker, and editing it changes nothing. A file from an older `cld` can still
+contain `serviceAccountKind`. Cloud accepts `serviceAccountKind` and `serviceAccountOwner` in a grant
+and ignores both.
 
 Resets are idempotent by request UUID. Reuse the UUID after an uncertain response;
 a new intentional reset needs a new UUID. Quote `*` to avoid shell expansion.

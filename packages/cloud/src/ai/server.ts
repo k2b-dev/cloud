@@ -1,3 +1,5 @@
+export type { AiGatewayEntry } from "./gateway";
+export { loadAiGatewayAccess } from "./gateway-routes";
 /** Server-only place loading shared by the Assistant panel and its navigation route. */
 export { loadPlaceAssistant, type PlaceAssistantState } from "./place-assistant";
 export {

@@ -37,7 +37,7 @@ const manager = (id: string, principal: AccessEntry["principal"], displayName: s
 });
 const person = manager("access-person", { type: "user", userId: "user-1" }, "Ada Lovelace");
 const agent = manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "Research agent", {
-  serviceAccountKind: "agent",
+  serviceAccountOwner: "organization",
 });
 if (!isServer)
   test("the embedded notebook editor leaves the accounts of the notebook to their own list and reports a partial save", async () => {

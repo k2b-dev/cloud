@@ -1,4 +1,4 @@
-import type { AccessEntry, PermissionLevel, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, PermissionLevel, Principal, ServiceAccountAccess, ServiceAccountOwnerWord } from "../contracts/shared";
 import { isManagerEntry } from "./managers";
 import type { GrantableLevel } from "./permission-levels";
 import { principalKey } from "./principal-key";
@@ -14,7 +14,8 @@ export type DraftDisplay = {
   displayName: string;
   groupLabel?: string;
   avatarHash?: string | null;
-  serviceAccountKind?: ServiceAccountKind;
+  serviceAccountOwner?: ServiceAccountOwnerWord;
+  serviceAccountAccess?: ServiceAccountAccess;
   /** The server's line under a service account's name, such as "Service account of a mailbox". */
   serviceAccountDescription?: string;
   /** Where the name of a service account leads, when the server offers it to this viewer. */
@@ -127,7 +128,8 @@ export const draftRows = (draft: AccessDraft): DraftRow[] => [
         displayName: entry.displayName ?? "",
         groupLabel: entry.groupLabel,
         avatarHash: entry.avatarHash,
-        serviceAccountKind: entry.serviceAccountKind,
+        serviceAccountOwner: entry.serviceAccountOwner,
+        serviceAccountAccess: entry.serviceAccountAccess,
         serviceAccountDescription: entry.serviceAccountDescription,
         serviceAccountHref: entry.serviceAccountHref,
         serviceAccountOwnerName: entry.serviceAccountOwnerName,
@@ -165,7 +167,8 @@ const resultEntries = (draft: AccessDraft): AccessEntry[] =>
             permission: row.next.permission,
             ...(row.next.scope ? { scope: row.next.scope } : {}),
             createdAt: row.entry?.createdAt ?? "",
-            serviceAccountKind: row.display.serviceAccountKind,
+            serviceAccountOwner: row.display.serviceAccountOwner,
+            serviceAccountAccess: row.display.serviceAccountAccess,
           },
         ]
       : [],

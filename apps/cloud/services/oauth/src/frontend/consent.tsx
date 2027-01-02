@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 
-import { type AuthContext, auth, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { createLoginRedirectUrl, publicCloudOrigin } from "@k2b/cloud/shared";
 import { MinimalLayout } from "@k2b/cloud/ssr";
@@ -23,8 +23,8 @@ export default ssr<AuthContext>(async (c) => {
   const requestId = c.req.query("request");
   if (!requestId) return refused(c, "consent_missing");
   const request = await oauth.consent.get(requestId);
-  const user = expectUserBackedActor(c);
-  if (!request || request.userId !== user.id) return refused(c, "consent_invalid");
+  const { account, person } = auth.getCaller(c);
+  if (!person || !request || request.userId !== person.id) return refused(c, "consent_invalid");
   const client = await oauth.clients.getByClientId({ clientId: request.clientId });
   if (!client || (client.registrationKind !== "dynamic" && client.registrationKind !== "first_party"))
     return refused(c, "client_unavailable");
@@ -36,13 +36,11 @@ export default ssr<AuthContext>(async (c) => {
       : null;
 
   c.get("page").title = t.authorizeApplication;
-  const actor = c.get("actor");
-  const person = actor?.kind === "user" ? { name: actor.user.displayName || actor.user.uid, uid: actor.user.uid } : undefined;
   return () => (
     // a page of the Empfang frame (cloud-dev/core-besucherseiten-v2, 17 and 18): one decision, a share's width
     <MinimalLayout c={c} ui="v2" reception={{ width: "share" }}>
       <ConsentDecision
-        person={person}
+        person={account.kind === "person" ? { name: account.name, uid: person.uid } : undefined}
         view={{
           request: requestId,
           client: { name: client.name, clientId: client.clientId },

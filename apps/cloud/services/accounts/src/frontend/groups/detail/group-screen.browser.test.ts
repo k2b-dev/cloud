@@ -405,7 +405,7 @@ describe("a group's record on v2", () => {
       const search = log.searches.at(-1)!;
       expect(search.searchParams.get("kinds")).toBe("user");
       expect(search.searchParams.get("provider")).toBe("ipa");
-      expect(search.searchParams.has("service_account_kinds")).toBe(false);
+      expect(search.searchParams.has("personal_account_access")).toBe(false);
       expect(search.searchParams.has("service_account_status")).toBe(false);
       // no administrator: no tab for parent groups or relations, and no group deeds
       expect(await tabLink(tab, a.memberOf).count()).toBe(0);

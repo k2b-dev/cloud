@@ -6,7 +6,15 @@ import { z } from "zod";
 import { type AlertRule, AlertThresholdSchema, type AlertThresholds } from "../alert-contracts";
 import { withShortId } from "../lib/short-id";
 import { SqlInputError, validateSqlInput } from "../sql-params";
-import { actingAccount, authorizeBase, type BaseIdentity, baseIdFor, identityScope, requireBaseActive } from "./access-control";
+import {
+  actingAccount,
+  authorizeBase,
+  type BaseIdentity,
+  baseIdFor,
+  baseTransaction,
+  identityScope,
+  requireBaseActive,
+} from "./access-control";
 import { recordBaseActivity } from "./base-activity";
 import { resolvePublicId } from "./public-resources";
 import { iso } from "./telemetry-values";
@@ -173,7 +181,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
     hash = digest([input.ruleId ?? null, input.expectedRevision ?? null, name, checked.sql, params, rule]);
   try {
     return await withShortId("alert_rule", (shortId) =>
-      sql.begin(async (tx): Promise<Result<AlertRule>> => {
+      baseTransaction(async (tx): Promise<Result<AlertRule>> => {
         await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
         const access = await authorizeBase(target, scope, "write", tx);
         if (!access.ok) return access;
@@ -237,7 +245,7 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
   const { baseId: target, scope } = authorized.data,
     keys = await receiptKeys(scope.authority, input.idempotencyKey, "delete"),
     hash = digest([input.ruleId, input.expectedRevision]);
-  return sql.begin(async (tx): Promise<Result<void>> => {
+  return baseTransaction(async (tx): Promise<Result<void>> => {
     await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
     const access = await authorizeBase(target, scope, "write", tx);
     if (!access.ok) return access;

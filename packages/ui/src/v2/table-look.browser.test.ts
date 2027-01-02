@@ -683,7 +683,8 @@ test.skipIf(browserName === "webkit")(
           name: getComputedStyle(row("Oak shelf").querySelector(".k2-row-open")!).textDecorationLine,
         };
       });
-      expect(found).toEqual({ under: "1px", before: ["0px", "1px", "1px", "1px"], frames: ["none", "solid", "solid"], name: "none" });
+      // the tint under the pointer is a ground too, so a name that opens its row has its line at rest
+      expect(found).toEqual({ under: "1px", before: ["0px", "1px", "1px", "1px"], frames: ["none", "solid", "solid"], name: "underline" });
     });
   },
   30_000,

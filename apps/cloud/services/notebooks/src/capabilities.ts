@@ -14,7 +14,7 @@ import {
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import { actorCredentialScopeCeiling, hasPermission, type PermissionLevel, requestCaller } from "@k2b/cloud/server";
-import { type AuditActor, audit, coreSettings } from "@k2b/cloud/services";
+import { type AuditActor, audit, coreSettings, serviceAccounts } from "@k2b/cloud/services";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -167,10 +167,11 @@ const principalIds = (context: CapabilityExecutionContext) => ({
   serviceAccountId: context.accessSubject.type === "service_account" ? context.accessSubject.serviceAccountId : null,
 });
 
-const activityActor = ({ authority }: CapabilityExecutionContext) => {
+const callerOf = ({ authority }: CapabilityExecutionContext) => {
   if (!authority) throw new Error("Notebook capability authority is missing");
-  return actingAccount(requestCaller(authority));
+  return requestCaller(authority);
 };
+const activityActor = (context: CapabilityExecutionContext) => actingAccount(callerOf(context));
 
 const authorizeNotebook = async (
   notebook: Notebook,
@@ -974,13 +975,17 @@ const noteMutationResult = async (result: MutationResult<Note>, notebook: Notebo
 };
 
 /** `{{date}}` in the installation's zone, as notes made through capabilities title themselves, and the caller's name. */
-const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => ({
-  date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
-  author:
-    context.actor.kind === "user"
-      ? context.actor.user.displayName || context.actor.user.uid
-      : (context.user?.displayName ?? context.actor.serviceAccount.name),
-});
+const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => {
+  const { account, person } = callerOf(context);
+  return {
+    date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
+    author:
+      account.kind === "person"
+        ? account.name
+        : // `account.name` can be the title of an object, which not every reader of the page may see.
+          (person?.displayName ?? (await serviceAccounts.get({ id: account.id }))?.name ?? ""),
+  };
+};
 
 /** The filled-in template for a writable notebook, through the same service rule as the API. */
 const draftPageTemplate = async (

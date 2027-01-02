@@ -756,7 +756,9 @@ suiteFor(
     const account = await addAccount(mia, name);
     const ofGuest = await addAccount(guest, `${name} of a guest`);
     const Answer = z.object({
-      items: z.array(z.object({ serviceAccount: z.object({ id: z.string(), kind: z.string().nullable() }) })),
+      items: z.array(
+        z.object({ serviceAccount: z.object({ id: z.string(), serviceAccountOwner: z.string(), serviceAccountAccess: z.string() }) }),
+      ),
       pagination: z.object({ total: z.number() }),
     });
     const queries: Record<string, URLSearchParams> = {
@@ -779,15 +781,15 @@ suiteFor(
         const { items, pagination } = Answer.parse(JSON.parse(answer.text));
         found[label] = {
           ids: items.map((item) => item.serviceAccount.id),
-          kinds: items.map((item) => item.serviceAccount.kind),
+          whose: items.map(({ serviceAccount }) => [serviceAccount.serviceAccountOwner, serviceAccount.serviceAccountAccess]),
           total: pagination.total,
         };
       }
       return found;
     };
     const everywhere = (value: unknown) => Object.fromEntries(Object.keys(queries).map((label) => [label, value]));
-    expect(await searches(mia)).toEqual(everywhere({ ids: [account.id], kinds: [null], total: 1 }));
-    expect(await searches(administrator)).toEqual(everywhere({ ids: [], kinds: [], total: 0 }));
+    expect(await searches(mia)).toEqual(everywhere({ ids: [account.id], whose: [["person", "own"]], total: 1 }));
+    expect(await searches(administrator)).toEqual(everywhere({ ids: [], whose: [], total: 0 }));
     // A guest finds only the own one, which has another id.
     expect(await searches(guest)).toMatchObject({ "part of the name": { ids: [ofGuest.id], total: 1 }, "the id": { ids: [], total: 0 } });
 

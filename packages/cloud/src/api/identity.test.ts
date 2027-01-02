@@ -60,21 +60,36 @@ test("Core self identity requires a Cloud read scope for OAuth credentials", asy
   expect((await request()).status).toBe(403);
 });
 
-test("Core self identity keeps agent, standalone and delegated accounts distinct", async () => {
+test("Core self identity says whose account it is, and whether it acts with all rights of its person", async () => {
   const verify = spyOn(oauthTokens, "verifyAccessToken");
   spies.push(verify);
-  for (const kind of ["agent", "standalone", "user_delegated", "resource_bound"] as const) {
+  const person = { kind: "person", userId: user.id } as const;
+  const space = { kind: "resource", ref: { type: "spaces.space", id: "space-1" } } as const;
+  const sorts = [
+    [{ kind: "agent", owner: { kind: "organization" }, access: "own" }, "organization", "own"],
+    [{ kind: "user_delegated", owner: person, access: "owner" }, "person", "owner"],
+    [{ kind: null, owner: person, access: "own" }, "person", "own"],
+    [{ kind: "resource_bound", owner: space, access: "own" }, "object", "own"],
+    [{ kind: "code", owner: space, access: "own" }, "code", "own"],
+  ] as const;
+  for (const [facts, serviceAccountOwner, serviceAccountAccess] of sorts) {
     verify.mockResolvedValue({
       kind: "service_account",
-      serviceAccount: { ...account, kind },
-      delegatedUser: kind === "user_delegated" ? user : null,
+      serviceAccount: { ...account, ...facts },
+      delegatedUser: facts.access === "owner" ? user : null,
       scopes: ["read"],
       oauthClientId: "fixture",
       payload: {},
     });
     const response = await request();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ kind: "service_account", id: account.id, name: account.name, serviceAccountKind: kind });
+    expect(await response.json()).toEqual({
+      kind: "service_account",
+      id: account.id,
+      name: account.name,
+      serviceAccountOwner,
+      serviceAccountAccess,
+    });
   }
 });
 
@@ -104,7 +119,13 @@ test("Core self identity accepts API keys without exposing credential or account
   );
   const response = await request();
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ kind: "service_account", id: account.id, name: account.name, serviceAccountKind: "agent" });
+  expect(await response.json()).toEqual({
+    kind: "service_account",
+    id: account.id,
+    name: account.name,
+    serviceAccountOwner: "organization",
+    serviceAccountAccess: "own",
+  });
 });
 
 test("Core self identity refuses a credential the authentication service rejected", async () => {

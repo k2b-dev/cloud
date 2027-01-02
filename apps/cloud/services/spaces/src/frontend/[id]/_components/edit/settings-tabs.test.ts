@@ -6,7 +6,7 @@ describe("the tabs of a Space's settings", () => {
     expect([...SETTINGS_TABS]).toEqual(["general", "workflow", "integrations", "access"]);
     expect(visibleSections("general", "admin")).toEqual(["identity", "danger"]);
     expect(visibleSections("workflow", "admin")).toEqual(["statuses", "tags", "templates", "defaults"]);
-    expect(visibleSections("integrations", "admin")).toEqual(["calendar", "wormholes", "github", "api-keys"]);
+    expect(visibleSections("integrations", "admin")).toEqual(["calendar", "wormholes", "github", "service-accounts"]);
     expect(visibleSections("access", "admin")).toEqual(["access"]);
   });
 
@@ -30,7 +30,7 @@ describe("the tabs of a Space's settings", () => {
     expect(moved("?tab=calendar")).toBe("/app/spaces/Space1/settings?tab=integrations#calendar");
     expect(moved("?tab=wormholes")).toBe("/app/spaces/Space1/settings?tab=integrations#wormholes");
     expect(moved("?tab=github")).toBe("/app/spaces/Space1/settings?tab=integrations#github");
-    expect(moved("?tab=api-keys")).toBe("/app/spaces/Space1/settings?tab=integrations#api-keys");
+    expect(moved("?tab=api-keys")).toBe("/app/spaces/Space1/settings?tab=integrations#service-accounts");
     expect(moved("?tab=danger")).toBe("/app/spaces/Space1/settings?tab=general#danger");
     expect(moved("?tab=tags&from=mail")).toBe("/app/spaces/Space1/settings?tab=workflow&from=mail#tags");
     // The tabs that stay, and no tab, are no old address.

@@ -23,11 +23,6 @@ export const authorizedSpace = {
     spacesService.item.removeRecurrence({ ...input, expectedSpaceId: authorizedId(proof, spaceRule, "write") }),
   removeItem: (proof: Write, input: Omit<Parameters<typeof spacesService.item.remove>[0], "expectedSpaceId">) =>
     spacesService.item.remove({ ...input, expectedSpaceId: authorizedId(proof, spaceRule, "write") }),
-  keys: (proof: Admin) => spacesService.access.apiKeys.list({ spaceId: authorizedId(proof, spaceRule, "admin") }),
-  createKey: (proof: Admin, input: Omit<Parameters<typeof spacesService.access.apiKeys.create>[0], "spaceId">) =>
-    spacesService.access.apiKeys.create({ ...input, spaceId: authorizedId(proof, spaceRule, "admin") }),
-  revokeKey: (proof: Admin, input: Omit<Parameters<typeof spacesService.access.apiKeys.revoke>[0], "spaceId">) =>
-    spacesService.access.apiKeys.revoke({ ...input, spaceId: authorizedId(proof, spaceRule, "admin") }),
   grants: (proof: Admin, input: Omit<Parameters<typeof spacesService.access.list>[0], "spaceId">) =>
     spacesService.access.list({ ...input, spaceId: authorizedId(proof, spaceRule, "admin") }),
   members: (proof: Authorized<typeof spaceMember, "read">) =>

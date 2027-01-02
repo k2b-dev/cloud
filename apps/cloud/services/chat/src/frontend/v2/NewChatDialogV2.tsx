@@ -23,6 +23,7 @@ import { MEMBER_PAGE_SIZE } from "../../service/contracts";
 import { createChannelForm } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
 import { listTime } from "../chat-format";
+import { offeredMembers } from "../member-accounts";
 import { createNewChat, type NewChatProps } from "../NewChatDialog";
 import { GuestMembersV2 } from "./ChatCreateDialogsV2";
 import { type Shown, show } from "./chat-v2-show";
@@ -270,10 +271,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
             value={pickedOf(chat.chosen())}
             onChange={edit((picked: PickedPrincipal[]) => chat.setChosen(membersOf(picked).slice(0, MEMBER_PAGE_SIZE)))}
             existing={[viewer]}
-            allowServiceAccounts
-            serviceAccountKinds={["standalone", "agent", "code"]}
-            serviceAccountStatus="active"
-            allowAuthenticated={false}
+            {...offeredMembers}
             disabled={locked()}
           />
         </Field>

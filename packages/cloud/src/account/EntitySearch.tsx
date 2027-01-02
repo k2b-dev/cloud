@@ -5,7 +5,7 @@ import { createSignal, For, Show } from "solid-js";
 import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
 import { serviceAccountKindDisplay } from "../access/service-account-kind";
-import type { ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import type { ServiceAccountAccess, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
 import { groupDisplayName } from "../shared/account-display";
 import { CloudAvatar } from "./Avatar";
 
@@ -38,7 +38,9 @@ export type EntitySearchPrincipal =
       type: "service_account";
       serviceAccountId: string;
       name: string;
-      kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
+      serviceAccountOwner: ServiceAccountOwnerWord;
+      /** `owner`: it acts with all rights of its person. */
+      serviceAccountAccess: ServiceAccountAccess;
       appId: string | null;
       resourceType: string | null;
       resourceId: string | null;
@@ -54,8 +56,6 @@ type EntitySearchProps = {
   includeGroups?: boolean;
   /** Surface service accounts in the result list. Off by default. */
   includeServiceAccounts?: boolean;
-  /** Restrict service-account kinds before pagination. Omitted or empty allows all kinds. */
-  serviceAccountKinds?: ServiceAccountKind[];
   /** Restrict service-account status before pagination. Omitted allows both statuses. */
   serviceAccountStatus?: ServiceAccountStatus;
   /** Inject a synthetic "All authenticated users" row at the top. */
@@ -112,7 +112,8 @@ type ApiGroup = {
 type ApiServiceAccount = {
   id: string;
   name: string;
-  kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
+  serviceAccountOwner: ServiceAccountOwnerWord;
+  serviceAccountAccess: ServiceAccountAccess;
   appId: string | null;
   resourceType: string | null;
   resourceId: string | null;
@@ -127,8 +128,7 @@ const EntitySearch = (props: EntitySearchProps) => {
   const [loading, setLoading] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const t = () => accessMessages.resolve([locale()]).t;
-  const serviceAccountKind = (serviceAccount: ApiServiceAccount) =>
-    serviceAccountKindDisplay(serviceAccount.kind, accessMessages.resolve([locale()]).t);
+  const shownAs = (serviceAccount: ApiServiceAccount) => serviceAccountKindDisplay(serviceAccount, accessMessages.resolve([locale()]).t);
 
   // Defensive dev-warning: at least one principal kind must be enabled,
   // otherwise the component is decorative-only and the caller probably
@@ -180,9 +180,6 @@ const EntitySearch = (props: EntitySearchProps) => {
       }
       if (props.excludeServiceAccountIds?.length) {
         url.searchParams.set("exclude_service_account_ids", props.excludeServiceAccountIds.join(","));
-      }
-      if (props.includeServiceAccounts && props.serviceAccountKinds?.length) {
-        url.searchParams.set("service_account_kinds", props.serviceAccountKinds.join(","));
       }
       if (props.includeServiceAccounts && props.serviceAccountStatus) {
         url.searchParams.set("service_account_status", props.serviceAccountStatus);
@@ -328,14 +325,14 @@ const EntitySearch = (props: EntitySearchProps) => {
             <For each={serviceAccounts()}>
               {(serviceAccount) => (
                 <ResultRow
-                  icon={serviceAccountKind(serviceAccount).icon}
+                  icon={shownAs(serviceAccount).icon}
                   avatar={<CloudAvatar username={serviceAccount.name} userId={serviceAccount.id} kind="service_account" size="sm" />}
                   title={serviceAccount.name}
                   subtitle={
-                    // Resource-bound accounts often share a name; their binding tells them apart.
-                    serviceAccount.kind === "resource_bound"
+                    // Accounts of objects often share a name; their binding tells them apart.
+                    serviceAccount.serviceAccountOwner === "object"
                       ? [serviceAccount.appId, serviceAccount.resourceType, serviceAccount.resourceId].filter(Boolean).join(" · ")
-                      : serviceAccountKind(serviceAccount).label
+                      : shownAs(serviceAccount).label
                   }
                   disabled={props.disabled}
                   onSelect={() =>
@@ -343,7 +340,8 @@ const EntitySearch = (props: EntitySearchProps) => {
                       type: "service_account",
                       serviceAccountId: serviceAccount.id,
                       name: serviceAccount.name,
-                      kind: serviceAccount.kind,
+                      serviceAccountOwner: serviceAccount.serviceAccountOwner,
+                      serviceAccountAccess: serviceAccount.serviceAccountAccess,
                       appId: serviceAccount.appId,
                       resourceType: serviceAccount.resourceType,
                       resourceId: serviceAccount.resourceId,

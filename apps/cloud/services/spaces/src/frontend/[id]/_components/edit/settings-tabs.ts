@@ -9,7 +9,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const TABS = {
   general: ["identity", "danger"],
   workflow: ["statuses", "tags", "templates", "defaults"],
-  integrations: ["calendar", "wormholes", "github", "api-keys"],
+  integrations: ["calendar", "wormholes", "github", "service-accounts"],
   access: ["access"],
 } as const satisfies Record<SettingsTab, readonly string[]>;
 
@@ -35,13 +35,14 @@ export const settingsTabOf = (value: string | null | undefined): SettingsTab | u
 
 /**
  * The place a `tab` value names. The settings had a tab per area before (28.11.); each area is now a section of one of
- * four tabs, so an old value (`tags`) names its tab and section.
+ * four tabs, so an old value (`tags`) names its tab and section. The service accounts stood there as API keys.
  */
 export const settingsPlaceOf = (value: string | null | undefined): { tab: SettingsTab; section?: SettingsSection } | undefined => {
   const tab = settingsTabOf(value);
   if (tab) return { tab };
+  const name = value === "api-keys" ? "service-accounts" : value;
   for (const entry of SETTINGS_TABS) {
-    const section = TABS[entry].find((each) => each === value);
+    const section = TABS[entry].find((each) => each === name);
     if (section) return { tab: entry, section };
   }
   return undefined;

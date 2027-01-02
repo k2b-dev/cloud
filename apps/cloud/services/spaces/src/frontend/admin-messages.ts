@@ -22,7 +22,8 @@ export const spacesAdminMessages = i18n.define({
       permissions: "Permissions",
       delete: "Delete",
       deleteSpace: "Delete Space?",
-      deleteQuestion: ({ name }: { name: string }) => `"${name}" and all its items are deleted for everyone. This cannot be undone.`,
+      deleteQuestion: ({ name }: { name: string }) =>
+        `"${name}" and all its items are deleted for everyone. Its service accounts end too, and programs with their API keys stop working. This cannot be undone.`,
       cancel: "Cancel",
       deleted: ({ name }: { name: string }) => `"${name}" deleted`,
       deleteFailed: "Space not deleted",
@@ -55,6 +56,7 @@ export const spacesAdminMessages = i18n.define({
       permissionAdmin: "Manage",
       permissionWrite: "Edit",
       permissionRead: "Read",
+      permissionPaused: "Paused",
     },
     de: {
       spaces: "Spaces",
@@ -74,7 +76,8 @@ export const spacesAdminMessages = i18n.define({
       permissions: "Berechtigungen",
       delete: "Löschen",
       deleteSpace: "Space löschen?",
-      deleteQuestion: ({ name }) => `„${name}“ und alle Einträge darin werden für alle gelöscht. Das lässt sich nicht rückgängig machen.`,
+      deleteQuestion: ({ name }) =>
+        `„${name}“ und alle Einträge darin werden für alle gelöscht. Auch die Dienstkonten des Space enden, und Programme mit ihren API-Schlüsseln funktionieren nicht mehr. Das lässt sich nicht rückgängig machen.`,
       cancel: "Abbrechen",
       deleted: ({ name }) => `„${name}“ gelöscht`,
       deleteFailed: "Space nicht gelöscht",
@@ -107,6 +110,7 @@ export const spacesAdminMessages = i18n.define({
       permissionAdmin: "Verwalten",
       permissionWrite: "Bearbeiten",
       permissionRead: "Lesen",
+      permissionPaused: "Ruht",
     },
   },
 });

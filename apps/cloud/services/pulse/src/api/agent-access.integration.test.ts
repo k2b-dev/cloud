@@ -27,7 +27,7 @@ setDefaultTimeout(30_000);
 const insertAccount = async (name: string, baseShortId?: string) => {
   const [row] = baseShortId
     ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${name}, 'resource_bound', 'pulse', 'pulse_base', ${baseShortId}) RETURNING id`
+        VALUES (${name}, 'resource_bound', 'pulse', 'base', ${baseShortId}) RETURNING id`
     : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, 'agent') RETURNING id`;
   return { id: row!.id };
 };
@@ -222,7 +222,7 @@ sharingSuite("pulse named machine grants at the REST boundary", () => {
         });
         expect(response.status).toBe(201);
         const entry = await response.json();
-        expect(entry).toMatchObject({ displayName: `Research helper ${suffix}`, serviceAccountKind: kind });
+        expect(entry).toMatchObject({ displayName: `Research helper ${suffix}`, serviceAccountOwner: "organization" });
         expect((await machine(resourcePath)).status).toBe(200);
         const change = { method: "PATCH", body: { name: "Updated by helper" } };
         expect((await machine(resourcePath, change)).status).toBe(200);

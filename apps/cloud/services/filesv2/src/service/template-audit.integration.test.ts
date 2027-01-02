@@ -9,7 +9,7 @@ import { migrateCodeAccountHandles } from "../../../core/src/migrate/core/code-a
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { migrate as migrateServiceAccountFacts } from "../../../core/src/migrate/core/service-account-facts";
-import { testActor, testCall } from "../../test/files-call";
+import { filesActor, testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import type { EntryResult } from "../contracts";
 import { TEMPLATE_LIMIT } from "../document-assets";
@@ -365,7 +365,7 @@ suite("Template administration security audit", () => {
       VALUES(${accountId}::uuid,'code:demo.item:template-recipient','code','Template recipient',${handle},'active',${stamp}::timestamptz)`;
     try {
       const grant = await service.grant(call, templateId, { type: "service_account", serviceAccountId: accountId });
-      expect(grant).toMatchObject({ permission: "read", serviceAccountKind: "code", serviceAccountHandle: handle });
+      expect(grant).toMatchObject({ permission: "read", serviceAccountOwner: "code", serviceAccountHandle: handle });
       expect(await service.grants(call, templateId)).toEqual([grant]);
       await service.revoke(call, templateId, grant.id);
       expect(await service.grants(call, templateId)).toEqual([]);
@@ -455,6 +455,9 @@ suite("Template administration security audit", () => {
         kind: "user_delegated",
         status: "active",
         delegatedUserId: actor.user.id,
+        owner: { kind: "person", userId: actor.user.id },
+        access: "owner",
+        managedBy: null,
         appId: null,
         resourceType: null,
         resourceId: null,
@@ -462,7 +465,7 @@ suite("Template administration security audit", () => {
         createdAt: stamp,
       },
     };
-    const result = await service.upload({ ...call, actor: delegatedActor }, upload);
+    const result = await service.upload({ ...call, actor: filesActor(delegatedActor) }, upload);
     const rows = await events();
     expect(rows).toHaveLength(1);
     expectEvent(rows[0], "upload", result.id);
@@ -470,7 +473,7 @@ suite("Template administration security audit", () => {
       VALUES(${missingId}::uuid,'Delegated admin','user_delegated','active',${actor.user.id}::uuid)`;
     const delegatedCall: UserFilesCall = {
       ...call,
-      actor: delegatedActor,
+      actor: filesActor(delegatedActor),
       accessSubject: { type: "user", userId: actor.user.id, delegatedByServiceAccountId: missingId },
     };
     try {

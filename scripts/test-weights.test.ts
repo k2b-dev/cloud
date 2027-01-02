@@ -40,6 +40,8 @@ test("refreshes integration weights from both historical and sharded CI jobs", (
   expect(jobMode("integration (3)")).toBe("integration");
   expect(jobMode("unit (2)")).toBe("unit");
   expect(jobMode("webkit (7)")).toBe("browser");
+  expect(jobMode("webkit / webkit (7)")).toBe("browser");
+  expect(jobMode("integration (Postgres 17, 1/3)")).toBeUndefined();
   expect(jobMode("grids (1)")).toBeUndefined();
   expect(jobMode("integration extra")).toBeUndefined();
 });

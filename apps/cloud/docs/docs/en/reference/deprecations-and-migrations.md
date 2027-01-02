@@ -10,6 +10,250 @@ updated: 2027-01-02
 
 # Deprecations and migrations
 
+## Lists say whose service account it is, not its kind
+
+**Breaking:** `serviceAccountKind`, `serviceAccountKinds` and the address parameter
+`service_account_kinds` are gone from shares, members, pickers and the search for people and
+accounts. `serviceAccountOwner` says whose account it is: `organization`, `person`, `object`, or
+`code`. `serviceAccountAccess` is `owner` if an account acts with all rights of its person, and
+otherwise `own`.
+
+| Older kind | `serviceAccountOwner` | `serviceAccountAccess` |
+| --- | --- | --- |
+| `agent`, `standalone` | `organization` | `own` |
+| `resource_bound` | `object` | `own` |
+| `code` | `code` | `own` |
+| `user_delegated` | `person` | `owner` |
+| None, for an account of a person with rights of its own | `person` | `own` |
+
+If you call these routes yourself:
+
+| Before | Now |
+| --- | --- |
+| `serviceAccountKind` in the access entries and members of every application | `serviceAccountOwner` and `serviceAccountAccess`. The [members of a chat](#the-member-list-of-a-chat-says-whose-account-it-is) have only `serviceAccountOwner` |
+| `serviceAccountKind` in `GET /api/identity` | `serviceAccountOwner` and `serviceAccountAccess`, always there for a service account |
+| `kind` of a service account in `GET /api/accounts/entities` | `serviceAccountOwner` and `serviceAccountAccess`, always there |
+| `delegatedUserId` of a service account in `GET /api/accounts/entities` | Removed |
+| `service_account_kinds=agent,standalone` in `GET /api/accounts/entities` | `service_account_owner=organization` |
+| `service_account_kinds` with `user_delegated` and other kinds in `GET /api/accounts/entities` | `personal_account_access=owner`, still only for administrators. It also returns accounts of the organization and of objects |
+| `service_account_kinds=user_delegated` alone in `GET /api/accounts/entities` | No filter. Ask with `personal_account_access=owner` and pick the accounts with `person` and `owner` from the answer |
+| `service_account_kinds` with another choice | Removed. Read `serviceAccountOwner` of each account in the answer |
+| `serviceAccountKind` of a grant in the limits for AI costs | Removed from the answer. Cloud still accepts it and ignores it |
+| `serviceAccountKind` in the answer of the query `code.owner.account` | `serviceAccountOwner` |
+| `serviceAccountKind` of an assignee and of a claim in the API and the capabilities of Spaces | `serviceAccountOwner` |
+
+The search ignores `service_account_kinds` now and answers without this filter. Change your request
+when you update. Cloud still checks every grant when somebody saves it.
+
+If your application uses `@k2b/cloud`:
+
+| Before | Now |
+| --- | --- |
+| `serviceAccountKind` of `AccessEntry`, `AccessMember`, `AiSkillAccess`, and `AiProjectAccess` | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of the `display` of a picker, of `PendingAccessEntry.display`, and of the `display` that `grantAccess` of an editor gets | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of a grant in the limits for AI costs | Removed |
+| `kind` of a `PrincipalPickerServiceAccount`, which `serviceAccountFilter` gets | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of `RequestIdentity` | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of a `ManagerCandidate` | `serviceAccountFacts` and `serviceAccountOwner` together. Only the word still says that an account belonged to a Code that is gone |
+| `serviceAccount.kind` and `serviceAccount.delegatedUserId` of an `EntityListItem` | `serviceAccount.serviceAccountOwner` and `serviceAccount.serviceAccountAccess` |
+| `serviceAccountKind` in `CodeOwnerAccount` | `serviceAccountOwner` |
+| Prop `serviceAccountKinds` of `PrincipalPicker` | `serviceAccountOwner="organization"`, or `personalAccountAccess="owner"` on a page for administrators |
+| Prop `serviceAccountKinds` of `PermissionEditor` | Removed. The editor offers Code no **Manage**, and your server refuses an account that it does not accept |
+| Prop `serviceAccountKinds` of `EntitySearch` | Removed. To choose by owner, use `PrincipalPicker` |
+| `kind` of an `EntitySearchPrincipal` that is a service account | `serviceAccountOwner` and `serviceAccountAccess` |
+| Filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | Filter `owner` with `person`, `object`, or `organization` |
+| `serviceAccountKinds` of `accountsAppService.entity.list()` and `accounts.entities.list()` | `serviceAccountOwner: "organization"` or `personalAccountAccess: "owner"` |
+
+These commands of a `cld` from before the update go on without an error, but show less:
+
+| Command | What it shows until you update |
+| --- | --- |
+| `access list` of an application | `service account` for every service account, and also the accounts of objects that it left out before |
+| `access search-principals` of an application | Nothing in the column `HANDLE` for a service account |
+| `cld accounts groups members list` | Nothing in the column `KIND` for a service account |
+
+Update the plugins of the applications with `cld plugins update <application>`. Then `access list`
+leaves out the accounts of objects again and says how many it left out. With
+`--include-service-accounts` it shows them as `resource-bound`. An account with all rights of its
+person is `user-bound`, and a column `OWNER` names the person if the list knows the name.
+`cld accounts groups members list` says `service_account` in the column `KIND`.
+
+## Service accounts of a Pulse base and its sources
+
+**Breaking:** The API keys of an HTTP source in Pulse are service accounts now, each with at most
+one key. The details of a source show them under **Service accounts**. The routes under
+`/api/pulse/bases/<base-id>/sources/<source-id>/api-keys` are gone. They answer `410` with the code
+`API_KEYS_MOVED` and a message that names the commands to use. A sign-in that may only read can
+get `403` for `POST` and `DELETE` instead. The commands `cld pulse source-tokens` are gone too.
+
+| Before | Now |
+| --- | --- |
+| `cld pulse source-tokens list <base> <source>` or `GET …/api-keys` | `cld service-accounts ls pulse.source <source-id>` or `GET /api/pulse/_cloud/service-accounts/source/<source-id>` |
+| `cld pulse source-tokens create <base> <source> --name <name> --output-file <file>` or `POST …/api-keys` | `cld service-accounts add pulse.source <source-id> --name <name> --level write --expires never --out <file>` or `POST /api/pulse/_cloud/service-accounts/source/<source-id>` |
+| `cld pulse source-tokens revoke <base> <source> <token> --yes` or `DELETE …/api-keys/<key-id>` | `cld service-accounts rm pulse.source <source-id> <account-id> --yes` deletes the whole account. `DELETE /api/pulse/_cloud/service-accounts/source/<source-id>/<account-id>/key/<key-id>` ends only the key |
+
+The page about the service accounts of an object describes
+[the routes](/en/docs/identity/resource-api-keys#the-routes).
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands. `cld plugins update pulse` updates the commands of
+Pulse itself. The new commands need the ID of the source from
+`cld pulse sources list <base> --json`, not its name.
+
+Only a person who manages the base can use them, and only while the base is active. Sign in as
+this person with the `admin` scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name, and create one with `--no-key`. It cannot create, replace or
+delete a key, and it cannot delete an account.
+
+If a script uses the routes or reads the output of `cld`, change these things:
+
+- **`level` takes the place of `permission`,** in the request and in the list. At a source, the only
+  level is `write`. The old content `{name, permission, expiresAt}` gets `400`. `{name, level}`
+  creates an account without a key. For a key, add `"key": {"expiresAt": null}`, or a date as its
+  end.
+- **A new key stands in `key.token`.** The old route had it in `token`. In a script, `add … --out
+  <file>` is better: it writes the key to a new file that only you can read, and shows it nowhere
+  else.
+- **The list comes in pages.** The old route returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100. As long as
+  `pagination.has_next` is `true`, the script has to ask for the next page, with `--page` or
+  `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first key
+  of an account, it is 90 days too.
+- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its access.
+  To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls pulse.source <source-id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys that can send work on.** Pulse
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key whose scopes did not allow sending ends then. The key of a removed source
+  gets `401` from the update on. Pulse deletes it at the earliest ten minutes after it is ready.
+  The key of a source that is only switched off stays. It gets `409` until somebody switches the
+  source on.
+- **Until Pulse has taken a key over, it gets `401`.** Send the batch again afterwards, unchanged
+  and with the same `Idempotency-Key`. Within 24 hours of the first attempt it then counts once,
+  also if that attempt got through. Later, Pulse takes it as a new batch. So check first whether
+  the data is there.
+- **A key can have a new account.** If an OAuth client uses the old account, the client keeps it
+  with its ID, and every valid key gets a new account. Without a client, one valid key keeps it,
+  usually the one that was used last, and the others get new accounts. To find the account of a
+  key, search the same list for the entry with the ID of the key in `key.id`, and read its `id`.
+- **Stored access can end.** After the takeover, an account has access only at its own object, and
+  it can still enter its own application. Every other grant is removed. An account of a source only
+  sends to this source. It reads nothing in the base, also if somebody shares the base with it.
+- **A base has service accounts of its own.** A program that reads the base or works in it gets one
+  under **Members** in the settings of the base, or with
+  `cld service-accounts add pulse.base <base-id> --name <name> --level read|write|admin`. See
+  [Let a program create and write telemetry](/en/apps/pulse/automation#let-a-program-create-and-write-telemetry).
+- **Deleting a source** also deletes its service accounts. Deleting a base deletes its own and
+  those of all its sources.
+
+## Service accounts of a Space
+
+**Breaking:** The API keys of a Space are service accounts now, each with at most one key. The
+settings of a Space show them under **Integrations → Service accounts**. The routes under
+`/api/spaces/<id>/api-keys` are gone. They answer `410` with the code `API_KEYS_MOVED` and a
+message that names the commands to use. A sign-in that may only read can get `403` for `POST`
+and `DELETE` instead. `cld spaces` never had commands for these keys.
+
+| Before | Now |
+| --- | --- |
+| `GET /api/spaces/<id>/api-keys` | `GET /api/spaces/_cloud/service-accounts/space/<id>` or `cld service-accounts ls spaces.space <id>` |
+| `POST /api/spaces/<id>/api-keys` | `POST /api/spaces/_cloud/service-accounts/space/<id>` or `cld service-accounts add spaces.space <id> --name <name> --level <level> --expires never` |
+| `DELETE /api/spaces/<id>/api-keys/<key-id>` | `DELETE /api/spaces/_cloud/service-accounts/space/<id>/<account-id>/key/<key-id>` ends only the key. `cld service-accounts rm spaces.space <id> <account-id> --yes` deletes the whole account |
+
+The page about the service accounts of an object describes
+[the routes](/en/docs/identity/resource-api-keys#the-routes).
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands. The commands need the ID of the Space from
+`cld spaces ls --json`, not its name.
+
+Only a person who manages the Space can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script uses the old routes, change these things:
+
+- **`level` takes the place of `permission`,** in the request and in the list. The old content
+  `{name, permission, expiresAt}` gets `400`. `{name, level}` creates an account without a key.
+  For a key, add `"key": {"expiresAt": null}`, or a date as its end.
+- **A new key stands in `key.token`.** The old route had it in `token`. In a script,
+  `add … --out <file>` is better: it writes the key to a new file that only you can read, and
+  shows it nowhere else.
+- **The list comes in pages.** The command returns 50 accounts and the route 20. `--per-page`
+  and `per_page` raise this to at most 100. As long as `pagination.has_next` is `true`, the
+  script has to ask for the next page, with `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without an end never ended. With `--expires never` this stays so, and a date
+  such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps the
+  end of the old key, also if it never ends. After a key that has ended, and for the first key
+  of an account, it is 90 days too.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls spaces.space <id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys from before work on.** Spaces
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes.
+- **Each of these keys has an account of its own,** with the name of the key. All keys of a
+  Space shared one account before. OAuth clients that sign in with the old account keep it with
+  its ID. Without a client, the key that was used last usually keeps it. A script that stored the
+  ID of the account finds the right one by the ID of the key, in the same list. See
+  [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+- **Tasks, comments and reactions stay with the old account.** A task that a key took over
+  before the update is still held by this account. Another key that has a new account now
+  cannot go on with it. Somebody takes the task over, or the account that kept the ID
+  finishes it.
+- **A task is free if the account that holds it does not work.** Before, a task stayed held by
+  an account that was disabled or gone. Now everybody who sees the task sees it as free, and its
+  history says why. Whoever may edit the task can take it, as long as it is open and nothing
+  blocks it. If somebody enables the account again, it holds the task again, unless somebody took
+  or completed the task before, made an event of it, moved it to another Space or took the account
+  off it.
+- **More people see the name of a key.** Everyone with access of their own to the Space sees
+  which service accounts have access to it, with name and level. Before, all keys stood there as
+  one entry, "<Space> API keys". If the name of a key says too much, change the name of its
+  account after the update:
+  `cld service-accounts set spaces.space <id> <account-id> --name "<new name>"`.
+- **Stored access can end.** After the takeover, an account has access only at its own object,
+  and it can still enter its own application. Every other grant is removed. If a program needs
+  another Space, share that one with its account again.
+- **Public Spaces.** A converted key never allows more than its application allowed before. One
+  thing is new: an old key that still works can also read what is public. A key that could write
+  only through a public share can only read afterwards. It needs a grant of its own.
+- **`GET /api/spaces/<id>/settings-context`** has no `apiKeys` any more, and its `accessEntries`
+  leave out the service accounts of the Space itself. `GET /api/spaces/<id>/access` lists them,
+  and `?ownAccounts=false` leaves them out there too.
+- **Deleting a Space** also deletes its service accounts, everywhere they have access.
+
 ## Service accounts of an address book
 
 **Breaking:** The API keys of an address book in Contacts are service accounts now, each with at
@@ -196,7 +440,8 @@ accounts with their keys. `/me/security?view=keys` and `/me/developer` lead ther
 - **Nobody can create a key only for AI models any more.** `POST /api/me/service-accounts` has
   no such choice. A new key for an account whose last key was only for AI models opens
   everything that the account may do. For a program that needs only the models, create an account
-  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models).
+  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
+  under **Assistant settings > AI gateway**, the tab that was called **API access**.
 - **`createUserApiToken()` and `createStandaloneApiToken()`** of `serviceAccountCredentials` in
   `@k2b/cloud/services` no longer take `access`. Both functions refuse a call that still passes `access`.
   Leave the parameter out. A key of
@@ -378,7 +623,8 @@ If you call the routes yourself:
 - **`GET /api/admin/identity/directory-shares/<recipient>`** has `serviceAccountOwner` with
   `person`, `object`, or `organization` instead of `serviceAccountKind`.
 - **`GET /api/accounts/entities`** also takes `service_account_owner` with `organization` or
-  `me`. The filter `service_account_kinds` stays.
+  `me`. The filter `service_account_kinds` is gone, see
+  [Lists say whose service account it is](#lists-say-whose-service-account-it-is-not-its-kind).
 
 A script that reads `cld … --json` gets the same fields as from these routes. The list of keys
 has `credentials` and `pagination`, also with an account. `cld admin agents keys list` had
@@ -583,7 +829,7 @@ organization, has no scopes of its own. Only the access of its account limits it
 - **Your application searches for accounts.** `GET /api/accounts/entities` and
   `accountsAppService.entity.list()` no longer return the accounts of personal
   keys, because their names are private. Only administrators get them, when they
-  ask for the kind `user_delegated`. See
+  ask with `personal_account_access=owner`. See
   [Discover principals safely](/en/docs/identity/authorization#discover-principals-safely).
 - **Your application stores which account made something.** Personal keys of the
   same person have different accounts now, and the person in the browser is the same
@@ -624,6 +870,20 @@ database now refuses a `code` account whose name does not contain its owner, and
 row whose old and new columns contradict each other. It also refuses an active account
 at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object). See
 [API surface](/en/docs/reference/api-surface) for the new fields of `ServiceAccount`.
+
+## The member list of a chat says whose account it is
+
+**Breaking:** `GET /api/chat/conversations/<id>/members` has new fields for a service account, and
+`serviceAccountKind` is gone. If you call this route yourself, read the new fields instead:
+
+| Field | What it says |
+| --- | --- |
+| `serviceAccountOwner` | `organization`, `person`, `object`, or `code` |
+| `serviceAccountOwnerName` | The name of the person who owns the account. Only whoever manages the chat gets it |
+| `yours` | `true` if the account belongs to the person who reads the list |
+
+The kinds `agent` and `standalone` are both `organization` now, `resource_bound` is `object`,
+and `user_delegated` is `person`.
 
 ## Cloud's deployment files are in one folder
 

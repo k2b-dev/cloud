@@ -287,6 +287,16 @@ export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
 
 export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
+/**
+ * Whose account it is, in the one word that a list shows beside the name: of the organization, of a person, of an object
+ * or an app, or of a Code. It is for reading and gives nobody access. One rule asks it: `isManagerEntry()`, for the last
+ * manager, where an entry has no facts. `serviceAccountOwnerWord()` and `serviceAccountOwnerWordSql()` compute it.
+ */
+export const ServiceAccountOwnerWordSchema = z.enum(["organization", "person", "object", "code"]);
+export type ServiceAccountOwnerWord = z.infer<typeof ServiceAccountOwnerWordSchema>;
+/** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
+export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
+export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
 export { isAgentServiceAccountKind } from "./service-account-kinds";
 
 /** Minimal server-verified identity of the credential presented to Core. */
@@ -296,8 +306,10 @@ export const RequestIdentitySchema = z.discriminatedUnion("kind", [
     kind: z.literal("service_account"),
     id: z.uuid(),
     name: z.string(),
-    /** Null for an account of a person with rights of its own. */
-    serviceAccountKind: ServiceAccountKindSchema.nullable(),
+    /** Whose account it is. */
+    serviceAccountOwner: ServiceAccountOwnerWordSchema,
+    /** `owner`: it acts with all rights of its person. `own`: it has only the access it was given. */
+    serviceAccountAccess: ServiceAccountAccessSchema,
   }),
 ]);
 export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
@@ -334,10 +346,11 @@ export const EntityListItemSchema = z.discriminatedUnion("kind", [
       description: z.string().optional(),
       id: z.uuid(),
       name: z.string(),
-      /** Null for an account of the person who asks, with rights of its own. Nobody else finds it. */
-      kind: ServiceAccountKindSchema.nullable(),
+      /** Whose account it is. A person finds only their own accounts with rights of their own, never those of others. */
+      serviceAccountOwner: ServiceAccountOwnerWordSchema,
+      /** `owner`: it acts with all rights of its person. `own`: it has only the access it was given. */
+      serviceAccountAccess: ServiceAccountAccessSchema,
       status: ServiceAccountStatusSchema,
-      delegatedUserId: z.uuid().nullable(),
       appId: z.string().nullable(),
       resourceType: z.string().nullable(),
       resourceId: z.string().nullable(),
@@ -431,10 +444,6 @@ export const ServiceAccountOwnerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("organization") }),
 ]);
 export type ServiceAccountOwner = z.infer<typeof ServiceAccountOwnerSchema>;
-
-/** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
-export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
-export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
 
 /** The app that looks after an account, and the thing the account exists for. */
 export const ServiceAccountManagerSchema = z.object({ appId: z.string(), for: ServiceAccountThingSchema.nullable() });
@@ -623,8 +632,10 @@ export const AccessEntrySchema = z.object({
   /** Explicit group label, kept verbatim in every locale. */
   groupLabel: z.string().optional(),
   avatarHash: z.string().nullable().optional(),
-  /** Kind of a `service_account` principal; presentation only, never authorization. */
-  serviceAccountKind: ServiceAccountKindSchema.optional(),
+  /** Whose account a `service_account` principal is; presentation only, never authorization. */
+  serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
+  /** `owner`: the account of a `service_account` principal acts with all rights of its person. Presentation only, too. */
+  serviceAccountAccess: ServiceAccountAccessSchema.optional(),
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
@@ -649,7 +660,8 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   displayName: true,
   groupLabel: true,
   avatarHash: true,
-  serviceAccountKind: true,
+  serviceAccountOwner: true,
+  serviceAccountAccess: true,
   atRest: true,
 });
 export type AccessMember = z.infer<typeof AccessMemberSchema>;
@@ -661,7 +673,8 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
-  ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
+  ...(entry.serviceAccountOwner === undefined ? {} : { serviceAccountOwner: entry.serviceAccountOwner }),
+  ...(entry.serviceAccountAccess === undefined ? {} : { serviceAccountAccess: entry.serviceAccountAccess }),
   ...(entry.atRest ? { atRest: true } : {}),
 });
 

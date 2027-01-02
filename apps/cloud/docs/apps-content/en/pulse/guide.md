@@ -102,7 +102,8 @@ the first step:
 - **Your system sends** fits a server or script that reports by itself. Under
   **When does data arrive?**, choose how often you expect it, or
   **Irregularly**. Pulse then tells you when data is late. After **Add**, a
-  base administrator can open **Connect** and create a separate API key for each
+  base administrator opens the source and creates a separate service account under
+  **Service accounts** for each
   [HTTP collector](/en/apps/pulse/automation#send-a-batch-with-http-ingest).
 - **Pulse fetches** fits an address with metrics in Prometheus format. Enter the
   **Address**, choose the interval under **How often?**, and enter a **Key** if
@@ -130,7 +131,7 @@ open the new source and correct its settings. If Pulse lost the response to
 Use **Edit → Expected data** to change a sender's schedule. **Last input**
 highlights delays longer than two intervals. Pulse marks a scraped source
 stale after three scrape intervals. A fresh timestamp alone cannot tell you
-whether every entry arrived. Removing a source invalidates its keys and leaves its
+whether every entry arrived. Removing a source ends its service accounts and leaves its
 historical measurements in the base.
 
 ## Query one base with SQL
@@ -184,7 +185,7 @@ fails to open, your query stays in the editor.
 | --- | --- |
 | Read (`read`) | Inspect sources, settings, usage and alerts. Run SQL. |
 | Edit (`write`) | All read permissions plus changes to sources, telemetry submissions and alert rules. |
-| Manage (`admin`) | All edit permissions plus control over members, keys, settings, retention, clearing, and deletion. |
+| Manage (`admin`) | All edit permissions plus control over members, service accounts, settings, retention, clearing, and deletion. |
 
 ### Base settings
 
@@ -208,9 +209,10 @@ can change these settings.
 ### Clear or delete a base
 
 Check the base name and identifier before opening **Clear and delete**.
-**Clear telemetry** discards measurements but keeps the base, sources, keys,
-settings, and access. Senders can start filling it again. Deleting the base
-revokes source keys and database read access, then removes the database.
+**Clear telemetry** discards measurements but keeps the base, sources,
+service accounts, settings, and access. Senders can start filling it again. Deleting the base
+ends its service accounts, those of its sources, and database read access, then
+removes the database.
 
 Both operations run in the background. Base administrators can follow up to
 20 deletions under **Being deleted**. Others get a 404 for a deleting base.

@@ -1,14 +1,14 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { isOrganizationAccount } from "../../access/service-account-facts";
-import type { User } from "../../contracts/shared";
+import type { ServiceAccountOwnerWord, User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { signedInScopes } from "../../server/credential-scope";
 import type { RequestActor } from "../../server/middleware/auth";
 import { audit } from "../audit";
 
 import * as entities from "./entities";
-import { organizationAccountSql } from "./group-sql";
+import { organizationAccountSql, serviceAccountOwnerWordSql } from "./group-sql";
 
 export const DirectorySharePrincipalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("user"), userId: z.uuid() }).strict(),
@@ -35,13 +35,12 @@ export const directoryShares = {
         group_id: string | null;
         service_account_id: string | null;
         label: string;
-        service_account_owner: "person" | "object" | "organization" | null;
+        service_account_owner: ServiceAccountOwnerWord | null;
         total: number;
       }[]
     >`SELECT share.id, share.user_id, share.group_id, share.service_account_id,
         COALESCE(NULLIF(u.display_name,''),u.uid,g.label,g.name,sa.name) AS label,
-        CASE WHEN sa.id IS NULL THEN NULL WHEN sa.owned_by_user_id IS NOT NULL THEN 'person'
-          WHEN sa.owned_by_type IS NOT NULL THEN 'object' ELSE 'organization' END AS service_account_owner,
+        ${serviceAccountOwnerWordSql()} AS service_account_owner,
         count(*) OVER()::int AS total
       FROM auth.directory_shares share
       LEFT JOIN auth.users u ON u.id=share.user_id
@@ -61,7 +60,8 @@ export const directoryShares = {
       items: rows.map((row) => ({
         id: row.id,
         label: row.label,
-        serviceAccountOwner: row.service_account_owner,
+        // `grant()` refuses an account of Code, so this list has only the other three words.
+        serviceAccountOwner: row.service_account_owner === "code" ? ("object" as const) : row.service_account_owner,
         principal: row.user_id
           ? { type: "user" as const, userId: row.user_id }
           : row.group_id

@@ -37,7 +37,7 @@ export const userScope = (id: string) => {
   if (!scope.ok || !("user" in scope.data)) throw new Error("Missing user scope");
   return scope.data;
 };
-/** What Cloud knows about the account of an object, such as `pulse.pulse_source` with the short ID of the source. */
+/** What Cloud knows about the account of an object, such as `pulse.source` with the short ID of the source. */
 export const accountOf = (type: string, id: string) => ({
   owner: { kind: "resource" as const, ref: { type, id } },
   access: "own" as const,

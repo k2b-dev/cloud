@@ -16,7 +16,6 @@ export type MachineGrant = {
   permission: string;
   path: string;
   displayName?: string;
-  serviceAccountKind?: string;
 };
 
 export type MachinesData = {
@@ -95,7 +94,7 @@ export const createMachines = (props: {
         // A Code account never manages: the same ceiling as the initial form submission.
         const submittedPath = path().trim();
         const submittedLevel = level();
-        const permission = picked.display.serviceAccountKind === "code" && submittedLevel === "admin" ? "write" : submittedLevel;
+        const permission = picked.display.serviceAccountOwner === "code" && submittedLevel === "admin" ? "write" : submittedLevel;
         await read(
           await endpoint[":id"].grants.$post(
             { param: { id }, json: { principal, path: submittedPath, permission } },

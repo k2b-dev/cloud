@@ -1,7 +1,13 @@
 import type { CloudResourceRef } from "../contracts/capabilities";
-import { CODE_ACCOUNT_HANDLE_PATTERN, type Principal, type ServiceAccountKind, type ServiceAccountStatus } from "../contracts/shared";
+import {
+  CODE_ACCOUNT_HANDLE_PATTERN,
+  type Principal,
+  type ServiceAccountAccess,
+  type ServiceAccountOwnerWord,
+  type ServiceAccountStatus,
+} from "../contracts/shared";
 import { accessMessages } from "./messages";
-import { findOwnAccounts } from "./own-accounts";
+import { findOwnAccounts, type OwnAccount } from "./own-accounts";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
 import { serviceAccountKindDisplay } from "./service-account-kind";
@@ -21,7 +27,8 @@ export type PrincipalSearchEntry = {
   icon: string;
   description?: string;
   avatarHash?: string | null;
-  serviceAccountKind?: ServiceAccountKind;
+  serviceAccountOwner?: ServiceAccountOwnerWord;
+  serviceAccountAccess?: ServiceAccountAccess;
   badge?: string;
   /** A service account of the signed-in person, with only the access it is given. */
   own?: true;
@@ -35,11 +42,18 @@ export type PrincipalSearchOptions = {
   allowAuthenticated?: boolean;
   allowServiceAccounts?: boolean;
   kinds?: readonly ("user" | "group")[];
-  serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
-  /** Finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
+  /** A filter, not the word of a result: finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
   serviceAccountOwner?: "organization";
-  /** Also finds the signed-in person's own service accounts, before everything else. `"only"`: nothing but these. */
+  /**
+   * Of the accounts of people, an administrator also finds those that act with all rights of their person, and not their
+   * own with rights of their own. Anybody else finds no account of a person.
+   */
+  personalAccountAccess?: "owner";
+  /**
+   * Also finds the signed-in person's own service accounts, before everything else, and offers them before anything is typed.
+   * `"only"`: nothing but these.
+   */
   ownAccounts?: boolean | "only";
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
   signedIn?: { label: string; description: string };
@@ -48,7 +62,21 @@ export type PrincipalSearchOptions = {
 };
 
 /** How many entries one search shows of each: the directory, and the person's own service accounts. */
-const RESULTS = 10;
+export const RESULTS = 10;
+
+/**
+ * What a list of {@link RESULTS} entries shows of a search, in the order of the search. The person's own accounts leave
+ * half of the list to everybody else, and an entry with exactly the searched name is not cut off.
+ */
+export const shortened = <T extends Pick<PrincipalSearchEntry, "label" | "own">>(entries: readonly T[], search: string): T[] => {
+  const name = search.trim().toLowerCase();
+  const exact = (entry: T) => entry.label.toLowerCase() === name;
+  const byName = (group: readonly T[]) => [...group.filter(exact), ...group.filter((entry) => !exact(entry))];
+  const others = byName(entries.filter((entry) => !entry.own));
+  const own = byName(entries.filter((entry) => entry.own)).slice(0, Math.max(RESULTS / 2, RESULTS - others.length));
+  const shown = new Set([...own, ...others.slice(0, RESULTS - own.length)]);
+  return entries.filter((entry) => shown.has(entry));
+};
 
 /**
  * Searches the directory as the viewer may see it (`/api/accounts/entities`, 10 per search), or one exact Code handle
@@ -62,6 +90,18 @@ export async function searchPrincipals(
 ): Promise<PrincipalSearchEntry[]> {
   const t = accessMessages.resolve([locale]).t;
   const entries: PrincipalSearchEntry[] = [];
+  const addOwn = (accounts: readonly OwnAccount[]) => {
+    for (const account of accounts)
+      entries.push({
+        principal: { type: "service_account", serviceAccountId: account.id },
+        label: account.name,
+        icon: "ti ti-robot",
+        description: t.yourServiceAccount,
+        serviceAccountOwner: "person",
+        serviceAccountAccess: "own",
+        own: true,
+      });
+  };
   if (options.allowAuthenticated !== false)
     entries.push({
       principal: { type: "authenticated" },
@@ -77,24 +117,26 @@ export async function searchPrincipals(
     });
   const handle = search.trim();
   const target = options.target;
-  // Explicit lookup owns its accepted accounts; directory filters apply to the default lookup only.
-  const acceptsCode =
-    options.allowServiceAccounts !== false && (!options.serviceAccountKinds?.length || options.serviceAccountKinds.includes("code"));
   const find =
     options.findServiceAccount ??
-    (target && acceptsCode ? (value: string, abort: AbortSignal) => findTargetServiceAccount(target, value, abort) : undefined);
+    (target && options.allowServiceAccounts !== false
+      ? (value: string, abort: AbortSignal) => findTargetServiceAccount(target, value, abort)
+      : undefined);
   if (find && CODE_ACCOUNT_HANDLE_PATTERN.test(handle)) {
     const found = await find(handle, signal);
     if (found) {
-      const kind = found.display.serviceAccountKind ?? "code";
-      const display = serviceAccountKindDisplay(kind, t);
+      const account = {
+        serviceAccountOwner: found.display.serviceAccountOwner ?? "code",
+        serviceAccountAccess: found.display.serviceAccountAccess,
+      };
+      const display = serviceAccountKindDisplay(account, t);
       entries.push({
         principal: found.principal,
         label: found.display.displayName,
         icon: `ti ${display.icon}`,
         description: found.description ?? display.label,
         avatarHash: found.display.avatarHash,
-        serviceAccountKind: kind,
+        ...account,
         badge: t.codeServiceAccount,
       });
     }
@@ -103,14 +145,14 @@ export async function searchPrincipals(
     url.searchParams.set("search", search);
     const kinds = (options.kinds ?? ["user", "group"]).join(",");
     url.searchParams.set("kinds", options.allowServiceAccounts !== false ? `${kinds},service_account` : kinds);
-    if (options.allowServiceAccounts !== false && options.serviceAccountKinds?.length) {
-      url.searchParams.set("service_account_kinds", options.serviceAccountKinds.join(","));
-    }
     if (options.allowServiceAccounts !== false && options.serviceAccountStatus) {
       url.searchParams.set("service_account_status", options.serviceAccountStatus);
     }
     if (options.allowServiceAccounts !== false && options.serviceAccountOwner) {
       url.searchParams.set("service_account_owner", options.serviceAccountOwner);
+    }
+    if (options.allowServiceAccounts !== false && options.personalAccountAccess) {
+      url.searchParams.set("personal_account_access", options.personalAccountAccess);
     }
     url.searchParams.set("per_page", String(RESULTS));
     // With a reason for listed principals, the server must return them too, so they can show greyed.
@@ -124,17 +166,10 @@ export async function searchPrincipals(
     // The filter for accounts of the organization leaves the person's own ones out, so they are a question of their own.
     const [response, own] = await Promise.all([
       options.ownAccounts === "only" ? undefined : fetch(url, { signal, credentials: "same-origin" }),
-      options.ownAccounts ? findOwnAccounts({ search, limit: RESULTS }, signal) : undefined,
+      options.ownAccounts ? findOwnAccounts({ search, limit: RESULTS, without: services }, signal) : undefined,
     ]);
     if (response && !response.ok) throw new Error(response.statusText);
-    for (const account of own?.accounts ?? [])
-      entries.push({
-        principal: { type: "service_account", serviceAccountId: account.id },
-        label: account.name,
-        icon: "ti ti-robot",
-        description: t.yourServiceAccount,
-        own: true,
-      });
+    addOwn(own?.accounts ?? []);
     const data: { items: Entity[] } = response ? await response.json() : { items: [] };
     for (const e of data.items) {
       if (e.kind === "user")
@@ -158,7 +193,12 @@ export async function searchPrincipals(
         });
       else if (!options.serviceAccountFilter || options.serviceAccountFilter(e.serviceAccount)) {
         const account = e.serviceAccount;
-        const kind = serviceAccountKindDisplay(account.kind, t);
+        // Without a filter for the owner, the directory finds the person's own accounts as well, and nobody else's.
+        if (options.ownAccounts && account.serviceAccountOwner === "person" && account.serviceAccountAccess === "own") {
+          if (!own?.accounts.some(({ id }) => id === account.id)) addOwn([account]);
+          continue;
+        }
+        const shown = serviceAccountKindDisplay(account, t);
         entries.push({
           principal: { type: "service_account", serviceAccountId: account.id },
           label: principalLabel(
@@ -168,18 +208,29 @@ export async function searchPrincipals(
             },
             locale,
           ),
-          // Resource-bound accounts often share a name; their binding tells them apart.
+          // Accounts of objects often share a name; their binding tells them apart.
           description:
-            account.kind === "resource_bound"
+            account.serviceAccountOwner === "object"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : account.kind === null
-                ? t.organizationServiceAccount
-                : kind.label,
-          icon: `ti ${kind.icon}`,
-          serviceAccountKind: account.kind ?? undefined,
+              : (shown.label ?? (account.serviceAccountOwner === "person" ? t.organizationServiceAccount : undefined)),
+          icon: `ti ${shown.icon}`,
+          serviceAccountOwner: account.serviceAccountOwner,
+          serviceAccountAccess: account.serviceAccountAccess,
         });
       }
     }
+  } else if (options.ownAccounts) {
+    // Too short for the directory. The person's own accounts are few, so they stand there already.
+    const listed = options.takenReason ? [] : (options.existing ?? []);
+    const own = await findOwnAccounts(
+      {
+        search: search.trim(),
+        limit: RESULTS,
+        without: listed.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : [])),
+      },
+      signal,
+    );
+    addOwn(own.accounts);
   }
   return entries;
 }

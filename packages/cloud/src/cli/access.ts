@@ -347,13 +347,14 @@ export const resolveAccessPrincipal = async (
 
 const entryTypeLabel = (entry: AccessEntry): string => {
   if (entry.principal.type !== "service_account") return entry.principal.type;
-  if (entry.serviceAccountKind === "resource_bound") return "resource-bound";
-  if (entry.serviceAccountKind === "user_delegated") return "user-bound";
+  if (entry.serviceAccountOwner === "object") return "resource-bound";
+  // An account with all rights of its person, unlike one with rights of its own.
+  if (entry.serviceAccountOwner === "person" && entry.serviceAccountAccess === "owner") return "user-bound";
   return "service account";
 };
 
 /** At rest until the person who owns the account manages access again. No entry of an app's own account wakes up. */
-const waitsForOwner = (entry: AccessEntry): boolean => entry.atRest === true && entry.serviceAccountKind !== "resource_bound";
+const waitsForOwner = (entry: AccessEntry): boolean => entry.atRest === true && entry.serviceAccountOwner !== "object";
 
 const accessRows = (entries: AccessEntry[], options: { owners?: boolean; scopes?: readonly string[]; locale?: string } = {}) =>
   entries
@@ -401,7 +402,7 @@ export const printAccessEntries = (
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
   // Most resource-bound service accounts back resource API keys, which are managed with those keys. An entry does not say
   // whether its account belongs to this resource or to another one, so the list says how many it leaves out.
-  const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound");
+  const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountOwner !== "object");
   const owners = shown.some((entry) => entry.serviceAccountOwnerName);
   const rows = accessRows(shown, { owners, scopes: options.scopes, locale: ctx.options.locale });
   const leftOut = entries.length - shown.length;
@@ -450,7 +451,7 @@ const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse)
       kind: "service_account",
       id: item.serviceAccount.id,
       name: item.serviceAccount.name,
-      handle: item.serviceAccount.kind ?? "",
+      handle: item.serviceAccount.handle ?? "",
       detail: item.serviceAccount.appId ?? "",
     };
   });

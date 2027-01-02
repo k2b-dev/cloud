@@ -40,6 +40,25 @@ export const moveColumn = (table: Table, column: number, to: number): Change[] =
     .sort((a, b) => a.from - b.from);
 };
 
+/**
+ * The same move, and it writes the source between the outer pipes of both cells anew, with the spaces and the pipe in
+ * between. So whoever types in one of them can tell that it moved. With `moveColumn` alone, two texts would just change.
+ */
+export const moveWholeColumn = (source: string, table: Table, column: number, to: number): Change[] => {
+  const changes = moveColumn(table, column, to);
+  if (!changes.length) return [];
+  const first = Math.min(column, to),
+    last = Math.max(column, to);
+  return table.lines.map((line) => {
+    const from = line.leadingPipe ? line.pipes[first]! + 1 : first === 0 ? line.from : line.pipes[first - 1]! + 1;
+    const end = (line.leadingPipe ? line.pipes[last + 1] : line.pipes[last]) ?? line.to;
+    const edits = changes
+      .filter((change) => change.from >= from && change.to <= end)
+      .map((change) => ({ ...change, from: change.from - from, to: change.to - from }));
+    return { from, to: end, insert: applyChanges(source.slice(from, end), edits) };
+  });
+};
+
 /** A hidden header is an empty GFM header; its former values become the first body row. */
 export const toggleHeader = (source: string, table: Table): Change[] => {
   const header = table.lines[0]!,

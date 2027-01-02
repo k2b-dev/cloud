@@ -118,10 +118,12 @@ async function load(tx: SQL): Promise<Data> {
       to_regclass('auth.service_account_changeover') IS NOT NULL AS changeover`;
   if (!tables?.core)
     throw new CommandError("This database has no Cloud service accounts: let DATABASE_URL point to the database that Core uses.");
+  // An older database has no status for people yet. Then only an expired person is not active.
   const [people] = await tx<Data["people"][]>`
     SELECT count(*)::int AS total,
-      count(*) FILTER (WHERE status = 'active' AND (account_expires IS NULL OR account_expires > now()))::int AS active
-    FROM auth.users`;
+      count(*) FILTER (WHERE COALESCE(to_jsonb(u)->>'status', 'active') = 'active'
+        AND (account_expires IS NULL OR account_expires > now()))::int AS active
+    FROM auth.users u`;
   const [totals] = await tx<Data["totals"][]>`
     SELECT (SELECT count(*)::int FROM auth.service_accounts) AS accounts,
       (SELECT count(*)::int FROM auth.service_account_credentials) AS keys`;
