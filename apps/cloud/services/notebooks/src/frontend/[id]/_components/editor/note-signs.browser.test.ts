@@ -249,6 +249,9 @@ const STEPS: Record<string, (page: Page) => Promise<unknown>> = {
   "a quote": (page) => paste(page, "> one\n> two"),
   "a quote of a page": (page) => paste(page, "one two", "<blockquote><p>one</p><p>two</p></blockquote>"),
   cut: (page) => page.evaluate(() => void document.execCommand("cut")),
+};
+const BACK_AND_FORTH: typeof STEPS = {
+  ...STEPS,
   undo: (page) => page.evaluate(() => window.noteHarness.undo()),
   redo: (page) => page.evaluate(() => window.noteHarness.redo()),
 };
@@ -271,27 +274,30 @@ test.each([1, 2, 3, 4])(
     const errors = pages.map(pageErrors);
     const done: string[] = [];
     try {
-      for (let step = 0; step < 60; step++) {
-        const now = await text(formatted);
-        // A table has cells of its own, which the Markdown view does not.
-        const table = [now.indexOf("| a"), now.indexOf("| 1 | 2 |") + 9] as const;
-        const outside = () => {
-          for (;;) {
-            const at = Math.floor(next() * (now.length + 1));
-            if (at < table[0] - 1 || at > table[1] + 1) return at;
-          }
-        };
-        const name = pick(Object.keys(STEPS));
-        const from = outside();
-        const to = next() < 0.3 ? Math.min(now.length, from + Math.floor(next() * 12)) : from;
-        const range = to > table[0] - 2 && from < table[1] + 2 ? [from, from] : [from, to];
-        const [anchor, head] = await place(formatted, range[0]!, range[1]!);
-        await place(markdown, anchor, head);
-        for (const page of pages) await STEPS[name]!(page);
-        done.push(`${name} at ${anchor}${head === anchor ? "" : `–${head}`}`);
-        const [here, there] = [await text(formatted), await text(markdown)];
-        expect(here, `${done.slice(-3).join(", ")} in ${JSON.stringify(now)}`).toBe(there);
-      }
+      const walk = async (steps: typeof STEPS, count: number) => {
+        for (let step = 0; step < count; step++) {
+          const now = await text(formatted);
+          // A table has cells of its own, which the Markdown view does not.
+          const table = [now.indexOf("| a"), now.indexOf("| 1 | 2 |") + 9] as const;
+          const outside = () => {
+            for (;;) {
+              const at = Math.floor(next() * (now.length + 1));
+              if (at < table[0] - 1 || at > table[1] + 1) return at;
+            }
+          };
+          const name = pick(Object.keys(steps));
+          const from = outside();
+          const to = next() < 0.3 ? Math.min(now.length, from + Math.floor(next() * 12)) : from;
+          const range = to > table[0] - 2 && from < table[1] + 2 ? [from, from] : [from, to];
+          const [anchor, head] = await place(formatted, range[0]!, range[1]!);
+          await place(markdown, anchor, head);
+          for (const page of pages) await steps[name]!(page);
+          done.push(`${name} at ${anchor}${head === anchor ? "" : `–${head}`}`);
+          const [here, there] = [await text(formatted), await text(markdown)];
+          expect(here, `${done.slice(-3).join(", ")} in ${JSON.stringify(now)}`).toBe(there);
+        }
+      };
+      await walk(STEPS, 60);
       const last = await text(formatted);
       for (const page of pages) {
         let steps = 0;
@@ -303,6 +309,7 @@ test.each([1, 2, 3, 4])(
         for (let step = 0; step < steps; step++) await page.evaluate(() => window.noteHarness.redo());
         expect(await text(page)).toBe(last);
       }
+      await walk(BACK_AND_FORTH, 20);
       expect(errors).toEqual([[], []]);
     } finally {
       await Promise.all(pages.map((page) => page.close()));

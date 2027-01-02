@@ -347,11 +347,14 @@ const signsBefore = (hidden: DecorationSet, at: number): number | null => {
 };
 
 const SIGNS = /^(?:[ \t]*(?:>|#{1,6}|[-+*]|\d{1,9}[.)]|\[[ xX]\]))+[ \t]*/;
-/** Whether hidden signs may stand at a place; only then the new state is read while a transaction is still on its way. */
-const mayStandInSigns = (doc: Text, at: number): boolean => {
+/**
+ * Whether a place may lie in hidden signs or, for the end of a selection, right behind them; only then the new state is
+ * read while a transaction is still on its way.
+ */
+const mayStandInSigns = (doc: Text, at: number, orBehind: boolean): boolean => {
   const line = doc.lineAt(at);
   const signs = SIGNS.exec(line.text)?.[0];
-  return !!signs && at - line.from < signs.length && /[>#]/.test(signs);
+  return !!signs && at - line.from < signs.length + Number(orBehind) && /[>#]/.test(signs);
 };
 
 const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, pointer: boolean): SelectionRange => {
@@ -382,7 +385,8 @@ const settledRange = (doc: Text, hidden: DecorationSet, range: SelectionRange, p
 const caretBehindSigns = EditorState.transactionFilter.of((tr) => {
   if (!tr.selection && !tr.docChanged) return tr;
   const { newDoc: doc, newSelection: selection } = tr;
-  if (!selection.ranges.some(({ anchor, head }) => mayStandInSigns(doc, anchor) || mayStandInSigns(doc, head))) return tr;
+  if (!selection.ranges.some(({ from, to, empty }) => mayStandInSigns(doc, from, false) || (!empty && mayStandInSigns(doc, to, true))))
+    return tr;
   const { hidden } = tr.state.field(signField);
   const pointer = tr.isUserEvent("select.pointer");
   const settled = EditorSelection.create(
