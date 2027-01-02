@@ -1,6 +1,7 @@
 // Every built-in application takes the account of a shared agent as it takes an account of the organization: over its own
 // routes, by a person who manages both the object and the agent. An application that asked for the older kind of an account
-// would refuse it, or hide the entry afterward.
+// would refuse it, or hide the entry afterward. Somebody who manages only the object can give access by the exact ID of the
+// account, which changes nothing at the agent.
 
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
@@ -19,10 +20,15 @@ import spacesApi from "../../../apps/cloud/services/spaces/src/api";
 import { newShortId } from "../../../apps/cloud/services/spaces/src/lib/short-id";
 import venueApi from "../../../apps/cloud/services/venue/src/api";
 import { appRegistry } from "../../../packages/cloud/src/_internal/registry";
-import { inBrowser } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
+import { agentAccess, managesAgentSql } from "../../../packages/cloud/src/ai/agents/agent-access";
+import { listAgentGrants } from "../../../packages/cloud/src/ai/agents/agent-grants";
+import { readAgentProfile } from "../../../packages/cloud/src/ai/agents/agent-profile";
+import { chatAccess } from "../../../packages/cloud/src/ai/agents/chat-access";
+import { addChat, inBrowser } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import type { Agent } from "../../../packages/cloud/src/ai/agents/contracts";
-import { deleteSharedAgent } from "../../../packages/cloud/src/ai/agents/shared-agents";
+import { deleteSharedAgent, renameAgent } from "../../../packages/cloud/src/ai/agents/shared-agents";
 import { aiSkillsRoutes } from "../../../packages/cloud/src/ai/skills-routes";
+import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import { AccessEntrySchema } from "../../../packages/cloud/src/contracts";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
@@ -211,13 +217,15 @@ suiteFor(
   "nats",
 )("the account of a shared agent in the built-in applications", () => {
   const agents = prepareAgents();
-  let anna: string;
-  let cookie: string;
+  /** Manages every agent that the test does not give to somebody else. */
+  let anna: { id: string; cookie: string };
+  /** Manages no agent. */
+  let ben: { id: string; cookie: string };
   /** Pulse answers only when it has a data store. None of these calls reaches it. */
   let pulseSettings: ReturnType<typeof settingsFixture>;
 
   const askOf =
-    (api: Hono): Ask =>
+    (api: Hono, { cookie }: { cookie: string }): Ask =>
     async (method, path, body) => {
       const answer = await api.request(`https://cloud.example.test${path}`, {
         method,
@@ -234,12 +242,17 @@ suiteFor(
       const text = await answer.text();
       return { status: answer.status, body: text ? JSON.parse(text) : null };
     };
-  const addAgent = (name: string) => agents.addTeam({ name, grants: [{ principal: { type: "user", userId: anna }, level: "admin" }] });
+  const addPerson = async (name: string) => {
+    const id = await agents.addPerson(name);
+    return { id, cookie: `session_token=${await createTestSession(id)}` };
+  };
+  const addAgent = (name: string, manager = anna) =>
+    agents.addTeam({ name, grants: [{ principal: { type: "user", userId: manager.id }, level: "admin" }] });
   const endAgent = async ({ shortId }: Agent) => {
     // Only Core ends an agent.
     const core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
     try {
-      const ended = await deleteSharedAgent({ shortId }, { authority: await inBrowser(anna) });
+      const ended = await deleteSharedAgent({ shortId }, { authority: await inBrowser(anna.id) });
       if (!ended.ok) throw new Error(ended.error.message);
     } finally {
       core.mockRestore();
@@ -253,10 +266,10 @@ suiteFor(
       user: "fixture",
       password: "fixture",
     });
-    anna = await agents.addPerson("Anna Berger");
-    // Files gives access to a storage on a server and to a template only to administrators.
-    await sql`UPDATE auth.users SET admin = true WHERE id = ${anna}::uuid`;
-    cookie = `session_token=${await createTestSession(anna)}`;
+    anna = await addPerson("Anna Berger");
+    ben = await addPerson("Ben Muster");
+    // Files lets only administrators give access to a storage on a server and to a template.
+    await sql`UPDATE auth.users SET admin = true WHERE id IN (${anna.id}::uuid, ${ben.id}::uuid)`;
     for (const id of APP_IDS)
       await appRegistry().upsert({
         key: `apps/${id}`,
@@ -278,15 +291,13 @@ suiteFor(
   });
 
   describe.each(Object.entries(APPS))("%s", (appId, { api, create, lowest, highest, change, give }) => {
-    test("gives it every level but Manage, shows it by name as an agent, and forgets it with the agent", async () => {
-      const ask = askOf(api);
+    type AnyLevel = Level | { permission: "admin" };
+    /** Something new that this person manages, and how they change its access. */
+    const objectOf = async (person: { id: string; cookie: string }) => {
+      const ask = askOf(api, person);
       const [access] = await sql<{ id: string }[]>`
-        INSERT INTO auth.access (user_id, permission) VALUES (${anna}::uuid, 'admin') RETURNING id`;
+        INSERT INTO auth.access (user_id, permission) VALUES (${person.id}::uuid, 'admin') RETURNING id`;
       const path = await create(access!.id, ask);
-      const ok = async (method: string, route: string, body?: unknown) => {
-        const answer = await ask(method, route, body);
-        expect([200, 201], `${method} ${JSON.stringify(answer.body)}`).toContain(answer.status);
-      };
       /** The entry of the account as somebody reads it who opens the dialog now. */
       const entryOf = async (agent: Agent) => {
         const { status, body } = await ask("GET", path);
@@ -295,6 +306,28 @@ suiteFor(
         expect(entries.length).toBeLessThanOrEqual(1);
         return entries[0];
       };
+      const add = (agent: Agent, level: AnyLevel) => {
+        const principal = { type: "service_account" as const, serviceAccountId: agent.accountId };
+        return ask("POST", path, give ? give(principal, level) : { principal, ...level });
+      };
+      return {
+        entryOf,
+        add,
+        setLevel: async (agent: Agent, level: AnyLevel) => {
+          if (change === "gives again") return add(agent, level);
+          const entry = (await entryOf(agent))!;
+          return ask("PATCH", `${path}/${entry.id ?? entry.accessId}`, level);
+        },
+        remove: async (agent: Agent) => {
+          const entry = (await entryOf(agent))!;
+          return ask("DELETE", `${path}/${entry.id ?? entry.accessId}`);
+        },
+      };
+    };
+    const ok = (answer: Awaited<ReturnType<Ask>>) => expect([200, 201], JSON.stringify(answer.body)).toContain(answer.status);
+
+    test("gives it every level but Manage, shows it by name as an agent, and forgets it with the agent", async () => {
+      const { entryOf, add, setLevel, remove } = await objectOf(anna);
       const shown = (agent: Agent, { permission, scope }: Level) => ({
         displayName: agent.name,
         permission,
@@ -304,45 +337,109 @@ suiteFor(
         // Mail names the scope only when it is not the whole mailbox.
         ...(scope === "assigned" ? { scope } : {}),
       });
-      const bodyFor = (agent: Agent, level: Level | { permission: "admin" }) => {
-        const principal = { type: "service_account" as const, serviceAccountId: agent.accountId };
-        return give ? give(principal, level) : { principal, ...level };
-      };
-      const setLevel = async (agent: Agent, level: Level | { permission: "admin" }) => {
-        if (change === "gives again") return ask("POST", path, bodyFor(agent, level));
-        const entry = (await entryOf(agent))!;
-        return ask("PATCH", `${path}/${entry.id ?? entry.accessId}`, level);
-      };
 
       const team = await addAgent(`Lost and found ${appId}`);
-      await ok("POST", path, bodyFor(team, lowest));
-      if (appId === "chat") expect((await setLevel(team, lowest)).status).toBe(200);
+      ok(await add(team, lowest));
+      if (appId === "chat") ok(await setLevel(team, lowest));
       expect(await entryOf(team)).toMatchObject(shown(team, lowest));
       if (change !== null) {
-        const raised = await setLevel(team, highest);
-        expect(raised.status, JSON.stringify(raised.body)).toBe(200);
+        ok(await setLevel(team, highest));
         expect(await entryOf(team)).toMatchObject(shown(team, highest));
         // Past the dialog, which does not offer it. The entry stays as it was.
         const manage = await setLevel(team, { permission: "admin" });
         expect(manage.status, JSON.stringify(manage.body)).toBe(400);
         expect(await entryOf(team)).toMatchObject(shown(team, highest));
       }
-      const entry = (await entryOf(team))!;
-      await ok("DELETE", `${path}/${entry.id ?? entry.accessId}`);
+      ok(await remove(team));
       expect(await entryOf(team)).toBeUndefined();
 
       // Straight to the highest level, and "Manage" as the first one.
       const second = await addAgent(`Front desk ${appId}`);
       if (appId !== "chat" && change !== null) {
-        const manage = await ask("POST", path, bodyFor(second, { permission: "admin" }));
+        const manage = await add(second, { permission: "admin" });
         expect(manage.status, JSON.stringify(manage.body)).toBe(400);
         expect(await entryOf(second)).toBeUndefined();
       }
-      await ok("POST", path, bodyFor(second, highest));
+      ok(await add(second, highest));
       expect(await entryOf(second)).toBeDefined();
       await endAgent(second);
       expect(await entryOf(second)).toBeUndefined();
     }, 30_000);
+
+    test("takes it by its exact ID from somebody who does not manage the agent, and no refusal names it", async () => {
+      const { entryOf, add, setLevel } = await objectOf(ben);
+      const agent = await addAgent(`Lost and found ${appId}`);
+      const expectRefusal = ({ status, body }: Awaited<ReturnType<Ask>>) => {
+        expect(status, JSON.stringify(body)).toBe(400);
+        for (const secret of [agent.name, agent.shortId]) expect(JSON.stringify(body)).not.toContain(secret);
+      };
+      if (appId !== "chat" && change !== null) expectRefusal(await add(agent, { permission: "admin" }));
+      expect(await entryOf(agent)).toBeUndefined();
+      ok(await add(agent, lowest));
+      expect(await entryOf(agent)).toBeDefined();
+      if (change !== null) expectRefusal(await setLevel(agent, { permission: "admin" }));
+    }, 30_000);
+  });
+
+  test("access that somebody else gives the account opens nothing at the agent, and nothing at the object for its manager", async () => {
+    // Neither is an administrator, who can open every notebook.
+    const [clara, david] = [await addPerson("Clara Muster"), await addPerson("David Muster")];
+    const agent = await addAgent("Lost and found", david);
+    const chatId = await addChat({ agentId: agent.id, userId: david.id });
+    const notebook = newShortId();
+    const [created] = await sql<{ id: string; access_id: string }[]>`
+      WITH held AS (INSERT INTO auth.access (user_id, permission) VALUES (${clara.id}::uuid, 'admin') RETURNING id),
+        notebook AS (INSERT INTO notebooks.notebooks (short_id, name) VALUES (${notebook}, 'Example') RETURNING id)
+      SELECT notebook.id, held.id AS access_id FROM notebook, held`;
+    await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${created!.id}::uuid, ${created!.access_id}::uuid)`;
+
+    /** Everything that the person gets of the agent: its level, its data, a chat with it, its entries, and it in their lists. */
+    const atAgent = async (person: { id: string; cookie: string }) => {
+      const authority = await inBrowser(person.id);
+      const search = askOf(new Hono().route("/accounts", createAccountsEntitiesRoutes()), person);
+      return {
+        level: (await agentAccess(authority, agent.id)).level,
+        profile: await readAgentProfile(agent.shortId, { authority, origin: "http" }),
+        chat: (await chatAccess(authority, chatId)).level,
+        entries: await listAgentGrants({ shortId: agent.shortId }, { authority }),
+        managed: (await sql<{ id: string }[]>`SELECT agent.id FROM ai.agents agent WHERE ${managesAgentSql(authority)}`).map(
+          ({ id }) => id,
+        ),
+        found: (await search("GET", "/accounts/entities?kinds=service_account&per_page=100")).body,
+      };
+    };
+    const atNotebook = async (person: { cookie: string }) => {
+      const ask = askOf(notebooksApi, person);
+      return { open: await ask("GET", `/${notebook}`), access: await ask("GET", `/${notebook}/access`), list: await ask("GET", "/") };
+    };
+    const before = { agent: await atAgent(clara), notebook: await atNotebook(david) };
+    expect(before.agent).toMatchObject({
+      level: "none",
+      profile: null,
+      chat: "none",
+      entries: { ok: false, error: { status: 404 } },
+      managed: [],
+    });
+    expect(JSON.stringify(before.agent)).not.toContain(agent.accountId);
+    for (const answer of [before.notebook.open, before.notebook.access]) expect([403, 404]).toContain(answer.status);
+    expect(before.notebook.list.status).toBe(200);
+    expect(JSON.stringify(before.notebook.list.body)).not.toContain(notebook);
+
+    const principal = { type: "service_account", serviceAccountId: agent.accountId };
+    const given = await askOf(notebooksApi, clara)("POST", `/${notebook}/access`, { principal, permission: "write" });
+    expect(given.status, JSON.stringify(given.body)).toBe(200);
+    expect(JSON.stringify((await atNotebook(clara)).access.body)).toContain(agent.accountId);
+    expect({ agent: await atAgent(clara), notebook: await atNotebook(david) }).toEqual(before);
+    const claras = { authority: await inBrowser(clara.id) };
+    expect(await renameAgent({ shortId: agent.shortId, name: "Example", revision: agent.revision }, claras)).toMatchObject({
+      ok: false,
+      error: { status: 404 },
+    });
+    // The same questions find all of it for the one who does manage the agent.
+    const manager = await atAgent(david);
+    expect(manager).toMatchObject({ level: "manage", profile: { id: agent.shortId }, chat: "manage", entries: { ok: true } });
+    expect(manager.managed).toContain(agent.id);
+    expect(JSON.stringify(manager.found)).toContain(agent.accountId);
   });
 
   test("the example app gives it every level but Manage, and forgets it with the agent", async () => {

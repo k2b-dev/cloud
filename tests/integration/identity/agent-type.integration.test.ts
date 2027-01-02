@@ -133,6 +133,8 @@ suiteFor(
 
   test("ends with the agent", async () => {
     const before = await read(byManager.browser, "222222");
+    // The first agent of a person is the default one, which stays as long as the person.
+    await agents.addPersonal(people.user!, { name: "Gustav" });
     const own = await agents.addPersonal(people.user!, { name: "Helper" });
     const owner = await inBrowser(people.user!);
     expect((await read(owner, own.shortId)).status).toBe(200);
