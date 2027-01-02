@@ -581,6 +581,42 @@ suite("Code handle directory filtering", () => {
   });
 });
 
+suite("the order of an exact Code handle", () => {
+  test("the account of the Code comes first, before more than one page of accounts named after its handle", async () => {
+    const handle = "code-9h3n5p7r2t";
+    const names = Array.from({ length: 25 }, (_, index) => `${String(index).padStart(2, "0")} copy of ${handle}`);
+    const { list } = await import("./entities");
+    try {
+      const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title,status)
+        VALUES('code:app:order-fixture','code',${handle},'Workshop','active') RETURNING id`;
+      for (const name of names) await sql`INSERT INTO auth.service_accounts(name,kind,status) VALUES(${name},'standalone','active')`;
+      const page = async (number: number, admitted: boolean) => {
+        const found = await list({
+          visibility: { type: "directory" },
+          ownAccountsOf: null,
+          search: handle,
+          ...(admitted ? { codeAccountHandle: handle } : {}),
+          kinds: ["service_account"],
+          page: number,
+          perPage: 20,
+        });
+        return {
+          total: found.pagination.total,
+          names: found.items.map((item) =>
+            item.kind !== "service_account" ? "" : item.serviceAccount.id === account!.id ? "the Code" : item.serviceAccount.name,
+          ),
+        };
+      };
+      expect(await page(1, true)).toEqual({ total: 26, names: ["the Code", ...names.slice(0, 19)] });
+      expect(await page(2, true)).toEqual({ total: 26, names: names.slice(19) });
+      // Without the admitted handle, the order is the one of every other search, and the Code is not found.
+      expect(await page(1, false)).toEqual({ total: 25, names: names.slice(0, 20) });
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE handle = ${handle} OR name LIKE ${`%copy of ${handle}`}`;
+    }
+  });
+});
+
 suite("resource Code titles in exact handle lookup", () => {
   test("only admitted target-manager context returns the resource title and Kennung", async () => {
     const handle = "code-1a2b3c4d5e";

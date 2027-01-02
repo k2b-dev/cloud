@@ -16,14 +16,11 @@ export const findTargetServiceAccount = async (
     { init: { signal } },
   );
   if (!response.ok) throw new Error(response.statusText);
-  const found = (await response.json()).items.find(
-    (item) =>
-      item.kind === "service_account" && item.serviceAccount.serviceAccountOwner === "code" && item.serviceAccount.handle === handle,
-  );
+  const found = (await response.json()).items.find((item) => item.kind === "service_account" && item.serviceAccount.handle === handle);
   if (!found || found.kind !== "service_account") return null;
   return {
     principal: { type: "service_account", serviceAccountId: found.serviceAccount.id },
-    display: { displayName: found.serviceAccount.name, serviceAccountOwner: "code" },
+    display: { displayName: found.serviceAccount.name, serviceAccountOwner: "code", serviceAccountAccess: "own" },
     description: found.serviceAccount.description,
   };
 };

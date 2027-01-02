@@ -731,7 +731,7 @@ export const list = async (
     SELECT *, COUNT(*) OVER() AS total
     FROM entity_rows
     WHERE ${where}
-    ORDER BY sort_label, kind, id
+    ORDER BY COALESCE(code_handle = ${codeHandle}::text, FALSE) DESC, sort_label, kind, id
     LIMIT ${perPage}
     OFFSET ${offset}
   `;

@@ -98,6 +98,7 @@ export async function searchPrincipals(
         icon: "ti ti-robot",
         description: t.yourServiceAccount,
         serviceAccountOwner: "person",
+        serviceAccountAccess: "own",
         own: true,
       });
   };

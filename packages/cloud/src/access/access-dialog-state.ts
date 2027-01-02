@@ -652,6 +652,7 @@ export function createAccessDialogState(
   const ownDisplay = (account: OwnAccount): DraftDisplay => ({
     displayName: account.name,
     serviceAccountOwner: "person",
+    serviceAccountAccess: "own",
     serviceAccountOwnerName: viewer?.name ?? "",
   });
   /** The owner can add a service account again whose entry gives no access now. The server refuses one that does not work. */
