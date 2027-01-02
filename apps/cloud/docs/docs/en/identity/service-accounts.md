@@ -903,12 +903,15 @@ Whose account it is decides which credentials it can have:
 | Account | API key | OAuth client |
 | --- | --- | --- |
 | Of the organization | Yes | Yes |
-| Of an object | Yes, unless an application manages the account | Yes |
+| Of an object | Yes, unless an application manages the account | Yes, unless an application manages the account |
 | With which an application signs in, `cloud.app/<appId>` | Yes | Yes |
 | Of a person | Yes | No |
 | Of Code | No | No |
 
-The functions and routes that create a credential refuse everything else.
+The functions and routes that create a credential refuse everything else. One case shows only at
+the sign-in: an administrator can name the account of an object that an application manages at an
+OAuth client, but this client gets no token. The account with which an application itself signs in
+is the exception and gets one.
 
 An account of the organization can hold both credential forms at once.
 `cld admin service-accounts create` creates an OAuth client; administrators can also
