@@ -7,7 +7,7 @@ import {
   type ServiceAccountStatus,
 } from "../contracts/shared";
 import { accessMessages } from "./messages";
-import { findOwnAccounts, type OwnAccounts } from "./own-accounts";
+import { findOwnAccounts, type OwnAccount } from "./own-accounts";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
 import { ownerOfFound, ownerWordOf, serviceAccountKindDisplay } from "./service-account-kind";
@@ -61,6 +61,20 @@ export type PrincipalSearchOptions = {
 export const RESULTS = 10;
 
 /**
+ * What a list of {@link RESULTS} entries shows of a search, in the order of the search. The person's own accounts leave
+ * half of the list to everybody else, and an entry with exactly the searched name is not cut off.
+ */
+export const shortened = <T extends Pick<PrincipalSearchEntry, "label" | "own">>(entries: readonly T[], search: string): T[] => {
+  const name = search.trim().toLowerCase();
+  const exact = (entry: T) => entry.label.toLowerCase() === name;
+  const byName = (group: readonly T[]) => [...group.filter(exact), ...group.filter((entry) => !exact(entry))];
+  const others = byName(entries.filter((entry) => !entry.own));
+  const own = byName(entries.filter((entry) => entry.own)).slice(0, Math.max(RESULTS / 2, RESULTS - others.length));
+  const shown = new Set([...own, ...others.slice(0, RESULTS - own.length)]);
+  return entries.filter((entry) => shown.has(entry));
+};
+
+/**
  * Searches the directory as the viewer may see it (`/api/accounts/entities`, 10 per search), or one exact Code handle
  * against the resource. The audiences come first where offered. Used by `PrincipalPicker` and the v2 access dialog.
  */
@@ -72,8 +86,8 @@ export async function searchPrincipals(
 ): Promise<PrincipalSearchEntry[]> {
   const t = accessMessages.resolve([locale]).t;
   const entries: PrincipalSearchEntry[] = [];
-  const addOwn = (own: OwnAccounts | undefined) => {
-    for (const account of own?.accounts ?? [])
+  const addOwn = (accounts: readonly OwnAccount[]) => {
+    for (const account of accounts)
       entries.push({
         principal: { type: "service_account", serviceAccountId: account.id },
         label: account.name,
@@ -147,10 +161,10 @@ export async function searchPrincipals(
     // The filter for accounts of the organization leaves the person's own ones out, so they are a question of their own.
     const [response, own] = await Promise.all([
       options.ownAccounts === "only" ? undefined : fetch(url, { signal, credentials: "same-origin" }),
-      options.ownAccounts ? findOwnAccounts({ search, limit: RESULTS }, signal) : undefined,
+      options.ownAccounts ? findOwnAccounts({ search, limit: RESULTS, without: services }, signal) : undefined,
     ]);
     if (response && !response.ok) throw new Error(response.statusText);
-    addOwn(own);
+    addOwn(own?.accounts ?? []);
     const data: { items: Entity[] } = response ? await response.json() : { items: [] };
     for (const e of data.items) {
       if (e.kind === "user")
@@ -175,6 +189,11 @@ export async function searchPrincipals(
       else if (!options.serviceAccountFilter || options.serviceAccountFilter(e.serviceAccount)) {
         const account = e.serviceAccount;
         const owner = ownerWordOf(ownerOfFound(account));
+        // Without a filter for the owner, the directory finds the person's own accounts as well, and nobody else's.
+        if (options.ownAccounts && owner === "person" && account.kind === null) {
+          if (!own?.accounts.some(({ id }) => id === account.id)) addOwn([account]);
+          continue;
+        }
         const shown = serviceAccountKindDisplay(ownerOfFound(account), t);
         entries.push({
           principal: { type: "service_account", serviceAccountId: account.id },
@@ -199,16 +218,15 @@ export async function searchPrincipals(
   } else if (options.ownAccounts) {
     // Too short for the directory. The person's own accounts are few, so they stand there already.
     const listed = options.takenReason ? [] : (options.existing ?? []);
-    addOwn(
-      await findOwnAccounts(
-        {
-          search: search.trim(),
-          limit: RESULTS,
-          without: listed.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : [])),
-        },
-        signal,
-      ),
+    const own = await findOwnAccounts(
+      {
+        search: search.trim(),
+        limit: RESULTS,
+        without: listed.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : [])),
+      },
+      signal,
     );
+    addOwn(own.accounts);
   }
   return entries;
 }

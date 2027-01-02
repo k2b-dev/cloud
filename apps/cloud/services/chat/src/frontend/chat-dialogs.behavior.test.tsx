@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { createComponent, createSignal, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
+import { accessMessages } from "../../../../../../packages/cloud/src/access/messages";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { chatMessages } from "../messages";
 import { MemberSchema } from "../service/contracts";
@@ -1045,12 +1046,75 @@ describe("chat dialogs and info", () => {
             onLeave: () => {},
           }),
         );
+        // Nobody reads what they cannot do, and a paused member has no level.
+        const words = accessMessages.resolve([locale]).t;
+        expect(dom.root.textContent).toContain(words.atRestMark);
+        expect(dom.root.textContent?.includes(words.atRestUntilYou)).toBe(!guest);
+        expect(dom.root.querySelector(`[aria-label="${t.permissionFor({ name: "Report" })}"]`)).toBeNull();
+        expect(button(t.removeName({ name: "Report" })).disabled).toBe(false);
         const again = [...dom.root.querySelectorAll("button")].filter((item) => item.textContent?.trim() === t.addAgain);
         expect(again).toHaveLength(guest ? 0 : 1);
         again[0]?.click();
         await settle();
         expect(addMembers.mock.calls).toEqual(guest ? [] : [[conversation.id, [account.principal]]]);
       });
+    test(`the member list follows the level that the viewer has now in ${locale}`, async () => {
+      const account = MemberSchema.parse({
+        ...nora,
+        principal: { type: "service_account", serviceAccountId: personId },
+        displayName: "Report",
+        serviceAccountOwner: "person",
+        serviceAccountOwnerName: "Kai Example",
+        atRest: true,
+      });
+      const [current, setCurrent] = createSignal(conversation);
+      let failing = false;
+      const members = mock<ChatDialogStore["members"]>(async () => {
+        if (failing) throw new Error("offline");
+        const permission = current().permission;
+        return {
+          items: [permission === "admin" ? account : { ...account, serviceAccountOwnerName: undefined }],
+          self: { ...self, permission: permission === "admin" ? "admin" : "read" },
+          managers: 1,
+          nextCursor: null,
+        };
+      });
+      await mount(locale, () =>
+        createComponent(modules!.ChatInfoPanel, {
+          get conversation() {
+            return current();
+          },
+          viewerId,
+          active: true,
+          revision: 0,
+          store: store({ members }),
+          onClose: () => {},
+          onAddPeople: () => {},
+          onEditDetails: () => {},
+          onLeave: () => {},
+        }),
+      );
+      expect(dom.root.textContent).toContain("Kai Example");
+      failing = true;
+      setCurrent({ ...conversation, permission: "read" });
+      await settle();
+      expect(members).toHaveBeenCalledTimes(2);
+      expect(dom.root.textContent).toContain(t.membersFailed);
+      expect(dom.root.textContent).not.toContain("Kai Example");
+      failing = false;
+      button(t.retry).click();
+      await settle();
+      expect(members).toHaveBeenCalledTimes(3);
+      expect(dom.root.textContent).toContain(t.personAccount);
+      expect(dom.root.textContent).not.toContain("Kai Example");
+    });
+    test(`the summary says that a paused account gets access again beside a new person in ${locale}`, async () => {
+      await mount(locale, () =>
+        createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0, renewed: 1 } }),
+      );
+      expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
+      expect(dom.root.textContent).toContain(t.pausedCountsAgain({ count: 1 }));
+    });
     for (const managers of [1, 2]) {
       test(`leaving with ${managers} managers ${managers === 1 ? "requires a successor" : "needs no successor"} in ${locale}`, async () => {
         const members = mock<ChatDialogStore["members"]>(async () => ({ items: [nora], self, managers, nextCursor: null }));

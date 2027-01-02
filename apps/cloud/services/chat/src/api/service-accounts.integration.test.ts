@@ -788,6 +788,14 @@ suite("service accounts in Chat", () => {
         expect(await refused.json(), path).toEqual(await missing.json());
       }
       expect((await entryOf(ben, chat, hers)).atRest).toBeTrue();
+      const newcomer = await f.person("Newcomer");
+      const preview = await f.request(anna.headers, `/${chat.shortId}/members/preview`, "POST", {
+        members: [
+          { type: "user", userId: newcomer.id },
+          { type: "service_account", serviceAccountId: hers.id },
+        ],
+      });
+      expect(await preview.json()).toMatchObject({ joining: 1, renewed: 1 });
       const woken = await add(anna, chat, hers);
       expect(woken.status).toBe(200);
       expect(await woken.json()).toEqual({ added: 1 });

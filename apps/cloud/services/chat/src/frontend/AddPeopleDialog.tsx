@@ -32,15 +32,13 @@ const PREVIEW_DELAY_MS = 250;
  * What an addition means for the chat: who joins and sees the history, and when the chat becomes quiet. Both sizes come
  * from the server's preview, so a member count the client cached earlier cannot misplace the quiet warning.
  */
-export function AddPeopleSummary(props: { preview: Preview; own?: boolean }): JSX.Element {
+export function AddPeopleSummary(props: { preview: Preview }): JSX.Element {
   const t = useChatMessages();
   const before = () => props.preview.memberCount - props.preview.joining;
   return (
     <div class="flex flex-col gap-2 text-sm" aria-live="polite">
       <p>{props.preview.joining > 0 ? t().joining({ count: props.preview.joining }) : t().alreadyMembers}</p>
-      <Show when={props.own && props.preview.joining === 0}>
-        <p>{t().pausedCountsAgain}</p>
-      </Show>
+      <Show when={props.preview.renewed}>{(count) => <p>{t().pausedCountsAgain({ count: count() })}</p>}</Show>
       <Show when={before() < QUIET_FROM && props.preview.memberCount >= QUIET_FROM}>
         <p class="text-dimmed">{t().quietChat}</p>
       </Show>
@@ -78,8 +76,6 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
   const [added, setAdded] = createSignal(false);
   const unnamed = () => props.conversation.name === null;
   const principals = () => chosen().map((member) => member.principal);
-  /** A service account of the viewer is among the chosen. */
-  const own = () => chosen().some((member) => member.serviceAccountOwner === "person");
   // Retry asks again for the same choice.
   const [previewAttempt, setPreviewAttempt] = createSignal(0);
 
@@ -186,7 +182,6 @@ export function createAddPeople(props: AddPeopleProps & { close: (chatId?: strin
     t,
     chosen,
     setChosen,
-    own,
     name,
     setName,
     preview,
@@ -213,7 +208,6 @@ export function AddPeopleDialog(
     t,
     chosen,
     setChosen,
-    own,
     name,
     setName,
     preview,
@@ -260,7 +254,7 @@ export function AddPeopleDialog(
               <Show when={preview()} fallback={<InlineGuidance loading>{t().previewLoading}</InlineGuidance>}>
                 {(answer) => (
                   <div aria-busy={checking()}>
-                    <AddPeopleSummary preview={answer()} own={own()} />
+                    <AddPeopleSummary preview={answer()} />
                   </div>
                 )}
               </Show>

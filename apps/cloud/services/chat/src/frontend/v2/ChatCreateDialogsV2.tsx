@@ -153,9 +153,7 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
                 return (
                   <>
                     <Text>{answer().joining > 0 ? t().joining({ count: answer().joining }) : t().alreadyMembers}</Text>
-                    <Show when={form.own() && answer().joining === 0}>
-                      <Text>{t().pausedCountsAgain}</Text>
-                    </Show>
+                    <Show when={answer().renewed}>{(count) => <Text>{t().pausedCountsAgain({ count: count() })}</Text>}</Show>
                     <Show when={before() < QUIET_FROM && answer().memberCount >= QUIET_FROM}>
                       <Text type="meta">{t().quietChat}</Text>
                     </Show>

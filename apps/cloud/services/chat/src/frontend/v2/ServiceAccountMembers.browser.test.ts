@@ -198,6 +198,8 @@ for (const width of sizes) {
 
         // Another manager cannot wake it, but they can remove it.
         await other.getByRole("button").click();
+        await page.getByRole("menuitem", { name: /^Remove/ }).waitFor();
+        expect(await page.getByRole("menuitemradio").count()).toBe(0);
         await page.getByRole("menuitem", { name: /^Remove/ }).click();
         await page.getByRole("button", { name: "Remove", exact: true }).click();
         await other.waitFor({ state: "detached" });
@@ -209,6 +211,58 @@ for (const width of sizes) {
     }
   }, 60_000);
 }
+
+test("Add people says that a paused account gets access again beside a new person", async () => {
+  const chat = harness.addChat({ members: [viewer, nora], name: "Planning", count: 1, end: harness.now() });
+  harness.addServiceAccount(own(1, "Report"));
+  harness.addPausedAccount(chat, accountId(1));
+  const { page, openDialog, errors, close } = await openInfo(chat, 390);
+  try {
+    const dialog = await openDialog();
+    await pick(page, dialog, [tobias.name, "Report"]);
+    await dialog.getByText("1 person joins and can read the whole chat history.").waitFor();
+    await dialog.getByText("Your paused service account gets access again.", { exact: true }).waitFor();
+    await saves(dialog).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(harness.members(chat).find((member) => member.displayName === "Report")?.atRest).toBeUndefined();
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("the member list follows the level that the viewer has now", async () => {
+  const chat = harness.addChat({ members: [viewer, nora], name: "Planning", count: 1, end: harness.now() });
+  harness.addServiceAccount({ id: accountId(2), name: "Stock list", owner: nora });
+  harness.addPausedAccount(chat, accountId(2));
+  const entryOf = (name: string) => harness.members(chat).find((member) => member.displayName === name)!;
+  // Somebody else has to manage the chat, so that the viewer can be lowered.
+  entryOf(nora.name).permission = "admin";
+  const { page, info, close } = await openInfo(chat, 390);
+  try {
+    const row = rowOf(info, "Stock list");
+    await row.getByText(`Belongs to ${nora.name}`).waitFor();
+    let failing = true;
+    await page.route(
+      (url) => url.pathname === `/api/chat/conversations/${chat}/members`,
+      (route) => (failing ? route.fulfill({ status: 503, json: { message: "Unavailable" } }) : route.continue()),
+    );
+    const lowered = await fetch(new URL(`/api/chat/conversations/${chat}/members/${entryOf(viewer.name).accessId}`, harness.url), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ permission: "read" }),
+    });
+    expect(lowered.status).toBe(200);
+    await info.getByText("The members could not be loaded.").waitFor();
+    expect(await row.innerText()).not.toContain(nora.name);
+    failing = false;
+    await info.getByRole("button", { name: "Try again", exact: true }).click();
+    await info.getByText("The members could not be loaded.").waitFor({ state: "hidden" });
+    await row.getByText("Service account of a person · Paused: this entry gives no access now.", { exact: true }).waitFor();
+  } finally {
+    await close();
+  }
+}, 60_000);
 
 test("the keyboard alone adds an own account", async () => {
   const chat = harness.addChat({ members: [viewer, nora], name: "Planning", count: 1, end: harness.now() });
