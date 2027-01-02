@@ -1,5 +1,5 @@
 import type { AdminMailApp, AdminMailRecord, MailPage, MailRetention, MailStatus } from "@k2b/cloud/contracts";
-import { formatBytes, principalLabel } from "@k2b/cloud/shared";
+import { formatBytes, historyActorLabel } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { createNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
@@ -225,14 +225,7 @@ export default function LogScreen(props: LogScreenProps) {
     { label: t().created, value: time(r.createdAt) },
     ...(r.sentAt ? [{ label: t().sentAt, value: time(r.sentAt) }] : []),
     { label: t().attempts, value: String(r.attempts) },
-    ...(r.actor
-      ? [
-          {
-            label: t().actor,
-            value: principalLabel({ principal: { type: "user", userId: r.actor.id }, displayName: r.actor.name }, locale()),
-          },
-        ]
-      : []),
+    ...(r.sentBy ? [{ label: t().actor, value: historyActorLabel(r.sentBy, locale()) }] : []),
     ...(r.batchId ? [{ label: t().batch, value: r.batchId, mono: true, copy: r.batchId }] : []),
     ...(r.ref ? [{ label: t().reference, value: `${r.ref.scope}:${r.ref.id}`, mono: true }] : []),
     ...(r.error ? [{ label: t().error, value: r.error }] : []),

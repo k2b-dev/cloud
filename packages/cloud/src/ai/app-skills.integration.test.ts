@@ -13,7 +13,7 @@ import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, skill
 import { migrateCloudAi } from "./migrate";
 import { insertFormerProject } from "./projects.test-fixture";
 import { userResourceContext } from "./resource-context.test-fixture";
-import { AiSkillAppForbiddenError, AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
+import { AiSkillAccessUnknownError, AiSkillAppForbiddenError, AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
 import { aiConversations } from "./store";
 
 // Publication is tested against Postgres; the live app leases are an in-process fixture, without NATS.
@@ -415,7 +415,8 @@ databaseSuite()("app skills (integration)", () => {
       expect(await aiSkills.get(installed.id, userResourceContext(subject))).toBeNull();
       expect(await aiSkills.getByShortId(installed.shortId, userResourceContext(subject))).toBeNull();
       expect(await aiSkills.getByName(name, userResourceContext(subject))).toBeNull();
-      expect(await aiSkills.loadForTurn(turn!.id, name, userResourceContext(subject))).toBeNull();
+      // Refused as well, but not as lost access: the app can be restarting.
+      await expect(aiSkills.loadForTurn(turn!.id, name, userResourceContext(subject))).rejects.toThrow(AiSkillAccessUnknownError);
       expect(await aiSkills.listTurnFiles(turn!.id, userResourceContext(subject))).toEqual([]);
       expect(await aiSkills.readTurnFile(turn!.id, `${name}/SKILL.md`, userResourceContext(subject))).toBeNull();
       expect(await aiSkills.setEnabled(installed.id, userResourceContext(subject), false)).toBeNull();

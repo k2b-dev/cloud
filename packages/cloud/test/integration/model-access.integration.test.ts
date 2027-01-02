@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as migrateSettings } from "../../../../apps/cloud/services/core/src/migrate/core/settings";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { AiModelAccessConflict, AiModelAccessInvalid, aiModelAccess } from "../../src/ai/model-access";
+import { AiModelAccessConflict, type AiModelAccessDraft, AiModelAccessInvalid, aiModelAccess } from "../../src/ai/model-access";
 import { migrateAiModelAccess } from "../../src/ai/model-access-migrate";
+import { AiAccessRefusedError } from "../../src/ai/projects-authorization";
 import type { Principal } from "../../src/contracts/shared";
 import { sql } from "../../src/runtime/clients";
 
@@ -101,10 +102,41 @@ suite("Assistant model grants using normal Cloud access", () => {
         serviceAccountKind: "resource_bound",
       },
     );
+    // Only an account of a person has an owner to name.
+    expect((await aiModelAccess.listForAdmin()).limited?.entries.some((entry) => entry.serviceAccountOwnerName)).toBe(false);
     await expect(aiModelAccess.assertAllowed("limited", { type: "user", userId: outsiderId })).rejects.toMatchObject({
       aiError: { code: "model_policy_mismatch" },
     });
     await expect(aiModelAccess.assertAllowed("missing", subject())).rejects.toThrow();
+  });
+
+  test("an account that cannot be added is refused with the reason, and an entry it already has stays", async () => {
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+      VALUES ('all rights of a person', 'user_delegated', ${userId}::uuid) RETURNING id`;
+    if (!account) throw new Error("Missing fixture account");
+    const refused = draft({ type: "service_account", serviceAccountId: account.id });
+    const save = async (entries: AiModelAccessDraft["entries"]) =>
+      sync(
+        ["open", "limited"],
+        [{ modelId: "limited", expectedRevision: (await aiModelAccess.listForAdmin()).limited!.revision, entries }],
+      );
+    const kept = draft({ type: "service_account", serviceAccountId });
+
+    await save([kept]);
+    const error = await save([kept, refused]).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(AiAccessRefusedError);
+    expect(error).toMatchObject({ refusal: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } });
+
+    // The entry is from before this account was refused.
+    await sql`UPDATE auth.access SET service_account_id = ${account.id}::uuid WHERE service_account_id = ${serviceAccountId}::uuid`;
+    const [before] = (await aiModelAccess.listForAdmin()).limited!.entries;
+    expect(before).toMatchObject({ displayName: "all rights of a person", serviceAccountOwnerName: "member" });
+    await save([refused, draft({ type: "group", groupId })]);
+    const after = (await aiModelAccess.listForAdmin()).limited!.entries;
+    expect(after.map((entry) => entry.principal.type).sort()).toEqual(["group", "service_account"]);
+    expect(after.find((entry) => entry.principal.type === "service_account")?.id).toBe(before!.id);
+    await save([draft({ type: "group", groupId }), kept]);
+    expect((await aiModelAccess.listForAdmin()).limited!.entries).toHaveLength(2);
   });
 
   test("empty permissions stay denied across migration and stale drafts conflict", async () => {
@@ -185,6 +217,27 @@ suite("Assistant model grants using normal Cloud access", () => {
       ),
     ).rejects.toBeInstanceOf(AiModelAccessInvalid);
     await sync(["open", "limited"]);
+  });
+
+  test("a refused grant keeps the code and the sentence of the refusal, and changes nothing", async () => {
+    await sync(["open", "limited"]);
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES ('Greenhouse', 'resource_bound', 'greenhouse', 'cloud.app', 'greenhouse') RETURNING id`;
+    if (!account) throw new Error("Missing fixture account");
+    const before = await aiModelAccess.listForAdmin();
+    const refused = sync(
+      ["open", "limited"],
+      [
+        {
+          modelId: "limited",
+          expectedRevision: before.limited!.revision,
+          entries: [draft({ type: "service_account", serviceAccountId: account.id })],
+        },
+      ],
+    );
+    await expect(refused).rejects.toBeInstanceOf(AiAccessRefusedError);
+    await expect(refused).rejects.toMatchObject({ refusal: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", status: 403 } });
+    expect(await aiModelAccess.listForAdmin()).toEqual(before);
   });
 
   test("deleted and recreated model cannot reuse its old permission revision", async () => {

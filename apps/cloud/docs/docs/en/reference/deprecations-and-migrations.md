@@ -5,21 +5,153 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Deprecations and migrations
+
+## Service accounts of a venue
+
+**Breaking:** The API keys of a venue are service accounts now, one for each key. The settings
+of a venue show them under **Service accounts**. `cld venue api-keys` and the routes under
+`/api/venue/venues/<id>/api-keys` are gone. Run `cld venue api-keys list <venue>` with an older
+`cld` to read there which commands to use.
+
+| Before | Now |
+| --- | --- |
+| `cld venue api-keys list <venue>` | `cld service-accounts ls venue.venue <venue-id>` |
+| `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level> --expires never` |
+| `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes`. This deletes the whole account. To end only the key, use the route in the last row |
+| `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
+| `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands.
+
+The new commands need the ID of the venue from `cld venue list`, not its name.
+
+Only a person who manages the venue can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script reads the output, change two things:
+
+- **A new key stands in `key.token`.** The JSON of `cld venue api-keys create` and of the old
+  route had it in `token`. In a script, `add … --out <file>` is better: it writes the key
+  to a new file that only you can read, and shows it nowhere else.
+- **The list comes in pages.** The old list returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100.
+  As long as `pagination.has_next` is `true`, the script has to ask for the next page, with
+  `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first
+  key of an account, it is 90 days too.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the
+  table. `cld service-accounts ls venue.venue <venue-id> --json` shows both IDs for it: in each
+  entry of `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys from before work on.** Venue
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes, and its account gets the name of the key. The takeover leaves an account its grant at
+  its own venue and its entry to Venue, and removes every other grant.
+- **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
+  account, the OAuth clients keep it with its ID. Without a client, the valid key that was used last
+  usually keeps it. Every other valid key gets a new account. To find the account of a key, run
+  `cld service-accounts ls venue.venue <venue-id> --json`. Search `items` for the entry with the
+  ID of the key in `key.id`, and read the ID of the account from its `id`.
+- **A service account sees the venues that are shared with it,** whoever it belongs to, as far as
+  the scopes of its sign-in allow. Before, the service account of a venue saw no other venue. One
+  account is an exception:
+  [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+  gets nothing through a share with it and uses only what is public.
+- **Creating a venue and taking or leaving a shift** still need a person, or an API key that
+  acts for one.
+- **`GET /api/venue/venues/<id>/settings-context`** has no `apiKeys` any more, and its
+  `accessEntries` leave out the service accounts of the venue itself. `GET
+  /api/venue/venues/<id>/access` lists them.
+- **Deleting a venue** also deletes its service accounts, everywhere they have access.
+
+## The page and the routes for personal API keys
+
+**Breaking:** The page **API keys** in a person's own account is gone. Each API key belongs to
+a service account, and the page **Service accounts** (`/me/service-accounts`) shows the
+accounts with their keys. `/me/security?view=keys` and `/me/developer` lead there.
+
+| Before | Now |
+| --- | --- |
+| `GET /api/me/api-keys` | `GET /api/me/service-accounts` |
+| `POST /api/me/api-keys` | `POST /api/me/service-accounts` with `"access": "owner"` for a key that opens everything the person may do |
+| `DELETE /api/me/api-keys/<key>` | `DELETE /api/me/service-accounts/<account>/keys/<key>` ends the key, `DELETE /api/me/service-accounts/<account>` deletes the account too |
+
+- **The old routes answer `410`** with the code `API_KEYS_MOVED` and a message that names the
+  page. An older account plugin of `cld` shows this message when somebody runs
+  `cld account api-keys`. Updating `cld` alone does not change it: see
+  [Commands for your own service accounts](#commands-for-your-own-service-accounts).
+- **Nobody can create a key only for AI models any more.** `POST /api/me/service-accounts` has
+  no such choice. A new key for an account whose last key was only for AI models opens
+  everything that the account may do. For a program that needs only the models, create an account
+  with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models).
+- **`createUserApiToken()` and `createStandaloneApiToken()`** of `serviceAccountCredentials` in
+  `@k2b/cloud/services` no longer take `access`. Both functions refuse a call that still passes `access`.
+  Leave the parameter out. A key of
+  `createUserApiToken()` then opens everything that the person may do. For a program that needs
+  only AI models, use `createStandaloneApiToken()` for an account of the organization, and
+  [share the model with this account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
+- **`@k2b/cloud/contracts`** no longer exports `CreateUserApiKeySchema`, `CreateUserApiKey`,
+  `CreateUserApiKeyResponseSchema` and `CreateUserApiKeyResponse`. Use
+  `CreatePersonServiceAccountSchema` and `CreatePersonServiceAccountResponseSchema`.
+
+## Metrics tokens are service accounts
+
+**Breaking:** The routes `/api/gateway/metrics/tokens` and the commands `cld admin metrics tokens`
+are gone. A monitoring system reads `/metrics` with the API key of a service account that belongs
+to the metrics.
+
+| Before | Now |
+| --- | --- |
+| `cld admin metrics tokens list` | `cld service-accounts ls gateway-ops.metrics cloud` |
+| `cld admin metrics tokens create <name>` | `cld service-accounts add gateway-ops.metrics cloud --name <name>`. The key ends after 90 days; `--expires never` creates one without an end |
+| `cld admin metrics tokens revoke <id> --yes` | `cld service-accounts rm gateway-ops.metrics cloud <account-id> --yes` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version.
+
+The old routes answer `410` and name the new command. In your own program, use the
+[routes for the service accounts of an object](/en/docs/identity/resource-api-keys)
+at `/api/gateway/_cloud/service-accounts/metrics/cloud`.
+
+A token with the scope `metrics:read` goes on: Gateway operations gives it an account of its own
+at the first start. Every other metrics token could not read the metrics and ends. New keys have
+no scopes. See [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
 
 ## Commands for your own service accounts
 
 **Breaking:** `cld account api-keys` is gone. `cld account service-accounts` lists the
 service accounts that you created, those with rights of their own too.
 
+These commands come with the account plugin, and a new `cld` leaves an installed plugin as it
+is. Update it for each profile with `cld plugins update account`.
+
 | Before | Now |
 | --- | --- |
 | `cld account api-keys list` | `cld account service-accounts list` |
 | `cld account api-keys revoke <key> --yes` | `cld account service-accounts remove-key <account-id> --yes` ends the key and keeps the account. Nobody can sign in with it until it gets a new key. `cld account service-accounts delete <account-id> --yes` deletes both |
-| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → API keys** (`/me/security?view=keys`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
+| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → Service accounts** (`/me/service-accounts`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
 
 The new commands take the ID of the account, not the ID, the prefix, or the name of the key.
 With `--json`, `list` answers `items` and `pagination`. Each item is an account with its
@@ -41,7 +173,8 @@ See [Service accounts of a person](/en/docs/identity/service-accounts#service-ac
 
 **Breaking:** The accounts of the kinds `agent` and `standalone` are one sort now: service
 accounts of the organization. No command, page, or administrator route asks for the kind any
-more.
+more. The new commands come with the admin plugin. Update it for each profile with
+`cld plugins update admin`.
 
 | Before | Now |
 | --- | --- |
@@ -74,8 +207,8 @@ If you call the routes yourself:
   them, say `service_account` instead of `agent`, also in the filter `kind`.
 - **`GET /api/admin/identity/directory-shares/<recipient>`** has `serviceAccountOwner` with
   `person`, `object`, or `organization` instead of `serviceAccountKind`.
-- **`GET /api/accounts/entities`** also takes `service_account_owner=organization`. The
-  filter `service_account_kinds` stays.
+- **`GET /api/accounts/entities`** also takes `service_account_owner` with `organization` or
+  `me`. The filter `service_account_kinds` stays.
 
 A script that reads `cld … --json` gets the same fields as from these routes. The list of keys
 has `credentials` and `pagination`, also with an account. `cld admin agents keys list` had
@@ -149,8 +282,12 @@ says what an administrator does.
   the application has taken over.
 - **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
   until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
-  Without this call the keys never work again. See
+  Without this call the keys never work again. With it, the accounts of objects that are
+  gone or in the trash are deleted with their keys. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
+  A converted key never allows more than its application allowed before. One thing is new:
+  an old key that still works can also read what is public. If your application accepted scopes
+  with its own name in front, name them in `scopes`.
 
 ## Accounts and keys of a person are created in Core
 
@@ -165,7 +302,7 @@ A person creates an account with rights of its own over
   an error in every application except Core. So do
   `serviceAccountCredentials.createApiToken()` and
   `serviceAccountCredentials.replaceApiKey()` for an account of a person. There is no
-  replacement. Send the person to the page **API keys** in their settings, or keep an
+  replacement. Send the person to the page **Service accounts** in their settings, or keep an
   account at an object of your application with
   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
 - **Your application stores work for an account of a person with rights of its own.**
@@ -206,6 +343,16 @@ application with a database role of its own also needs
 among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`, and `SELECT` on
 four columns of `code.runs`. Without the first, it cannot delete an object. Without the second, it
 cannot show the service accounts of an object.
+
+## Work that needs access has an account of its own
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+`cloud.app/<appId>`, gets nothing through shares. If your app shares objects with this account:
+
+1. Create an account for the work with
+   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
+2. Share the objects with the account that it returns, `write` at most.
+3. Use this account as the `accessSubject` when the work reads or changes the objects.
 
 ## A shared query names the basis of a grant
 
@@ -285,9 +432,10 @@ organization, has no scopes of its own. Only the access of its account limits it
   keys. After a person has a
   second key, an older Core does not start on this database, because it wants to
   allow one account per person again.
-- **You replace a personal key.** The new key reaches what the old one made, with
-  two exceptions in Grids: only the key that confirmed a permanent removal can
-  retry it, and only the key that began a file upload can finish it.
+- **You replace a personal key.** The new key reaches what the old one made. It
+  can also retry a permanent removal in Grids that the old one confirmed. To finish a
+  file upload in Grids that the old one began, send the request again with the same
+  idempotency key. The stream reference of the old key does not work with the new one.
 
 See [Service accounts](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 
@@ -697,8 +845,8 @@ Cloud app sessions receive `403 BROWSER_SIGN_IN_REQUIRED` for those writes.
 An older browser sign-in receives `403 REAUTHENTICATE`.
 
 Automation that created personal API keys using an OAuth token or another API
-key must stop doing so. Create the key in **My account → API keys**
-(`/me/security?view=keys`) after signing in again in the browser, then provide it to the
+key must stop doing so. Create the key in **My account → Service accounts**
+(`/me/service-accounts`) after signing in again in the browser, then provide it to the
 integration through its credential store. Resource and standalone
 service-account keys keep their existing rules.
 
@@ -967,7 +1115,8 @@ The editor counts only the entries it shows. If your editor hides every
 service-account entry, as the API-key guide used to recommend, hide only the
 resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
-every grant except the resource's own API keys, which stay in the API key list.
+every grant except the resource's own API keys, which stay in the API key list. In a
+venue they are in the section **Service accounts**.
 
 Grids access lists now name people by their display name and show their photo.
 The `displayName` of a person's entry in the Grids API and CLI is their
@@ -1346,7 +1495,8 @@ or list option so app-entry checks retain the credential's scope
 and effective roles. Anonymous read paths may pass `null`.
 
 Credentials of the organization use their own grants within their credential
-scopes. Resource-bound credentials are unsupported for user-owned Skills.
+scopes. The account of an object uses a Skill that is shared with it, with `write` at most.
+The account with which an app itself signs in uses only the Skills that apps bring along.
 See [Reuse shared Skills](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 
 ## Code account name lookup

@@ -113,13 +113,26 @@ up to 250 MiB of queued attachments in total.
 
 - Open **Queued** to see every message. The pencil puts your message back
   into the message field with its files and references, and the cross removes
-  an entry with its files. You can remove a message from an automation, but only edit your
-  own.
+  an entry with its files. You can edit your own messages and those marked **Not sent** because
+  their sender may no longer send.
 - The arrow (**Send now**) interrupts the current answer to take the selected message
   next. A tool already running can finish. Stopping an answer leaves queued
   messages in place.
 - If your message fails to start and automatic retries end, choose **Send again**
   or **Remove** so later messages can proceed.
+- If a message says **Not sent** because an API key has ended or your account
+  could not use Cloud at that moment, the pencil puts it into the message field.
+  Send it yourself from there. Later messages go on as soon as this one has
+  left the queue, also when you remove it.
+- If a file of the message has changed since, the pencil leaves the message in
+  the queue and says which file it is. The same happens if you changed the draft
+  in another window.
+
+If Cloud cannot finish an answer, for example because of an update, the answer
+says that it was interrupted and keeps what is there so far. Look at the last
+steps, then choose **Try again** to have the message answered again, or
+**Continue**. Only the newest answer of the chat offers them. Cloud does not
+start it again by itself.
 
 For a reminder, ask “Remind me here tomorrow at 9 am Berlin time to check
 Sam's results.” Verify the time under **Alarms**. Ask Gustav to move or cancel

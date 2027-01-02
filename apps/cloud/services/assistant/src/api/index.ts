@@ -28,10 +28,8 @@ import { catalogPerApp } from "../code-place";
 import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog } from "../sidebar";
 import { loadAssistantSidebarPreview } from "../sidebar-preview";
 
-const actorUser = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
+/** Chats belong to a person: null for an account with rights of its own and for the account of an object. */
+const actorUser = (c: Context<AuthContext>) => auth.getCaller(c).person;
 
 /** The platform's sources query: `kind` lists kinds separated by commas, `observed=true` leaves out resources no tool call read. */
 const ChatSourcesQuery = z.object({

@@ -15,17 +15,19 @@ let fixture: Awaited<ReturnType<typeof aiAreaBrowserFixture>>;
 let page: Page;
 let errors: string[];
 const catalog = aiFixtureCatalog();
-const conflict = (current: unknown) => ({
+/** `provider` runs the model that `current` is or belongs to. */
+const conflict = (current: unknown, provider?: unknown) => ({
   code: "conflict",
   current,
   changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
   changedAt: "2026-10-27T17:42:00.000Z",
+  provider,
 });
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-const goto = async (query: string, width = 1440) => {
+const goto = async (query: string, width = 1440, locale = "en") => {
   await page.setViewportSize({ width, height: 1000 });
-  await page.goto(`${fixture.url}?locale=en&${query}`);
+  await page.goto(`${fixture.url}?locale=${locale}&${query}`);
   await page.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const main = () => page.locator("main");
@@ -103,7 +105,8 @@ test("a refused model test preserves the draft and reports the failure in the de
   const name = page.getByRole("textbox", { name: /^Display name/ });
   await name.fill("Keep my draft");
   await moreActions("Test");
-  await main().locator('[data-k2-part="Notice"]').getByText("The provider test is unavailable.", { exact: true }).waitFor();
+  await main().locator('[data-k2-part="Notice"]').getByText("The connection test failed. Try again.", { exact: true }).waitFor();
+  expect(await page.getByText("The provider test is unavailable.").count()).toBe(0);
   expect(await name.inputValue()).toBe("Keep my draft");
   expect(new URL(page.url()).searchParams.get("m")).toBe("gpt-oss-120b");
   expect(errors).toEqual([]);
@@ -393,10 +396,12 @@ test("provider conflicts render, merge and discard without reading a cleared acc
   await page.getByRole("textbox", { name: /^Name/ }).fill("My connection");
   await save();
   await button("Merge and save").click();
+  // the address is another one, so the change waits for the next save
+  await save();
   await button("Discard my changes").waitFor();
   await button("Discard my changes").click();
   expect(await page.getByRole("textbox", { name: /^Name/ }).inputValue()).toBe(provider.label);
-  expect(await page.getByRole("textbox", { name: /^Base URL/ }).inputValue()).toBe(provider.baseUrl);
+  expect(await page.getByRole("textbox", { name: /^Address/ }).inputValue()).toBe(provider.baseUrl);
   expect(requests[1]).toEqual(expect.objectContaining({ revision: 4, label: "My connection", baseUrl: provider.baseUrl }));
 });
 
@@ -414,7 +419,7 @@ test.each([false, true])("model merges forward cache prices for server normaliza
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   await page.getByRole("textbox", { name: /^Display name/ }).fill("My model");
@@ -431,7 +436,7 @@ test.each([false, true])("model merges forward cache prices for server normaliza
   expect(await page.getByRole("textbox", { name: /^Display name/ }).inputValue()).toBe(model.label);
 });
 
-test.each(["model", "variant"] as const)("price errors stay in the server validation path (%s)", async (kind) => {
+test.each(["model", "variant"] as const)("a price the server would refuse is marked at its field and not sent (%s)", async (kind) => {
   const requests: unknown[] = [];
   const model = catalog.models[0]!;
   const variant = catalog.variants[2]!;
@@ -439,7 +444,7 @@ test.each(["model", "variant"] as const)("price errors stay in the server valida
   await page.route(`**/api/admin/core/ai/${path}`, async (route) => {
     if (route.request().method() === "GET") return route.fallback();
     requests.push(route.request().postDataJSON());
-    await json(route, { message: "Invalid reference price." }, 400);
+    await json(route, {}, 500);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   if (kind === "variant") {
@@ -453,8 +458,10 @@ test.each(["model", "variant"] as const)("price errors stay in the server valida
     await page.getByRole("spinbutton", { name: "Input", exact: true }).fill("1000001");
     await save();
   }
-  await page.getByText("Invalid reference price.", { exact: true }).waitFor();
-  expect(requests).toEqual([expect.objectContaining({ pricing: expect.objectContaining({ inputPerMillion: 1000001 }) })]);
+  const scope = kind === "variant" ? page.getByRole("dialog") : main();
+  const field = scope.locator(".k2-field", { has: page.getByRole("spinbutton", { name: "Input", exact: true }) });
+  await field.getByRole("alert").getByText("Enter 0 to 1,000,000 with at most 6 decimals.").waitFor();
+  expect(requests).toEqual([]);
 });
 
 test("budget conflicts merge independent fields and decide overlapping fields using the shown default", async () => {
@@ -540,15 +547,20 @@ test("partial provider creation retries only pending key and header writes", asy
   await dialog.getByRole("radio").first().check();
   await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
   await dialog.getByRole("textbox", { name: /^Name/ }).fill("Demo");
-  await dialog.getByRole("textbox", { name: /^Base URL/ }).fill("https://demo.example.org/v1");
-  await dialog.getByLabel(/^API key/).fill("fictional-key");
+  await dialog.getByRole("textbox", { name: /^Address/ }).fill("https://demo.example.org/v1");
+  await dialog.getByLabel(/^Key/).fill("fictional-key");
   await dialog.getByRole("button", { name: "Advanced" }).click();
   await dialog.getByRole("button", { name: "Add header" }).click();
   await dialog.getByPlaceholder("Name", { exact: true }).fill("x-demo");
   await dialog.getByPlaceholder("Value", { exact: true }).fill("fictional-value");
   for (let attempt = 1; attempt <= 3; attempt++) {
     await dialog.getByRole("button", { name: "Save and choose models" }).click();
-    await dialog.getByText(attempt === 1 ? "Synthetic key failure" : "Synthetic header failure", { exact: true }).waitFor();
+    await page.waitForFunction((count) => document.querySelectorAll('[role="dialog"] [aria-busy="true"]').length === count, 0);
+    await dialog
+      .getByRole("status")
+      .getByText(/^The provider was created/)
+      .waitFor();
+    expect({ attempt, keys, headers }).toEqual({ attempt, keys: Math.min(attempt, 2), headers: attempt - 1 });
   }
   expect(posts).toBe(1);
   expect(keys).toBe(2);
@@ -571,7 +583,7 @@ test("empty model listing accepts a manual id and exposes a globally unique edit
   expect(await id.inputValue()).toBe("cortecs-vendor-gpt-oss-120b");
   await id.fill("custom-model");
   await dialog.getByRole("button", { name: /Add 1/ }).click();
-  await dialog.getByText("Synthetic rejection", { exact: true }).waitFor();
+  await dialog.getByText("Could not save: Synthetic rejection", { exact: true }).waitFor();
   expect(requests).toEqual([[expect.objectContaining({ id: "custom-model", providerModel: "vendor/gpt-oss-120b" })]]);
 });
 
@@ -582,12 +594,15 @@ test.each([false, true])("variant merge forwards price overrides for server norm
     requests.push(route.request().postDataJSON());
     await json(
       route,
-      conflict({
-        ...variant,
-        revision: 4,
-        hint: "Remote hint",
-        pricing: { inputPerMillion: 2, outputPerMillion: 3, cacheReadPerMillion: 0.2 },
-      }),
+      conflict(
+        {
+          ...variant,
+          revision: 4,
+          hint: "Remote hint",
+          pricing: { inputPerMillion: 2, outputPerMillion: 3, cacheReadPerMillion: 0.2 },
+        },
+        catalog.providers[0],
+      ),
       409,
     );
   });
@@ -663,7 +678,7 @@ for (const kind of ["provider", "models", "variant", "delete"] as const) {
         await page.getByRole("dialog").getByRole("textbox", { name: /^Name/ }).fill("Demo");
         await page
           .getByRole("dialog")
-          .getByRole("textbox", { name: /^Base URL/ })
+          .getByRole("textbox", { name: /^Address/ })
           .fill("https://demo.example.org/v1");
         await page.getByRole("dialog").getByRole("button", { name: "Save and choose models" }).click();
       } else if (kind === "models") {
@@ -703,7 +718,8 @@ for (const kind of ["provider", "models", "variant", "delete"] as const) {
       expect(await dialog.isVisible()).toBe(true);
       expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
       release?.();
-      await dialog.getByText("Synthetic rejected write", { exact: true }).waitFor();
+      const said = kind === "delete" ? "Synthetic rejected write" : "Could not save. Your changes are kept.";
+      await dialog.getByText(said, { exact: true }).first().waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     } finally {
@@ -736,7 +752,7 @@ test("model conflict retry keeps edited icon and principal grants", async () => 
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}&state=modeldraft`);
   await page.getByRole("radio", { name: "Provider mark", exact: true }).check();
@@ -791,6 +807,35 @@ test("provider technical messages stay separate from localized recovery copy", a
   expect(await page.getByText("Keine Antwort nach 10 s.", { exact: false }).last().isVisible()).toBe(true);
 });
 
+for (const [width, locale, sentence] of [
+  [1440, "en", "Paused: this entry gives no access now."],
+  [390, "de", "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."],
+] as const)
+  test(`${width}px ${locale}: a paused entry of a model says so, and a refused share says why`, async () => {
+    const reason = "An app only signs in with this account, so nothing can be shared with it.";
+    const model = catalog.models[0]!;
+    await page.route(`**/api/admin/core/ai/models/${model.id}`, (route) =>
+      json(route, { code: "ACCOUNT_ONLY_SIGNS_APP_IN", message: reason }, 403),
+    );
+    await goto(`sec=providers&p=cortecs&m=${model.id}&state=modelpaused`, width, locale);
+    const text = main().locator('[data-k2-part="Row"]').filter({ hasText: "Nachtlauf" }).getByText(sentence, { exact: false });
+    await text.waitFor();
+    expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await main().getByText(sentence, { exact: false }).count()).toBe(1);
+    await page.getByRole("textbox", { name: locale === "de" ? /^Anzeigename/ : /^Display name/ }).fill("Changed");
+    // Save stays in the head, so a person who has scrolled to the access sees the reason too.
+    await text.scrollIntoViewIfNeeded();
+    await button(locale === "de" ? "Speichern" : "Save")
+      .first()
+      .click();
+    const shown = page.getByText(reason, { exact: false }).first();
+    await shown.waitFor();
+    await settled(page);
+    const box = await shown.boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= 1000).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
 test("model conflict retry retains a locally changed access mode", async () => {
   const model = catalog.models[0]!;
   const theirs = {
@@ -813,7 +858,7 @@ test("model conflict retry retains a locally changed access mode", async () => {
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
-    await json(route, conflict(theirs), 409);
+    await json(route, conflict(theirs, catalog.providers[0]), 409);
   });
   await goto(`sec=providers&p=cortecs&m=${model.id}`);
   await page.getByRole("radio", { name: "Only selected people and groups", exact: true }).check();
@@ -823,7 +868,7 @@ test("model conflict retry retains a locally changed access mode", async () => {
   expect(requests[1]).toEqual(expect.objectContaining({ label: "Remote name", access: { expectedRevision: 1, entries: [] } }));
 });
 
-test("the boundary choice offers no privacy commitment without moving the test; that boundary stays fixed and apps-only", async () => {
+test("the boundary choice offers a provider without a promise without moving the test; that boundary stays fixed and apps-only", async () => {
   await page.route("**/api/admin/core/ai/providers", async (route) => {
     await json(route, { ...catalog.providers.find((entry) => entry.id === "gemini-api")!, id: "demo", revision: 1 });
   });
@@ -832,17 +877,17 @@ test("the boundary choice offers no privacy commitment without moving the test; 
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio").first().check();
   await dialog.getByRole("textbox", { name: /^Name/ }).fill("Gemini");
-  await dialog.getByRole("textbox", { name: /^Base URL/ }).fill("https://generativelanguage.example.org/v1beta/openai/");
+  await dialog.getByRole("textbox", { name: /^Address/ }).fill("https://generativelanguage.example.org/v1beta/openai/");
   const testButton = dialog.getByRole("button", { name: "Test connection" });
   await settled(page);
   const before = await testButton.boundingBox();
-  await dialog.getByRole("radio", { name: "No privacy commitment" }).check();
-  await dialog.getByText(/makes no data-protection commitment/).waitFor({ state: "visible" });
+  await dialog.getByRole("radio", { name: "No promise" }).check();
+  await dialog.getByText("Cannot be changed later.").waitFor({ state: "visible" });
   expect(await testButton.boundingBox()).toEqual(before);
   await dialog.getByRole("radio", { name: "Hosted" }).check();
   await settled(page);
   expect(await testButton.boundingBox()).toEqual(before);
-  await dialog.getByRole("radio", { name: "No privacy commitment" }).check();
+  await dialog.getByRole("radio", { name: "No promise" }).check();
   const created = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/admin/core/ai/providers"));
   await dialog.getByRole("button", { name: "Save and choose models" }).click();
   expect((await created).postDataJSON()).toEqual(expect.objectContaining({ dataBoundary: "restricted" }));
@@ -880,7 +925,7 @@ test("manual decision models require context and retain the draft after a reject
   expect(requests).toHaveLength(0);
   await dialog.getByLabel(/^Context window/).fill("32768");
   await dialog.getByRole("button", { name: /Add 1/ }).click();
-  await dialog.getByText("Synthetic decision rejection", { exact: true }).waitFor();
+  await dialog.getByText("Could not save: Synthetic decision rejection", { exact: true }).waitFor();
   expect(requests).toEqual([
     [expect.objectContaining({ kind: "decision", providerModel: "cloudflare/clef", contextWindow: 32768, capabilities: [] })],
   ]);
@@ -929,17 +974,24 @@ test("model pricing distinguishes explicit free reads and separately priced cach
 });
 
 test("editing a decision model preserves vision and token prices while clearing chat parameters", async () => {
-  const model = catalog.models[0]!;
+  // a model that is set nowhere and has no further variant, as the server asks for
+  const model = catalog.models.find((entry) => entry.id === "llama")!;
   const requests: unknown[] = [];
   await page.route(`**/api/admin/core/ai/models/${model.id}`, async (route) => {
     requests.push(route.request().postDataJSON());
     await json(route, { message: "Synthetic decision rejection" }, 400);
   });
   await goto(`sec=providers&p=${model.providerId}&m=${model.id}`);
+  await main()
+    .locator(".k2-field", { hasText: "Set reference prices" })
+    .locator("label", { has: page.getByRole("switch") })
+    .click();
+  await main().getByRole("spinbutton", { name: "Input", exact: true }).fill("0.15");
+  await main().getByRole("spinbutton", { name: "Output", exact: true }).fill("0.6");
   await page.getByRole("radio", { name: "Decision", exact: true }).check();
   const vision = page.getByLabel("Reads images directly", { exact: true });
   if (!(await vision.isChecked())) await vision.check();
-  expect(await page.getByLabel(/^Context window/).isVisible()).toBe(true);
+  await page.getByLabel(/^Context window/).fill("8000");
   expect(await page.getByLabel("Tools", { exact: true }).count()).toBe(0);
   await save();
   await page.getByText("Synthetic decision rejection", { exact: true }).waitFor();
@@ -947,7 +999,7 @@ test("editing a decision model preserves vision and token prices while clearing 
     expect.objectContaining({
       kind: "decision",
       capabilities: ["vision"],
-      pricing: model.pricing,
+      pricing: { inputPerMillion: 0.15, outputPerMillion: 0.6 },
       maxOutputTokens: null,
       extraBody: null,
       temperature: null,

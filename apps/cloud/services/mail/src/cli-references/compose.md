@@ -272,6 +272,8 @@ cld --json mail draft lease get <draft-id>
 cld --json mail draft lease acquire <draft-id>
 ```
 
+A person and the programs with all rights of this person share one lease, so a program goes on with a draft that the person has open, and the other way round. `own` in the result says whether the lease is yours, and `holder` names who took it. A service account with rights of its own holds its own lease.
+
 The acquire result includes a write-only lease token. Keep it out of logs. Extend and release only the lease represented by that token:
 
 ```bash
@@ -355,7 +357,7 @@ cld --json mail send <draft-id> \
   --timeout-seconds 180
 ```
 
-Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation.
+Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation. The same send from the browser and from two programs with all rights of a person goes out once, also at the same moment. A key counts for the whole mailbox, so choose one that no other editor uses, for example a random one: if another editor already used it, the send fails with `IDEMPOTENCY_CONFLICT` (409) and nothing goes out.
 
 If `send` returns `DRAFT_DOCUMENT_UNAVAILABLE` (503), Mail could not prepare the
 shared draft and queued no message. Editing can remain locked for up to a minute
@@ -407,6 +409,8 @@ Canceling restores the message as a draft by default. Use `--discard` only when 
 cld --json mail scheduled cancel <scheduled-send-id> --yes
 cld --json mail scheduled cancel <scheduled-send-id> --discard --yes
 ```
+
+Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again. If an earlier attempt may already have delivered the message, Mail looks in Sent first: a message that is there counts as sent, and while Mail cannot look, the command is `ambiguous` and the draft does not come back. If that stays so, it ends as `needs_attention`; with mailbox admin access, `cld --json mail operator run reconcile --command <command-id> --wait` checks again.
 
 Once processing begins, the item leaves the waiting list and can no longer be cancelled there. Successful delivery becomes normal sent mail.
 

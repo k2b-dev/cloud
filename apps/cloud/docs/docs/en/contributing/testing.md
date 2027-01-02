@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Testing
@@ -169,8 +169,8 @@ const load = async () => {
 const RecordsView = isServer ? undefined : await load();
 ```
 
-A browser test has the same 5 s budget for its pages, documents, and scans;
-see [Test in Chromium and WebKit](#test-in-chromium-and-webkit).
+A test that starts a browser has 30 s instead; see
+[Time limits](/en/docs/contributing/testing-browsers#time-limits).
 
 Solid attaches its delegated event listeners, such as the one for `click`, to
 the document that exists while a module evaluates, here the temporary one. A
@@ -179,7 +179,8 @@ its own document.
 
 ## Build shared fixtures outside test deadlines
 
-Bun gives each test 5 s unless the test sets its own timeout. A fixture that
+Bun gives each test 5 s unless the test sets its own timeout; a test that
+starts a browser [has 30 s](/en/docs/contributing/testing-browsers#time-limits). A fixture that
 several tests share and that starts its own process, such as a packed CLI
 plugin or a bundle, is built once at module scope. Its cost then stays
 outside every test's deadline, and the deadline covers only the steps the
@@ -553,10 +554,9 @@ and after it in the same flow. Helpers of the same file count. A line comment
 `// hover: <reason>` on the same line or directly above allows a hover whose
 reads do not depend on the scroll position.
 
-A browser test that opens its own context or page gives itself a budget, as
-the Chat suites do (`test(name, run, 30_000)`), and keeps the page's shorter
-limit for each step (`page.setDefaultTimeout(5_000)`). Bun's default of 5 s
-is meant for one step, not for a page load, a mount, and a flow.
+A browser test has 30 s for its page load, its mount, and its flow, and keeps
+the page's shorter limit for each step (`page.setDefaultTimeout(5_000)`); see
+[Time limits](/en/docs/contributing/testing-browsers#time-limits).
 
 Before a test reads styles or geometry after an action, it awaits
 `settled(page)` from `packages/ui/test/browser.ts` or waits for its own
@@ -692,6 +692,46 @@ loaded by later files, even with `--isolate`. Compilers for a fixture bundle
 belong in that build's `Bun.build({ plugins: [...] })`; plugins in a script
 executed in a separate process stay in that process.
 
+The same check reports a test file that loads JSX without the compiler, also
+through another file, and shows the chain of imports. Such a test stops with
+`Export named 'jsxDEV' not found` when it runs first in its process. Bun compiles
+all static imports before it runs any of them, so register first and load the
+module with `await import`.
+
+The rule reads the source and does not run it. It knows only these
+registrations, and everything else counts as not registered:
+
+- A preload: the `bunfig.toml` of the folder. A script with `--cwd` does not use
+  it, and an integration runner of the folder gets it only when it names the
+  preload itself.
+- A static import of a module that registers at its top level, with no top-level
+  `await` before that.
+- A plain statement at the top of your test file: `registerSsrTestPlugin()` or
+  `await import` of such a module.
+- The same in the callback of a `beforeAll` at the top of the file. It covers
+  later `beforeAll` hooks and tests.
+- The same in the callback of a `beforeEach` at the top of the file. It covers
+  tests, never a `beforeAll`.
+- A call of a helper that registers, awaited when the helper is `async`. The
+  registration is a plain statement directly in the body of the helper, with only
+  declarations and plain calls above it: no `if`, `try`, loop, `switch` or
+  `return`. The same holds for the hook callbacks above. A helper is a test
+  fixture, a harness or a file in a `test` folder.
+
+A registration covers what stands below it. One inside a test, an `if` or a
+`try`, or in a `beforeAll` of a `describe`, does not count, not even for a load
+right below it in the same test. A helper counts when you import it by its name
+and call it directly: not through a default or namespace import, and not when you
+hand it to a hook as in `beforeAll(setup)`. The registration has to be the whole
+statement, so `const plugin = registerSsrTestPlugin(…).plugin` does not count. A
+function declaration is hoisted, so no statement above it covers it.
+
+Because the rule reads the source, it does not find a load that the source does
+not show: a path that is not a plain string, such as `new URL()`, a template or
+`resolve()`, and an `import()` inside a function of the product, such as a page
+that a request handler loads. Register the compiler yourself there. A test that
+needs only a calculation imports it from a file without JSX.
+
 ## Run integration tests
 
 See [Run integration tests](/en/docs/contributing/testing-integration#run-integration-tests).
@@ -756,6 +796,10 @@ See [Release versus main under load](/en/docs/contributing/testing-ci#release-ve
 ### Where CI images come from
 
 See [Where CI images come from](/en/docs/contributing/testing-ci#where-ci-images-come-from).
+
+### Read what held a cleanup up
+
+See [Read what held a cleanup up](/en/docs/contributing/testing-ci#read-what-held-a-cleanup-up).
 
 ### Read what a failed suite left running
 

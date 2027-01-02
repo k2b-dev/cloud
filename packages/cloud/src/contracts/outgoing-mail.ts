@@ -305,11 +305,19 @@ export const MailRecordSchema = z.object({
   contentPurgedAt: z.string().optional(),
 });
 export type MailRecord = z.infer<typeof MailRecordSchema>;
+const historyPerson = z.object({ id: z.string(), name: z.string().optional(), avatarHash: z.string().optional() });
 export const AdminMailRecordSchema = MailRecordSchema.omit({ text: true }).extend({
   errorCode: z.string().optional(),
   response: z.string().optional(),
   /** The mail lets its reader into an account. Its content is never shown, and is removed once the mail is sent or given up. */
   carriesAccess: z.boolean().optional(),
+  /** Who sent it, for the shared display of who did something (`historyActorLabel`). Absent for mail of an app itself. */
+  sentBy: z
+    .object({
+      person: historyPerson.nullable(),
+      account: historyPerson.extend({ deleted: z.literal(true).optional() }).nullable(),
+    })
+    .optional(),
 });
 export type AdminMailRecord = z.infer<typeof AdminMailRecordSchema>;
 /** Extends the shared offset-page shape with stable keyset navigation. */

@@ -8,6 +8,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/contracts/app-events";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
 import { appEventFixture } from "@k2b/cloud/events/testing";
+import type { AccessSubject } from "@k2b/cloud/server";
 import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
 import { accounts } from "@k2b/cloud/services";
 import { cancelResourceEventSubscriptions, createAppEventBroker, type ResourceEventBinding } from "@k2b/cloud/services/app-events";
@@ -19,6 +20,7 @@ import { z } from "zod";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { codeAuthoringFailure } from "../api/code-authoring";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
@@ -35,6 +37,7 @@ import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferen
 import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import type { CodeContext } from "./access";
+import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeEventPrincipal, requireCodeEventAccess } from "./event-access";
 import {
   cancelCodeEventCatchup,
@@ -120,7 +123,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let editor: CodeContext;
   let versionId: string, mandateId: string, subscriptionId: string, binding: ResourceEventBinding, time: string;
-  let readable = true,
+  let readable: boolean | ((subject: AccessSubject) => Promise<boolean>) = true,
     backlog = 100,
     sequence = 0,
     number = 0;
@@ -151,7 +154,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
           },
           sql,
         );
-        return authority !== null && readable;
+        return authority !== null && (typeof readable === "function" ? readable(authority.accessSubject) : readable);
       },
       ...(loseAcknowledgement
         ? {
@@ -182,7 +185,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     // Occurrences follow activation of every handler, including the last subscription cutoff.
     time = row.cutoff;
   }
-  async function version(eventType = "fixture.changed", eventPlace = place, ai = false, includeSecond = false) {
+  async function version(eventType = "fixture.changed", eventPlace = place, ai = false, includeSecond = false, author = owner) {
     number++;
     const files = { "code.ts": `fixture ${number}` },
       bundle = "export default {};";
@@ -205,7 +208,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     const [row] = await sql<
       { id: string }[]
     >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
-      VALUES(${codeId},${number},${JSON.stringify(files)}::text::jsonb,${bundle},${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(manifest)}::text::jsonb,16,18,${owner}::uuid) RETURNING id`;
+      VALUES(${codeId},${number},${JSON.stringify(files)}::text::jsonb,${bundle},${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(manifest)}::text::jsonb,16,18,${author}::uuid) RETURNING id`;
     versionId = row!.id;
     await sql`INSERT INTO code.version_submissions(version_id,code_id,binding) VALUES(${versionId}::uuid,${codeId},'{}'::jsonb)`;
     const executing = codeEventPrincipal((await findCode(codeId))!);
@@ -366,6 +369,24 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       lease.mockRestore();
     }
   });
+  test.each(LEAVINGS)("an event that waits still starts Code of an object when its author %s", async (how) => {
+    const author = await addAuthor();
+    await version(undefined, undefined, undefined, undefined, author);
+    await activate();
+    await switchedOnBy({ codeId, versionId }, author);
+    const account = { type: "service_account" as const, serviceAccountId: principal };
+    await joinObject(place, { type: "user", userId: author });
+    await joinObject(place, account);
+    // The application of the place decides from its entries, for the account that Core names.
+    readable = async (subject) => (await levelAtObject(place, subject)) !== "none";
+    await publish(97);
+    await leave(how, author);
+    await broker.work();
+    const started = await runs();
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ version_id: versionId, state: "queued" });
+    expect(await levelAtObject(place, account)).toBe("write");
+  });
   test("disabling the Code account after the read check still fences admission", async () => {
     const envelope = await publish(25);
     await broker.claim();
@@ -436,6 +457,13 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       const duringPause = await publish(91);
       await broker.work();
       expect(await runs()).toHaveLength(0);
+      resource.mockRejectedValueOnce(new Error("Resource reader check unavailable: APP_UNAVAILABLE"));
+      const refused = await setCodePaused(codeId, false, createCodeResourceContext(editor)).catch((error: unknown) => error);
+      expect(codeAuthoringFailure(refused)).toMatchObject({
+        status: 409,
+        body: { error: { code: "CONFLICT", message: expect.stringContaining("Try again when its app is available.") } },
+      });
+      expect((await findCode(codeId))?.state).toBe("paused");
       await setCodePaused(codeId, false, createCodeResourceContext(editor));
       const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
       WHERE state='active' AND resource_binding->>'key'=${codeId}`;

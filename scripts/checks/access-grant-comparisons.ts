@@ -47,10 +47,15 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: "filters the list of grants by Code, and finds the row to change",
   },
+  "apps/cloud/services/grids/src/v2/access.ts": { count: 1, why: "finds the row at rest that a new grant wakes" },
   "apps/cloud/services/mail/src/service/access.ts": { count: 1, why: "finds the row to change" },
   "apps/cloud/services/spaces/src/service/items.ts": {
     count: 1,
     why: "names the source of a grant that the shared condition already let through",
+  },
+  "apps/cloud/services/venue/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a venue, and finds the rows to change",
   },
   "packages/cloud/src/_internal/app-access-manager-sql.ts": {
     count: 1,
@@ -60,6 +65,7 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "finds the rows of an account that changes, to refuse those at an agent, also one that does not count",
   },
+  "packages/cloud/src/ai/skills.ts": { count: 1, why: "finds the row to renew, also one that does not count" },
   "packages/cloud/src/server/services/access.ts": { count: 1, why: "loads the account of a row whose level changes" },
   "packages/cloud/src/services/app-access-management.ts": {
     count: 1,

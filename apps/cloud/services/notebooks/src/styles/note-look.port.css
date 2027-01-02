@@ -1,5 +1,5 @@
 /* Ported from cloud-dev/notebooks-editor-pill v4, section 5 "Symbol und Titelbild" (appearance.css `.offers`,
-   `.pageicon`, `.cover`, `.pick`, `.egrid`, `.swatches`, `.thumbs`): a note's symbol and cover above its title, outside
+   `.pageicon`, `.cover`, `.pick`, `.swatches`, `.thumbs`): a note's symbol and cover above its title, outside
    its text (look/NoteLook.tsx, NoteLookPickers.tsx; Book draws the same markup from service/book.ts). Values map to
    @k2b/ui v2 tokens where one exists. Scope: `.nb-look`, the look's own element, inside the note's Canvas, and `.nb-pick`
    inside it; v2 parts inside a picker (Tabs, Input, Button) keep their own look.
@@ -9,7 +9,7 @@
    - symbol 64 px (48 px on the phone), emoji 52 px (40), sign tile radius 16 with a 36 px sign, 12 px below it (8);
    - with a cover the symbol lifts 34 px (26) over its lower edge, a sign tile ringed 4 px in the surface colour;
    - cover band 200 px (120 px on the phone); its buttons 28 px, 10 px inside, 20 px from the right, 14 px from the bottom;
-   - picker 352 px, radius 12, the v2 float shadow; tabs row 40 px; body 10/12/12 px inside; grid cells 34 px with 2 px between them;
+   - picker 352 px, radius 12, the v2 float shadow; tabs row 40 px; body 10/12/12 px inside;
      swatches 44 px in four columns, thumbnails 58 px in three, 8 px apart; upload 36 px with a dashed edge;
    - cover colours: the gradients of the mockup's swatches (sky, green, rose, violet, amber, night) have no token. */
 
@@ -261,49 +261,10 @@
   min-height: 0;
   padding: 10px 12px 12px;
 }
-.nb-pick .nb-pick-search {
-  margin-bottom: 10px;
-}
 .nb-pick .nb-signs {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.nb-pick .nb-pick-scroll {
-  min-height: 0;
-  max-height: 260px;
-  overflow-y: auto;
-}
-.nb-pick h6 {
-  margin: 6px 2px;
-  color: var(--k2-n500);
-  font: var(--k2-t-meta);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.nb-pick .nb-egrid {
-  display: grid;
-  grid-template-columns: repeat(9, 1fr);
-  gap: 2px;
-}
-.nb-pick .nb-signblock {
-  content-visibility: auto;
-  contain-intrinsic-size: auto calc(var(--nb-rows, 10) * 36px);
-}
-.nb-pick .nb-sign-opt {
-  display: grid;
-  place-items: center;
-  height: 34px;
-  border-radius: 8px;
-  color: var(--k2-n800);
-  font-size: 19px;
-  cursor: pointer;
-}
-.nb-pick .nb-sign-opt:hover,
-.nb-pick .nb-sign-opt[aria-selected="true"],
-.nb-pick .nb-sign-opt[data-current] {
-  background: var(--k2-n100);
-  box-shadow: inset 0 0 0 1px var(--k2-n200);
 }
 .nb-pick .nb-emoji-picker {
   width: 100%;

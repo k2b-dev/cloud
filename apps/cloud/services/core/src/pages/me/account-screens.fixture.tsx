@@ -1,5 +1,6 @@
-import type { NotificationQuietSettings, ServiceAccountCredential, WebAuthnPasskey } from "@k2b/cloud/contracts";
+import type { NotificationQuietSettings, WebAuthnPasskey } from "@k2b/cloud/contracts";
 import type { AccountUserView } from "./account-view";
+import type { ProfileScreenProps } from "./ProfileScreen.island";
 import type { SecurityScreenProps } from "./SecurityScreen.island";
 
 // Frozen, invented sample data for the account screens: dates are fixed, ids are fixed, nobody real.
@@ -10,7 +11,6 @@ export const userView: AccountUserView = {
   name: "Jonas Beispiel",
   uid: "jbeispiel",
   image: undefined,
-  kinds: ["FreeIPA", "Admin"],
 };
 
 export const passkeys: WebAuthnPasskey[] = [
@@ -26,27 +26,28 @@ export const passkeys: WebAuthnPasskey[] = [
   },
 ];
 
-export const apiKeys: ServiceAccountCredential[] = [
-  {
-    id: "00000000-0000-4000-8000-000000000101",
-    serviceAccountId: "00000000-0000-4000-8000-000000000102",
-    name: "Laptop-Skripte",
-    kind: "api_token",
-    status: "active",
-    state: "active",
-    tokenPrefix: "cld_7f3a",
-    scopes: [],
-    expiresAt: "2026-12-31T00:00:00.000Z",
-    lastUsedAt: NOW,
-    createdBy: null,
-    createdAt: "2026-10-01T09:00:00.000Z",
-    revokedAt: null,
-    revokedBy: null,
-  } as ServiceAccountCredential,
-];
+/** A profile with 60 groups, so that the section of the groups starts far down. */
+export const profileProps = (): ProfileScreenProps => ({
+  user: userView,
+  actionsUser: { provider: "local", uid: "jbeispiel", givenname: "Jonas", sn: "Beispiel", displayName: "Jonas Beispiel", ipa: null },
+  appName: "Cloud",
+  freeIpaEnabled: false,
+  extendHint: false,
+  expiry: null,
+  extension: null,
+  groups: Array.from({ length: 60 }, (_, index) => `arbeitskreis-${index + 1}`),
+  freeIpa: null,
+  limitedAccess: false,
+  personal: ["Email", "First name", "Last name", "Account type"].map((label) => ({ label, value: "Jonas" })),
+  contacts: [],
+  screen: { timerSeconds: 120, theme: "system", platform: "other", sharedWorkstation: undefined },
+  waiting: 0,
+  requests: [],
+  passkeys: 1,
+  lastPasskey: null,
+});
 
 export const securityProps = (): SecurityScreenProps => ({
-  user: userView,
   userId: USER_ID,
   provider: "ipa",
   profile: "user",
@@ -54,13 +55,9 @@ export const securityProps = (): SecurityScreenProps => ({
   passkeys,
   devices: null,
   phones: null,
-  apiKeys: {
-    keys: apiKeys,
-    openAiBaseUrl: "https://cloud.example.test/api/ai/openai/v1",
-    mcpEndpoint: "https://cloud.example.test/api/mcp/v1",
-    cloudUrl: "https://cloud.example.test",
-    timeZone: "Europe/Berlin",
-  },
+  serviceAccounts: { count: 2, expiring: false },
+  connect: { mcpEndpoint: "https://cloud.example.test/api/mcp/v1", cloudUrl: "https://cloud.example.test" },
+  timeZone: "Europe/Berlin",
   now: NOW,
   recent: [
     {

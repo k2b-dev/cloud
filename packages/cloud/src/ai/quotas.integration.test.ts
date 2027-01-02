@@ -6,6 +6,8 @@ import { migrateGroupLabels } from "../../../../apps/cloud/services/core/src/mig
 import { createEmptyAccessBasis } from "../../../../scripts/fixtures/access-basis";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import * as accountPolicy from "../services/account-category-policy";
+import { accounts } from "../services/accounts";
 import { geoTestContext } from "../services/geo/geo.test-fixture";
 import { type TraceContext, trace } from "../services/logging";
 import type { AiQuotaRule } from "../shared/ai-quotas";
@@ -18,6 +20,7 @@ import { inferenceProvider } from "./quota-provider";
 import { quotaAdminConfig, quotaReport } from "./quota-report";
 import { aiQuotas, quotaWindow } from "./quotas";
 import { migrateAiQuotas } from "./quotas-migrate";
+import { userResourceContext } from "./resource-context.test-fixture";
 import * as modelSettings from "./settings";
 import { aiConversations } from "./store";
 import * as structuredRuns from "./structured-runs";
@@ -96,6 +99,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await migrateGroupLabels();
     await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active',
       owned_by_user_id UUID,owned_by_type TEXT,account_access TEXT,managed_by_app TEXT,managed_for_type TEXT)`;
+    // The queue names a program by the account that its key has now.
+    await sql`CREATE TABLE auth.service_account_credentials(id UUID PRIMARY KEY,service_account_id UUID)`;
     await createEmptyAccessBasis();
     // Match Core's auth/service-account-groups migration for machine quota checks.
     await sql`CREATE TABLE auth.service_account_groups(
@@ -453,6 +458,13 @@ suite("Assistant quota PostgreSQL boundaries", () => {
   });
   test("quota-blocked heads rotate so later unrestricted chats can dispatch", async () => {
     await save([{ ...rule("*", 0), grants: [{ principal: { type: "user", userId: other }, limit: null }] }]);
+    const { actor } = userResourceContext({ type: "user", userId: user });
+    if (actor.kind !== "user") throw new Error("fixture actor must be a user");
+    // Cloud reads the sender again before it checks the quota, and the small schema of this suite holds no whole account.
+    const person = spyOn(accounts.users, "get").mockImplementation(async (params) =>
+      "id" in params ? { ...actor.user, id: params.id } : null,
+    );
+    const allowed = spyOn(accountPolicy, "isAccountAllowed").mockResolvedValue(true);
     const ids: string[] = [];
     for (let i = 0; i < 33; i++) {
       const conversation = crypto.randomUUID(),
@@ -462,7 +474,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       const submission = {
         conversationId: conversation,
         modelId: "a",
-        runConfig: { assistantChat: true, kind: "chat", actor: { kind: "user", user: { id: i === 32 ? other : user } } },
+        runConfig: { assistantChat: true, kind: "chat", actor: { ...actor, user: { ...actor.user, id: i === 32 ? other : user } } },
       };
       await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,status) VALUES(${id}::uuid,${conversation}::uuid,(${JSON.stringify(submission)}::text)::jsonb,'[]'::jsonb,'pending')`;
     }
@@ -481,6 +493,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       expect(head!.submission.modelId).toBe("a");
     } finally {
       spy.mockRestore();
+      person.mockRestore();
+      allowed.mockRestore();
     }
   }, 30000);
   test("users with historical direct chat are visible without accounting backfill", async () => {

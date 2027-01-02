@@ -18,6 +18,7 @@ import {
   ownAccountOfPersonSql,
   recursiveGroupIdsSubquery,
   recursiveServiceAccountGroupIdsSubquery,
+  signInAccountOfAppSql,
 } from "./group-sql";
 import { adminSql } from "./identity";
 
@@ -28,8 +29,11 @@ export type EntityListParams = {
   visibility: /**
    * `personalAccounts`: also the accounts that act with all rights of a person, such as that of a personal API key. They
    * carry a name the person chose, so only an administrator who asks for this kind may get them.
+   *
+   * Nothing can be shared with the account with which an app signs in, so only the administration asks for these, with
+   * `signInAccountsOfApps`.
    */
-    | { type: "directory"; personalAccounts?: boolean }
+    | { type: "directory"; personalAccounts?: boolean; signInAccountsOfApps?: boolean }
     | { type: "self_and_effective_groups"; userId: string }
     | { type: "directory_shares"; serviceAccountId: string };
   /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
@@ -45,8 +49,10 @@ export type EntityListParams = {
   groupIds?: string[];
   serviceAccountIds?: string[];
   serviceAccountKinds?: ServiceAccountKind[];
-  /** Only service accounts that the organization owns. */
-  serviceAccountOwner?: "organization";
+  /**
+   * Only service accounts that the organization owns, or with `me` only those of `ownAccountsOf` with rights of their own.
+   */
+  serviceAccountOwner?: "organization" | "me";
   serviceAccountStatus?: ServiceAccountStatus;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
@@ -546,6 +552,13 @@ export const list = async (
     : params.managerOfGroupId
       ? sql`TRUE`
       : sql`NULL::boolean`;
+  // The account of another person is left out in every case, so `me` leaves only the caller's own.
+  const ownerCondition =
+    params.serviceAccountOwner === undefined
+      ? sql`TRUE`
+      : params.serviceAccountOwner === "me"
+        ? ownAccountOfPersonSql()
+        : organizationAccountSql();
   const where = sql`
     ${visibilityCondition}
     AND ${kindsCondition}
@@ -707,7 +720,8 @@ export const list = async (
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
-            AND ${params.serviceAccountOwner ? organizationAccountSql() : sql`TRUE`}
+            AND ${ownerCondition}
+            AND ${params.visibility.type === "directory" && params.visibility.signInAccountsOfApps ? sql`TRUE` : sql`NOT ${signInAccountOfAppSql()}`}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

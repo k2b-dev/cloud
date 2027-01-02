@@ -924,14 +924,16 @@ beforeEach(() => {
 
 describe("spaces capabilities", () => {
   test("returns final capability errors in the caller locale", async () => {
-    const result = await spacesCapabilities.actions["comment.create"].review?.(
-      { itemId, content: "Status" },
-      { ...serviceAccountContext, locale: "de-CH" },
+    spyOn(spacesService.space, "get").mockResolvedValue(space);
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
+    const result = await spacesCapabilities.queries["space.read"].run(
+      { id: spaceId },
+      { ...serviceAccountContext, locale: "de-CH", actor: { ...serviceAccountContext.actor, scopes: [] } },
     );
 
     expect(result).toMatchObject({
       ok: false,
-      error: { code: "FORBIDDEN", message: "Für Kommentare ist ein Benutzerkonto erforderlich" },
+      error: { code: "NOT_FOUND", message: "Der Space wurde nicht gefunden" },
     });
   });
 
@@ -955,7 +957,6 @@ describe("spaces capabilities", () => {
 
     expect(list).toHaveBeenCalledWith({
       subject: userContext.accessSubject,
-      boundSpaceId: null,
       requiredLevel: "write",
       pagination: { page: 1, perPage: 100 },
     });
@@ -1205,7 +1206,6 @@ describe("spaces capabilities", () => {
     });
     expect(listSpaces).toHaveBeenCalledWith({
       subject: userContext.accessSubject,
-      boundSpaceId: null,
       query: "Product",
       pagination: { page: 1, perPage: 5 },
     });
@@ -1218,7 +1218,6 @@ describe("spaces capabilities", () => {
     });
     expect(searchItems).toHaveBeenCalledWith({
       subject: userContext.accessSubject,
-      boundSpaceId: null,
       query: "Ship",
       kinds: "task",
       status: "open",
@@ -1349,7 +1348,6 @@ describe("spaces capabilities", () => {
 
     expect(list).toHaveBeenCalledWith({
       subject: serviceAccountContext.accessSubject,
-      boundSpaceId: spaceUuid,
       requiredLevel: "read",
       query: undefined,
       pagination: { page: 2, perPage: 1 },
@@ -1972,12 +1970,14 @@ describe("spaces capabilities", () => {
     });
   });
 
-  test("fails a resource-bound credential closed before reading another Space", async () => {
-    const get = spyOn(spacesService.space, "get");
+  test("the account of a Space cannot read another Space without access", async () => {
+    spyOn(spacesService.space, "get").mockResolvedValue({ ...space, id: otherSpaceUuid });
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
+    const detail = spyOn(spacesService.space, "getDetail");
 
     const result = await spacesCapabilities.queries["space.read"].run({ id: otherSpaceId }, serviceAccountContext);
 
-    expect(get).not.toHaveBeenCalled();
+    expect(detail).not.toHaveBeenCalled();
     expect(result).toEqual({ ok: false, error: { code: "NOT_FOUND", message: "Space not found", status: 404 } });
   });
 
@@ -2451,6 +2451,7 @@ describe("spaces capabilities", () => {
       id: itemUuid,
       data: { tagIds: [tagUuid] },
       actor: { kind: "user", id: userId },
+      locale: "en",
       access: userContext.authority,
       expectedSpaceId: spaceUuid,
     });
@@ -2553,19 +2554,21 @@ describe("spaces capabilities", () => {
     expect(result.ok && "userAvatarHash" in result.data.data).toBeFalse();
   });
 
-  test("keeps comment writes user-backed and propagates the existing delete window", async () => {
+  test("needs access to the item for a comment and passes on the end of the delete window", async () => {
     const recordDenied = spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
     const create = spyOn(spacesService.comment, "create");
+    spyOn(spacesService.item, "get").mockResolvedValue(task);
+    spyOn(spacesService.space, "get").mockResolvedValue(space);
+    const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
 
+    // This sign-in only reads, so there is no item for it to write to.
     const denied = await spacesCapabilities.actions["comment.create"].run({ itemId, content: "No author" }, serviceAccountContext);
 
     expect(create).not.toHaveBeenCalled();
-    expect(denied).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(denied).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 
     spyOn(spacesService.comment, "get").mockResolvedValue(comment);
-    spyOn(spacesService.item, "get").mockResolvedValue(task);
-    spyOn(spacesService.space, "get").mockResolvedValue(space);
-    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
+    permission.mockResolvedValue(["write", "write"]);
     spyOn(spacesService.comment, "remove").mockResolvedValue({
       ok: false,
       error: "Comments can only be deleted within 10 minutes",
@@ -2678,7 +2681,7 @@ test.each(["en", "de"])("task.update exposes refused claim-holder removal as CON
   expect(EventUpdateInputSchema.safeParse({ itemId, assigneeIds: [], claimId: userId, force: true }).success).toBeFalse();
 });
 
-test("work capabilities enforce grants and resource binding before touching work state", async () => {
+test("work capabilities enforce access and the limit of the sign-in before touching work state", async () => {
   spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
   spyOn(audit, "recordResultAfterSideEffect").mockImplementation(async ({ result }) => result);
   spyOn(spacesService.space, "get").mockResolvedValue(space);
@@ -2706,14 +2709,6 @@ test("work capabilities enforce grants and resource binding before touching work
     }),
   );
   change.mockClear();
-  expect(
-    (
-      await spacesCapabilities.actions["task.progress"].run(input, {
-        ...writable,
-        actor: { ...writable.actor, serviceAccount: { ...writable.actor.serviceAccount, resourceId: otherSpaceUuid } },
-      })
-    ).ok,
-  ).toBe(false);
   permission.mockResolvedValue(["read", "read"]);
   expect((await spacesCapabilities.actions["task.progress"].run(input, userContext)).ok).toBe(false);
   expect(change).not.toHaveBeenCalled();
@@ -2808,10 +2803,9 @@ test("item search confines results to an authorized Space context", async () => 
   const search = spyOn(spacesService.item, "searchAcross").mockResolvedValue([]);
   const input = { query: "Ship", tags: [], limit: 5, scope: { type: "spaces.space", id: spaceId } };
   expect((await spacesCapabilities.queries["item.search"].run(input, userContext)).ok).toBe(true);
-  expect(search.mock.calls[0]?.[0].boundSpaceId).toBe(spaceUuid);
+  expect(search.mock.calls[0]?.[0].spaceId).toBe(spaceUuid);
   permission.mockResolvedValue(["none", "none"]);
   expect((await spacesCapabilities.queries["item.search"].run(input, userContext)).ok).toBe(false);
-  permission.mockResolvedValue(["admin", "admin"]);
   expect(
     (await spacesCapabilities.queries["item.search"].run({ ...input, scope: { ...input.scope, id: otherSpaceId } }, serviceAccountContext))
       .ok,
@@ -2867,6 +2861,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
     spaceId: spaceUuid,
     emoji: input.emoji,
     actor: { kind: "user", id: userId },
+    reader: { kind: "user", id: userId, locale: "en" },
   });
   const agent = withAuthority({
     ...serviceAccountContext,
@@ -2888,16 +2883,23 @@ test("reaction actions enforce write permission, use actor identity and preserve
     spaceId: spaceUuid,
     emoji: input.emoji,
     actor: { kind: "service_account", id: serviceAccountId },
+    reader: { kind: "service_account", id: serviceAccountId, locale: "en" },
   });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, serviceAccountContext)).ok).toBe(false);
-  // A delegated call uses the person even though its access principal is an account.
-  const delegated = withAuthority({ ...agent, actor: { ...agent.actor, delegatedUser: user }, user });
+  // A program with all rights of a person reacts for this person, and the reaction keeps the program.
+  const delegated = withAuthority({
+    ...agent,
+    actor: { ...agent.actor, delegatedUser: user },
+    accessSubject: { type: "user" as const, userId, delegatedByServiceAccountId: serviceAccountId },
+    user,
+  });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, delegated)).ok).toBe(true);
   expect(add).toHaveBeenLastCalledWith({
     itemId: itemUuid,
     spaceId: spaceUuid,
     emoji: input.emoji,
-    actor: { kind: "user", id: userId },
+    actor: { kind: "service_account", id: serviceAccountId },
+    reader: { kind: "user", id: userId, locale: "en" },
   });
   add.mockResolvedValue({
     ok: false,
@@ -2910,7 +2912,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
   spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
   const read = await spacesCapabilities.queries["item.read"].run({ id: itemId }, userContext);
   expect(read).toMatchObject({ ok: true, data: { data: { reactions: [{ emoji: "👍", count: 1, own: true, people: [] }] } } });
-  expect(get).toHaveBeenLastCalledWith({ id: itemUuid, viewer: { kind: "user", id: userId } });
+  expect(get).toHaveBeenLastCalledWith({ id: itemUuid, viewer: { kind: "user", id: userId, locale: "en" } });
 });
 
 test("panel place refs select the owning app's public resource reader", () => {

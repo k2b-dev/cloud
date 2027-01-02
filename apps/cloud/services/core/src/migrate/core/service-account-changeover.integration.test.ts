@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
+import { createAiOpenAiRoutes } from "@k2b/cloud/api";
 import { createAccess } from "@k2b/cloud/server";
 import { hasCredentialScope } from "@k2b/cloud/server/credential-scope";
 import { oauthTokens, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
@@ -607,6 +608,30 @@ databaseSuite()("the changeover to one account for each API key", () => {
     }
   });
 
+  test("a key only for AI models never opens the models again, also when its account is enabled and the key called valid", async () => {
+    const routes = createAiOpenAiRoutes({
+      limit: async (_c, next) => next(),
+      settings: { get: async <T>() => true as T },
+      listModels: async () => [],
+      assignments: async () => [],
+    });
+    const opens = async (token: string) => (await routes.request("/models", { headers: { authorization: `Bearer ${token}` } })).status;
+    // Those that stayed open the models of their person or their account.
+    for (const name of ["Laptop", "Server", "Everything"]) expect(await opens(key(name).token), name).toBe(200);
+    const former = keys.filter(({ scopes }) => scopes?.includes("ai:inference"));
+    expect(former.length).toBeGreaterThan(3);
+    for (const { id, name, token } of former) {
+      const { service_account_id, status } = (await keyRow(id))!;
+      expect(status, name).toBe("revoked");
+      expect(await opens(token), name).toBe(401);
+      expect((await accountRow(service_account_id))?.status, name).toBe("active");
+      const [stored] = await sql<{ revoked_at: Date }[]>`SELECT revoked_at FROM auth.service_account_credentials WHERE id = ${id}::uuid`;
+      await sql`UPDATE auth.service_account_credentials SET status = 'active', revoked_at = NULL WHERE id = ${id}::uuid`;
+      expect(await opens(token), name).toBe(401);
+      await sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = ${stored!.revoked_at} WHERE id = ${id}::uuid`;
+    }
+  });
+
   test("a waiting account is refused at every way to sign in, and only its app ends the wait", async () => {
     const signIns = async (name: Name) => {
       const id = account(name);
@@ -762,6 +787,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
       principal: { type: "service_account", serviceAccountId: account },
       permission: "write",
       resourceAccess: { own: [basis!.id], inherited: null },
+      requestedBy: { type: "user", userId: user("ada") },
     });
     if (!granted.ok) throw new Error(granted.error.message);
     // An entry that names each of them, and the name that is kept of a deleted one.

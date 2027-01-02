@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Request identity
@@ -25,8 +25,8 @@ import { Hono } from "hono";
 const routes = new Hono<AuthContext>()
   .use("*", auth.requireRole("authenticated"))
   .get("/items", (c) => {
-    const actor = c.get("actor");
-    return c.json({ actor: actor.kind });
+    const { account } = auth.getCaller(c);
+    return c.json({ signedInAs: account.name });
   });
 ```
 
@@ -53,7 +53,7 @@ an account of the organization (`agent` or `standalone`). Resource-bound credent
 [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
 reports `null`. The response
 contains no token, credential metadata, roles, or group memberships, and
-grants no access. Models-only keys cannot use this endpoint.
+grants no access.
 
 Clients can validate the response with `RequestIdentitySchema` from
 `@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
@@ -79,7 +79,7 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Personal API key | CLI or personal automation | Service account with delegated user |
 | Resource API key | Integration of one resource; the key can enter every application that is open to all signed-in people, and there only reads what is public, and gets what is shared with its account | Resource-bound service account |
 | API key of the organization | Integration or program with its own identity | Service account of the organization |
-| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account of the kind `null`, without a delegated user |
+| API key of an [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Program that may do less than its person | Service account without a delegated user |
 | OAuth authorization-code token | App acting for a user | User |
 | OAuth client-credentials token | Service integration | Service account of an object or of the organization |
 
@@ -170,10 +170,10 @@ type AccessSubject =
 | --- | --- | --- |
 | Session or authorization-code token | User | User |
 | Personal API key | Service account with delegated user | User |
-| API key of an account of a person with rights of its own | Service account of the kind `null`, without a delegated user | Service account |
+| API key of an account of a person with rights of its own | Service account without a delegated user | Service account |
 | Resource API key or client credentials | Resource-bound service account | Service account |
-| API key or client credentials of the organization | Service account of the organization (`standalone` or `agent`) | Service account |
-| Verified Code run invocation | Code service account (`code`), without a delegated user | The exact Code service account |
+| API key or client credentials of the organization | Service account of the organization | Service account |
+| Verified Code run invocation | Code service account, without a delegated user | The exact Code service account |
 
 A delegated credential uses only its user's grants. Do not merge them with
 service-account grants.
@@ -280,17 +280,20 @@ the captured scopes, because an empty list alone allows nothing.
 Display names, avatars, and roles require a user:
 
 ```ts
-import {
-  expectUserBackedActor,
-  userFromActor,
-} from "@k2b/cloud/server";
+import { auth } from "@k2b/cloud/server";
 
-const optionalUser = userFromActor(c.get("actor"));
-const user = expectUserBackedActor(c);
+const { person } = auth.getCaller(c);
+if (!person) return c.json({ message: "This needs a person" }, 403);
 ```
 
-Use `expectUserBackedActor()` only after a user-backed
-[route policy](/en/docs/identity/route-policies).
+`person` is null for every service account with rights of its own. Do not ask for the
+kind of the account instead: a new sort of account would then get the wrong answer.
+
+Some accounts belong to one object and end with it, such as the account of an API key
+at a mailbox. `objectOfAccount(authority)` from `@k2b/cloud/server` gives the type and ID
+of this object, and null for everybody else. It does not say whether the account may use
+other objects. Your application decides that in the
+[`binding` of its grant rule](/en/docs/identity/permission-context#define-a-resource-rule).
 
 For an API route, apply `auth.requireRole("authenticated")` before
 `auth.requireUser()`. See
@@ -471,8 +474,8 @@ too. Removing a key and deleting an account do not.
 
 OAuth access tokens, API keys, and Cloud app sessions cannot create these credentials.
 The account API answers `403` with `BROWSER_SIGN_IN_REQUIRED`. A background mandate
-cannot call the account API at all and gets `401`. Use a browser to create personal keys
-in **My account → API keys** (`/me/security?view=keys`) and passkeys in
+cannot call the account API at all and gets `401`. Use a browser to create keys
+in **My account → Service accounts** (`/me/service-accounts`) and passkeys in
 **My account → Sign-in and devices** (`/me/security`).
 
 An older or no longer valid browser sign-in returns `403` with
@@ -530,8 +533,9 @@ is removed:
   `{ "code": "FORBIDDEN", "message": "Use Cloud on the web for this." }` for
   password changes, account deletion, SSH public keys, background mandates,
   and browser push endpoints;
-- resource API keys of Spaces, Notebooks, Contacts, Pulse, and Venue, scheduled
-  Assistant tasks (create, change, resume) answer the same `403`;
+- resource API keys of Spaces, Notebooks, Contacts, and Pulse, service accounts
+  of a venue, and scheduled Assistant tasks (create, change, resume) answer the
+  same `403`;
 - OAuth treats an app session as no session: `/oauth/authorize` leads to
   sign-in, and the consent and device pages ask the person to use the web;
 - Cloud Login pairing management and pairing another device answer
@@ -571,11 +575,9 @@ Send API keys and OAuth access tokens in the standard header:
 Authorization: Bearer <token>
 ```
 
-A personal API key can have models-only access (`access: "models"`). Such a
-key fails authentication on every route except the
-[OpenAI-compatible endpoint](/en/docs/ai/openai-compatible-api); it cannot
-reach Cloud tools or account self-service. Applications on an older
-`@k2b/cloud` version reject such a key as invalid.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) takes only
+API keys, and no key opens more of Cloud because it opens the AI models. An older key
+that was only for AI models fails authentication everywhere.
 
 An API key is stored as a hash. The raw value is returned only when the key is
 created.

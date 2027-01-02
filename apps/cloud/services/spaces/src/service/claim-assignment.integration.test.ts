@@ -77,7 +77,7 @@ suite("Spaces user claim assignments", () => {
       expect(unassigned.items).toEqual([]);
       const mine = await listFiltered({
         spaceId: f.spaceId,
-        currentUserId: f.holder.id,
+        viewer: { ...f.holder, locale: "en" },
         filter: ItemFilterSchema.parse({ type: "task", assignedTo: "me" }),
       });
       expect(mine.items.map((item) => item.id)).toEqual([f.itemId]);
@@ -183,9 +183,7 @@ suite("Spaces user claim assignments", () => {
         expect(await replace(f, [], f.writer, f.claimId, true)).toMatchObject({ ok: true });
         expect((await read(f.itemId)).claim).toBeNull();
         expect(await f.assignees()).toEqual([]);
-        expect(await f.takeOvers()).toEqual([
-          { actor_id: f.writer.id, metadata: expect.objectContaining({ from: f.holder, fromName: "Holder" }) },
-        ]);
+        expect(await f.takeOvers()).toEqual([{ actor_id: f.writer.id, metadata: expect.objectContaining({ from: f.holder }) }]);
       });
     });
 
@@ -219,9 +217,7 @@ suite("Spaces user claim assignments", () => {
       expect(await change({ ...f.context(f.writer), operation: "release", claimId: f.claimId, force: true })).toMatchObject({ ok: true });
       expect((await read(f.itemId)).claim).toBeNull();
       expect(await f.assignees()).toEqual([]);
-      expect(await f.takeOvers()).toEqual([
-        { actor_id: f.writer.id, metadata: expect.objectContaining({ from: f.holder, fromName: "Holder" }) },
-      ]);
+      expect(await f.takeOvers()).toEqual([{ actor_id: f.writer.id, metadata: expect.objectContaining({ from: f.holder }) }]);
       expect(await change({ ...f.context(f.writer), operation: "claim", claimId: crypto.randomUUID() })).toMatchObject({ ok: true });
       expect(await f.assignees()).toEqual([f.writer.id]);
       expect((await read(f.itemId)).claim?.actor).toEqual(f.writer);

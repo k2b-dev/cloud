@@ -9,6 +9,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../../../packages/ui/test/icon-font";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import type { NotebookContext } from "../sidebar/types";
 
@@ -170,8 +171,6 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
 
 const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 const fontCss = await Bun.file(resolve(fonts, "onest.css")).text();
-const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
-const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
 const harness = await buildHarness();
 const css =
   (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
@@ -185,8 +184,8 @@ const server = Bun.serve({
     if (url.pathname.startsWith("/api/notebooks/Book01/")) return handleApi(request, url.pathname.slice("/api/notebooks/Book01/".length));
     if (url.pathname.startsWith("/api/")) return Response.json({ data: [], pagination: { page: 1, per_page: 20, total: 0 } });
     if (url.pathname === "/onest.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
-    if (url.pathname === "/tabler.css") return new Response(iconCss, { headers: { "content-type": "text/css" } });
-    if (iconFile && url.pathname === `/${iconFile}`) return new Response(Bun.file(resolve(fonts, iconFile)));
+    if (url.pathname === "/tabler.css") return new Response(iconSheet(), { headers: { "content-type": "text/css" } });
+    if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
     if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(fonts, "fonts", basename(url.pathname))));
     if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript; charset=utf-8" } });
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });

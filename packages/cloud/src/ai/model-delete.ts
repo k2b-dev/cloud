@@ -91,13 +91,12 @@ export const deleteAiCatalogEntry = async (
   sql.begin(async (db) => {
     // One catalog lock orders deletion with assignment and catalog writes.
     await lockAiModelCatalog(db);
-    const current =
-      kind === "provider"
-        ? await aiModelCatalog.providerDetail(id, db)
-        : kind === "model"
-          ? await aiModelCatalog.modelDetail(id, db)
-          : await aiModelCatalog.variant(id, db, true);
-    await assertAiRevision(current, input.revision, db);
+    if (kind === "provider") await assertAiRevision(await aiModelCatalog.providerDetail(id, db), input.revision, db);
+    else if (kind === "model") await assertAiRevision(await aiModelCatalog.modelDetail(id, db), input.revision, db, id);
+    else {
+      const current = await aiModelCatalog.variant(id, db, true);
+      await assertAiRevision(current, input.revision, db, current.modelId);
+    }
     const allModels = await aiModelCatalog.models(db),
       allVariants = await aiModelCatalog.variants(db),
       providers = await aiModelCatalog.providers(db);

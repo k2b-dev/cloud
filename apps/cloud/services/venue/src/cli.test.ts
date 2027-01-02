@@ -99,29 +99,6 @@ describe("cld venue reads the venue list page by page", () => {
   });
 });
 
-test("cld venue api-keys list says what stops a key", async () => {
-  const key = { id: "k1", name: "Import", tokenPrefix: "ab12", permission: "read", expiresAt: null, lastUsedAt: null };
-  const { ctx, tables } = createContext(
-    ["api-keys", "list", "Ven001"],
-    [
-      Response.json({ venues: [venueFixture("Ven001", "Lager Nord")] }),
-      Response.json({ venue: venueFixture("Ven001", "Lager Nord"), slots: [], assignments: [], myUpcomingShifts: [] }),
-      Response.json({
-        items: [
-          { ...key, state: "active" },
-          { ...key, name: "Scanner", state: "account_disabled" },
-        ],
-      }),
-    ],
-    "text",
-  );
-  await venueCli.run(ctx);
-  expect(tables[0]?.map((row) => [row.name, row.state])).toEqual([
-    ["Import", "Active"],
-    ["Scanner", "Account disabled"],
-  ]);
-});
-
 describe("cld venue sections update", () => {
   test("sends only the fields that were passed", () => {
     expect(buildSectionPatch({ ...none, title: "Winter hours" })).toEqual({ title: "Winter hours" });

@@ -75,7 +75,12 @@ export const outgoingMailStart = () => ({
     app("core", "Cloud"),
   ],
   messages: [
-    record("aaaaaaaa-0000-4000-8000-000000000001", "Rechnung 2026-114"),
+    record("aaaaaaaa-0000-4000-8000-000000000001", "Rechnung 2026-114", {
+      sentBy: {
+        person: { id: "dddddddd-0000-4000-8000-000000000001", name: "Anna Beispiel" },
+        account: { id: "dddddddd-0000-4000-8000-000000000002", name: "Monatsabschluss" },
+      },
+    }),
     record("aaaaaaaa-0000-4000-8000-000000000002", "Mahnung 2026-099", {
       status: "queued",
       sentAt: undefined,
@@ -333,9 +338,9 @@ export async function outgoingMailBrowserFixture() {
     return c.json({ ok: true });
   });
   api.put("/apps/:appId", (c) => c.json({ ok: true }));
-  // A refused log grant answers in the reader's words.
+  // A refused log grant answers with the only code the server has for it.
   api.put("/apps/:appId/log-access", (c) =>
-    c.req.param("appId") === "backoffice" ? c.json({ code: "invalid_profile", message: "Synthetic rejection" }, 400) : c.json({ ok: true }),
+    c.req.param("appId") === "backoffice" ? c.json({ code: "bad_input", message: "Synthetic rejection" }, 400) : c.json({ ok: true }),
   );
   // The page after the address's "more=1" first page: older mail, and the end of the log.
   api.get("/messages", (c) =>

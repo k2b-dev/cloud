@@ -13,8 +13,8 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { actorCredentialScopeCeiling, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { actorCredentialScopeCeiling, hasPermission, type PermissionLevel, requestCaller } from "@k2b/cloud/server";
+import { type AuditActor, audit, coreSettings } from "@k2b/cloud/services";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -66,13 +66,14 @@ import { NoteComposeInputSchema } from "./commands";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
 import { noteReaderView } from "./note-reader-view";
-import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
+import { actsForSubject, capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
-import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
+import { NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
+import { actingAccount } from "./service/history-names";
 import * as noteLinks from "./service/links";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
@@ -147,49 +148,27 @@ const capabilityNotFound = (message: string): Result<never> => fail({ code: "NOT
 const capabilityMessages = (context: CapabilityExecutionContext) =>
   notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []).t;
 
-// An account that uses the rights of its person acts as this person; every other one is capped by its scopes.
+// What a list says about a notebook is never more than the sign-in allows.
 const effectivePermission = (permission: Exclude<PermissionLevel, "none">, context: CapabilityExecutionContext) => {
-  if (context.actor.kind !== "service_account" || context.accessSubject.type === "user") return permission;
-  const ceiling = actorCredentialScopeCeiling(context.actor, null);
+  const ceiling = actorCredentialScopeCeiling(context.actor, NOTEBOOKS_APP_ID);
   return hasPermission(ceiling, permission) ? permission : ceiling;
 };
 
-const scopedNotebookId = (context: CapabilityExecutionContext, required: PermissionLevel): Result<string | null> => {
-  const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
-  if (context.actor.kind === "user") {
-    return context.accessSubject.type === "user" ? ok(null) : fail(err.forbidden(t.accessDenied));
-  }
-  const account = context.actor.serviceAccount;
-  if (context.accessSubject.type === "user") return context.user ? ok(null) : fail(err.forbidden(t.accessDenied));
-  // A standalone or agent account acts under its own grants, capped by its credential scopes.
-  if (serviceAccountUsesOwnGrants(account.kind)) {
-    return context.accessSubject.type === "service_account" &&
-      context.accessSubject.serviceAccountId === account.id &&
-      hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
-      ? ok(null)
-      : fail(err.forbidden(t.accessDenied));
-  }
-  if (
-    account.appId !== NOTEBOOKS_APP_ID ||
-    account.resourceType !== NOTEBOOK_RESOURCE_TYPE ||
-    !zUuid(account.resourceId) ||
-    context.accessSubject.type !== "service_account" ||
-    !hasPermission(actorCredentialScopeCeiling(context.actor, null), required)
-  ) {
-    return fail(err.forbidden(t.accessDenied));
-  }
-  return ok(account.resourceId);
-};
+/** The sign-in allows this much in Notebooks. Which notebooks the caller reaches follows from the entries of each one. */
+const requireSignIn = (context: CapabilityExecutionContext, required: PermissionLevel): Result<void> =>
+  actsForSubject(context.authority) && hasPermission(actorCredentialScopeCeiling(context.actor, NOTEBOOKS_APP_ID), required)
+    ? ok()
+    : fail(err.forbidden(capabilityMessages(context).accessDenied));
 
 const principalIds = (context: CapabilityExecutionContext) => ({
   userId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
   serviceAccountId: context.accessSubject.type === "service_account" ? context.accessSubject.serviceAccountId : null,
 });
 
-const activityActor = (context: CapabilityExecutionContext) =>
-  context.actor.kind === "user"
-    ? ({ kind: "user", id: context.actor.user.id } as const)
-    : ({ kind: "service_account", id: context.actor.serviceAccount.id } as const);
+const activityActor = ({ authority }: CapabilityExecutionContext) => {
+  if (!authority) throw new Error("Notebook capability authority is missing");
+  return actingAccount(requestCaller(authority));
+};
 
 const authorizeNotebook = async (
   notebook: Notebook,
@@ -200,9 +179,8 @@ const authorizeNotebook = async (
   const t = capabilityMessages(context);
   if (context.target && (context.target.type !== "notebooks.notebook" || context.target.id !== notebook.shortId))
     return capabilityNotFound(t.notebookNotFound);
-  const scope = scopedNotebookId(context, required);
-  if (!scope.ok) return scope;
-  if (scope.data && scope.data !== notebook.id) return capabilityNotFound(t.notebookNotFound);
+  const signIn = requireSignIn(context, required);
+  if (!signIn.ok) return signIn;
   const permission = await notebookStore.getPermission({ notebookId: notebook.id, permissions, requiredLevel: required });
   return permission !== "none" && hasPermission(permission, required)
     ? ok({ notebook, permission, permissions })
@@ -216,9 +194,8 @@ const requireNotebook = async (
   permissions: NotebookPermissions = capabilityPermissions(context),
 ) => {
   const t = capabilityMessages(context);
-  const scope = scopedNotebookId(context, required);
-  if (!scope.ok) return scope;
-  if (scope.data && scope.data !== notebookId) return capabilityNotFound(t.notebookNotFound);
+  const signIn = requireSignIn(context, required);
+  if (!signIn.ok) return signIn;
   const notebook = await notebookStore.get({ id: notebookId });
   return notebook ? authorizeNotebook(notebook, context, required, permissions) : capabilityNotFound(t.notebookNotFound);
 };
@@ -266,6 +243,7 @@ export const runNotebookActivity = async (input: z.output<typeof ActivityInputSc
       after: input.after,
       cursor: input.cursor,
       limit: input.limit,
+      locale: context.locale,
     });
     const data = page.items.map((event) => notebookActivityRow(event, { viewer: activityActor(context), locale: context.locale }));
     const result = (count: number) => ({
@@ -440,11 +418,10 @@ export const noteEditCapabilitySummary = (operations: NoteEditOperation[], title
 
 const runNotebookSearch = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
-  const scope = scopedNotebookId(context, "read");
-  if (!scope.ok) return ok({ data: [] });
+  const signIn = requireSignIn(context, "read");
+  if (!signIn.ok) return ok({ data: [] });
   const page = await notebookStore.listWithPermission({
     ...principalIds(context),
-    boundNotebookId: scope.data,
     requiredLevel: "read",
     pagination: { limit: input.limit, offset: 0 },
     query: input.query,
@@ -466,13 +443,13 @@ const runNotebookSearch = async (input: UniversalSearchInput, context: Capabilit
 
 const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
-  const scope = scopedNotebookId(context, "read");
-  if (!scope.ok) return ok({ data: [] });
+  const signIn = requireSignIn(context, "read");
+  if (!signIn.ok) return ok({ data: [] });
   const target = input.scope ? await requireNotebookByShortId(input.scope.id, context) : null;
   if (target && !target.ok) return target;
   const hits = await noteSearch.searchAcross({
     ...principalIds(context),
-    boundNotebookId: target?.data.notebook.id ?? scope.data,
+    notebookId: target?.data.notebook.id,
     ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "notebooks.note").map((ref) => ref.id) } : {}),
     filters: { query: input.query },
     pagination: { page: 1, perPage: input.limit, offset: 0 },
@@ -501,8 +478,8 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
 /** The person's last changed notes; the dashboard draws them as a tile in the size it offers. */
 const runRecentNotes = async (_input: z.infer<typeof RecentNotesInputSchema>, context: CapabilityExecutionContext) => {
   const t = capabilityMessages(context);
-  const scope = scopedNotebookId(context, "read");
-  if (!scope.ok) return scope;
+  const signIn = requireSignIn(context, "read");
+  if (!signIn.ok) return signIn;
   // Recent notes are a person's: an account acting under its own grants has none.
   if (!context.user || context.accessSubject.type !== "user") return fail(err.forbidden(t.recentUserRequired));
   const notes = await noteStore.recentForUser({
@@ -526,11 +503,10 @@ const runRecentNotes = async (_input: z.infer<typeof RecentNotesInputSchema>, co
 const runNotebookList = async (input: z.infer<typeof NotebookListInputSchema>, context: CapabilityExecutionContext) => {
   const cursor = decodeNotebookOffset(input.cursor, input.limit, context.locale);
   if (!cursor.ok) return cursor;
-  const scope = scopedNotebookId(context, input.minimumPermission);
-  if (!scope.ok) return scope;
+  const signIn = requireSignIn(context, input.minimumPermission);
+  if (!signIn.ok) return signIn;
   const page = await notebookStore.listWithPermission({
     ...principalIds(context),
-    boundNotebookId: scope.data,
     requiredLevel: input.minimumPermission,
     pagination: { limit: input.limit, offset: cursor.data },
     query: input.query,
@@ -713,12 +689,11 @@ const runNoteLinks = async (input: z.infer<typeof NoteLinksInputSchema>, context
   if (!cursor.ok) return cursor;
   const resolved = await requireNoteByShortId(input.noteId, context);
   if (!resolved.ok) return resolved;
-  const scope = scopedNotebookId(context, "read");
-  if (!scope.ok) return scope;
+  const signIn = requireSignIn(context, "read");
+  if (!signIn.ok) return signIn;
   const rows = await noteLinks.listNoteRelations({
     noteId: resolved.data.note.id,
     ...principalIds(context),
-    boundNotebookId: scope.data,
     direction: input.direction,
     pagination: { limit: input.limit + 1, offset: (cursor.data - 1) * input.limit },
   });
@@ -766,7 +741,7 @@ const mapComment = (comment: commentStore.NoteComment, notebook: Notebook, note:
 
 const requireCommentByShortId = async (shortId: string, context: CapabilityExecutionContext, level: NotebookMinimum = "read") => {
   const { t } = notebookCapabilityMessages.resolve(context.locale ? [context.locale] : []);
-  const comment = await commentStore.getByShortId({ shortId, viewerUserId: context.user?.id ?? null });
+  const comment = await commentStore.getByShortId({ shortId, viewerUserId: context.user?.id ?? null, locale: context.locale });
   if (!comment) return capabilityNotFound(t.commentNotFound);
   const note = await noteStore.get({ id: comment.noteId });
   if (!note) return capabilityNotFound(t.commentNotFound);
@@ -828,6 +803,7 @@ const runCommentList = async (input: z.infer<typeof CommentListInputSchema>, con
     viewerUserId: context.user?.id ?? null,
     pagination: { page: 1, perPage: input.limit },
     offset: cursor.data,
+    locale: context.locale,
   });
   const data = page.items.map((comment) => ({
     ...mapComment(comment, resolved.data.notebook, resolved.data.note, resolved.data.permission),
@@ -855,6 +831,7 @@ const runCommentBrowse = async (input: z.infer<typeof CommentListInputSchema>, c
     viewerUserId: context.user?.id ?? null,
     pagination: { page: 1, perPage: input.limit },
     offset: cursor.data,
+    locale: context.locale,
   });
   const data = page.items.map((item) => ({
     ref: { type: "notebooks.comment" as const, id: item.shortId },
@@ -1087,6 +1064,8 @@ const runCommentCreate = async (input: z.infer<typeof CommentCreateInputSchema>,
       notebookId: resolved.data.notebook.id,
       noteId: resolved.data.note.id,
       authorUserId: context.user!.id,
+      actor: activityActor(context),
+      locale: context.locale,
       authorDisplayName: context.user!.displayName ?? context.user!.uid,
       content: input.content,
     });
@@ -1116,6 +1095,8 @@ const runCommentUpdate = async (input: z.infer<typeof CommentUpdateInputSchema>,
       noteId: note.id,
       commentId: input.commentId,
       authorUserId: context.user!.id,
+      actor: activityActor(context),
+      locale: context.locale,
       content: input.content,
     });
     if (!result.ok) return commentMutationError(result.error.status, context.locale);
@@ -1139,6 +1120,8 @@ const runCommentDelete = async (input: z.infer<typeof CommentDeleteInputSchema>,
       noteId: note.id,
       commentId: input.commentId,
       authorUserId: context.user!.id,
+      actor: activityActor(context),
+      locale: context.locale,
     });
     if (!result.ok) return commentMutationError(result.error.status, context.locale);
     return ok({

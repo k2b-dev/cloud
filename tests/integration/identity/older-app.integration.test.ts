@@ -191,7 +191,8 @@ suiteFor(
   const grant = async (principal: Parameters<typeof createAccess>[0]["principal"], permission: "read" | "write" | "admin") => {
     const rows = await sql<{ access_id: string }[]>`SELECT access_id FROM olderapp.box_access WHERE box = 'one'`;
     const own = rows.map((row) => row.access_id);
-    const { id } = valueOf(await createAccess({ principal, permission, resourceAccess: { own, inherited: null } }));
+    const requestedBy = { type: "user" as const, userId: anna };
+    const { id } = valueOf(await createAccess({ principal, permission, resourceAccess: { own, inherited: null }, requestedBy }));
     await sql`INSERT INTO olderapp.box_access VALUES ('one', ${id}::uuid)`;
     return id;
   };

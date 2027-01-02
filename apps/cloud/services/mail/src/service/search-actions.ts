@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { isCurrentActorActive, messageVisibleTo, readableMailboxGrants } from "./access";
-import { capByCredentialScopes, isResourceBoundToMailbox, type MailRequestContext } from "./auth";
+import { capByCredentialScopes, type MailRequestContext } from "./auth";
 
 export type MessageActionState = {
   messageId: string;
@@ -28,7 +28,7 @@ export const listMessageActionStates = async (
     context.accessSubject.type === "service_account"
       ? { scope: "assigned" as const, permission: "write" as const, serviceAccountId: context.accessSubject.serviceAccountId }
       : { scope: "assigned" as const, permission: "write" as const, userId: context.accessSubject.userId };
-  const rows = await sql<MessageActionState[]>`
+  return sql<MessageActionState[]>`
     SELECT message.id AS "messageId", message.mailbox_id AS "mailboxId", mailbox.short_id AS "mailboxShortId",
       message.subject, conversation.id AS "conversationId", conversation.short_id AS "conversationShortId",
       sender.short_id AS "senderIdentityId", source.short_id AS "sourceFolderId", source.id AS "sourceFolderInternalId",
@@ -74,5 +74,4 @@ export const listMessageActionStates = async (
     WHERE message.id = ANY(${toPgUuidArray([...new Set(messageIds)])}::uuid[])
       AND (grants.scope = 'mailbox' OR ${messageVisibleTo(assigned, sql`message.id`)})
   `;
-  return rows.filter((row) => isResourceBoundToMailbox(context, row.mailboxId));
 };

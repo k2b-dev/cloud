@@ -21,7 +21,13 @@ import { AppAccessDeniedError } from "../server/middleware/app-access";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import { decryptSecret, encryptSecret } from "../services/secrets";
 import type { CapabilityDispatchDependencies } from "./capabilities";
-import { dispatchCapabilityStream, inspectCodeStream, rebindCodeWriteStream, sealCapabilityStream } from "./capability-streams";
+import {
+  dispatchCapabilityStream,
+  inspectCodeStream,
+  rebindCodeWriteStream,
+  rebindWriteStream,
+  sealCapabilityStream,
+} from "./capability-streams";
 
 useUnitClients();
 
@@ -281,6 +287,46 @@ test("a person reads their stream after the session was renewed, and another per
   const read = (caller: RequestAuthority) => dispatchCapabilityStream(request(ref), caller, "read", deps);
   expect((await read(personAuthority(mia, "second", inMinutes(20)))).status).toBe(200);
   expect((await read(personAuthority("55555555-5555-4555-8555-555555555555", "first", inMinutes(10)))).status).toBe(403);
+});
+test("a write reference is issued again only for the same call, and never for a read, Code or continuation reference", async () => {
+  const target = { type: "archive.folder", id: "folder-1" };
+  const stream = { id: "upload-1", direction: "write" as const, mediaType: "application/xml", size: 12, expiresAt: expiresAt() };
+  const call = { appId: "archive", capabilityId: "archive.import", schemaHash: "hash", target, refs: {} };
+  const first = { ...call, kind: "actions" as const, authority, requestId: "first" };
+  const other: RequestAuthority = {
+    ...authority,
+    actor: { ...authority.actor, credentialId: "66666666-6666-4666-8666-666666666666" } as RequestAuthority["actor"],
+  };
+  const ref = await sealCapabilityStream(stream, first);
+  const again = await rebindWriteStream(ref, { ...call, authority: other });
+  expect(again).toEqual({ ...ref, id: again.id });
+  expect(again.id).not.toBe(ref.id);
+  const [before, after] = await Promise.all(
+    [ref, again].map(async ({ id }) => z.looseObject({ authority: z.string() }).parse(await decryptSecret(id))),
+  );
+  expect(after).toEqual({ ...before, authority: after!.authority });
+  expect(after!.authority).not.toBe(before!.authority);
+
+  expect(await rebindWriteStream(ref, { ...call, authority })).toBe(ref);
+  for (const different of [
+    { appId: "files" },
+    { capabilityId: "other.import" },
+    { schemaHash: "changed" },
+    { target: { ...target, id: "folder-2" } },
+    { target: null },
+    { refs: { source: target } },
+  ])
+    expect(await rebindWriteStream(ref, { ...call, ...different, authority: other })).toBe(ref);
+  const expired = "2026-01-01T00:00:00.000Z";
+  for (const sealed of [
+    await sealCapabilityStream({ ...stream, direction: "read" }, { ...first, kind: "queries" }),
+    await sealCapabilityStream({ ...stream, direction: "read" }, first),
+    await sealCapabilityStream(stream, { ...first, continuation: "turn" }),
+    await sealCapabilityStream({ ...stream, expiresAt: expired }, first),
+    { ...ref, id: await encryptSecret({ ...before, codeCall: { capability: "archive.archive.import", target, refs: {}, input: {} } }) },
+    { ...ref, id: "unreadable" },
+  ])
+    expect(await rebindWriteStream(sealed, { ...call, authority: other })).toBe(sealed);
 });
 test("matching Read action stream binding denies before contacting its provider", async () => {
   if (authority.actor.kind !== "service_account") throw new Error("Missing service fixture");

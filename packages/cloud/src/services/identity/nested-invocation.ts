@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type CapabilityOrigin, CapabilityOriginSchema } from "../../contracts/capabilities";
+import { sql } from "../../runtime/clients";
 import type { RequestCredentialProof } from "../../server/middleware/auth";
 import { resolveOAuthTokenActor } from "../oauth-tokens";
 import { requestCacheRedis } from "../request-cache-redis";
@@ -102,6 +103,8 @@ const sameScopes = (claimed: readonly string[] | null, current: readonly string[
 export const isNestedSourceCurrent = async (
   proof: RequestCredentialProof,
   parent: Pick<CloudInvocationClaims, "sub" | "credential_kind" | "credential_id" | "principal_type" | "delegated_user_id" | "scopes">,
+  /** Asks inside the caller's transaction, for example after it locked the person. */
+  db: typeof sql = sql,
 ): Promise<boolean> => {
   if (proof.kind !== parent.credential_kind) return false;
   if (proof.kind === "session") {
@@ -109,12 +112,12 @@ export const isNestedSourceCurrent = async (
       // Beside an account the session is still the one of its person.
       proof.userId === (parent.principal_type === "user" ? parent.sub : parent.delegated_user_id) &&
       Date.parse(proof.expiresAt) > Date.now() &&
-      !!(await loadJwtSessionIdentity({ userId: proof.userId, sid: proof.sid, authEpoch: proof.authEpoch }))
+      !!(await loadJwtSessionIdentity({ userId: proof.userId, sid: proof.sid, authEpoch: proof.authEpoch }, db))
     );
   }
   if (proof.kind === "api_key") {
     if (proof.credentialId !== parent.credential_id) return false;
-    const credential = await getOverview({ id: proof.credentialId });
+    const credential = await getOverview({ id: proof.credentialId }, db);
     return (
       !!credential &&
       credential.status === "active" &&
@@ -124,7 +127,7 @@ export const isNestedSourceCurrent = async (
     );
   }
   if (typeof proof.payload.exp !== "number" || proof.payload.exp * 1000 <= Date.now()) return false;
-  const current = await resolveOAuthTokenActor(proof.payload);
+  const current = await resolveOAuthTokenActor(proof.payload, db);
   return (
     !!current &&
     current.kind === parent.principal_type &&

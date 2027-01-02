@@ -230,7 +230,7 @@ cld admin metrics catalogue --category postgres --json
 cld admin metrics read
 ```
 
-Webhook changes affect health notifications. Test a webhook with `cld admin webhooks test --help` before relying on it. Metrics tokens are secrets: creating one prints the token once, and revocation requires `--yes`.
+Webhook changes affect health notifications. Test a webhook with `cld admin webhooks test --help` before relying on it. A monitoring system reads the metrics with a service account: `cld service-accounts add gateway-ops.metrics cloud --name "Prometheus" --out ./metrics.key` creates one with its API key, and `cld service-accounts ls gateway-ops.metrics cloud` lists them.
 
 ## Maintenance mode
 
@@ -272,7 +272,7 @@ Run `cld admin <command> --help` for flags, filters, pagination, and confirmatio
 | Account categories | `accounts config get`, `accounts config set` |
 | Account administration | `accounts administration get`, `accounts administration set`, `accounts sources list` |
 | Webhooks | `webhooks list`, `webhooks get`, `webhooks apply`, `webhooks create`, `webhooks update`, `webhooks test`, `webhooks delete` |
-| Metrics | `metrics status`, `metrics read`, `metrics catalogue`, `metrics tokens list`, `metrics tokens create`, `metrics tokens revoke` |
+| Metrics | `metrics status`, `metrics read`, `metrics catalogue` |
 | Service accounts | `service-accounts list`, `service-accounts show`, `service-accounts create`, `service-accounts enable`, `service-accounts disable`, `service-accounts rotate-secret`, `service-accounts keys list`, `service-accounts keys create`, `service-accounts keys revoke`, `service-accounts avatar show`, `service-accounts avatar random`, `service-accounts avatar set`, `service-accounts avatar photo`, `service-accounts avatar use`, `service-accounts avatar delete-photo` |
 
 ## AI usage and feedback

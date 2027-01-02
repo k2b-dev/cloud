@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { authorizedId, createPermissionContext, listUsersWithAccess } from "@k2b/cloud/server";
+import { authorizedId, listUsersWithAccess } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import type {
   CreateWormhole,
@@ -12,7 +12,7 @@ import type {
 } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
 import { withShortId } from "../lib/short-id";
-import { type SpaceRequest, spaceFacts, spaceRule } from "../permissions";
+import { type SpaceRequest, spaceFacts, spacePermissions, spaceRule } from "../permissions";
 import type { SpaceActivityIdentity } from "./activity";
 import * as columns from "./columns";
 import { publishDependentsChange } from "./item-dependencies";
@@ -139,8 +139,6 @@ export const listDestinations = async (params: {
   const sourceAccess = await params.actor.permissions.require(spaceRule, params.sourceSpaceId, "admin");
   if (!sourceAccess.ok) return denied();
   const sourceSpaceId = authorizedId(sourceAccess.data, spaceRule, "admin");
-  if (params.actor.authority.actor.kind === "service_account" && params.actor.authority.actor.serviceAccount.kind === "resource_bound")
-    return { ok: true, data: [] };
   const limit = params.limit ?? WORMHOLE_DESTINATION_PAGE;
   // One more than asked, as the source Space itself may stand among them; one statement, no count (the settings page
   // reads it on its first view).
@@ -191,7 +189,7 @@ export const create = async (params: {
     `;
       if (!source || !lockedTarget) return null;
 
-      const access = await createPermissionContext(params.actor.authority, { db: tx }).requireMany(
+      const access = await spacePermissions(params.actor.authority, { db: tx }).requireMany(
         spaceRule,
         [source.id, lockedTarget.space_id],
         "admin",
@@ -271,7 +269,7 @@ export const update = async (params: {
       FOR UPDATE
     `;
     if (!locked) return null;
-    const access = await createPermissionContext(authority, { db: tx }).requireMany(spaceRule, [source.id, lockedTarget.space_id], "admin");
+    const access = await spacePermissions(authority, { db: tx }).requireMany(spaceRule, [source.id, lockedTarget.space_id], "admin");
     if (!access.ok) return "denied";
     const sourceId = authorizedId(access.data[0], spaceRule, "admin");
     if (authorizedId(access.data[1], spaceRule, "admin") !== target.targetSpaceId) return null;
@@ -317,7 +315,7 @@ export const reorder = async (params: {
       ORDER BY rank, id
       FOR UPDATE
     `;
-    const access = await createPermissionContext(params.actor.authority, { db: tx }).require(spaceRule, requestedId, "admin");
+    const access = await spacePermissions(params.actor.authority, { db: tx }).require(spaceRule, requestedId, "admin");
     if (!access.ok) return "denied";
     const sourceSpaceId = authorizedId(access.data, spaceRule, "admin");
     const uniqueIds = new Set(wormholeIds);
@@ -350,11 +348,7 @@ export const remove = async (params: { sourceSpaceId: string; id: string; actor:
       SELECT id, source_space_id FROM spaces.wormholes
       WHERE id = ${id}::uuid AND source_space_id = ${requestedId}::uuid FOR UPDATE
     `;
-    const access = await createPermissionContext(actor.authority, { db: tx }).require(
-      spaceRule,
-      locked?.source_space_id ?? requestedId,
-      "admin",
-    );
+    const access = await spacePermissions(actor.authority, { db: tx }).require(spaceRule, locked?.source_space_id ?? requestedId, "admin");
     if (!access.ok) return "denied";
     const sourceSpaceId = authorizedId(access.data, spaceRule, "admin");
     if (!locked) return false;
@@ -435,7 +429,7 @@ export const transfer = async (params: {
 
     // Repeat authorization inside the transfer transaction so a stale page or
     // preflight result cannot authorize the actual cross-space write.
-    const grants = await createPermissionContext(params.actor.authority, { db: tx }).requireMany(
+    const grants = await spacePermissions(params.actor.authority, { db: tx }).requireMany(
       spaceRule,
       [sourceSpaceId, locked.target_space_id],
       "write",

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { person } from "../_internal/define-app.test-fixture";
 import type { ServiceAccountKind } from "../services/service-accounts";
-import { requestCaller } from "./caller";
+import { objectOfAccount, requestCaller } from "./caller";
 import type { InvocationProvenance, RequestAuthority, ServiceAccountRequestActor } from "./middleware/auth";
 
 const accountId = "33333333-3333-4333-8333-333333333333";
@@ -163,4 +163,27 @@ test("a mandate shows the limit of the sign-in it came from, and a copy of it", 
   limited.signInLimit!.scopes.push("admin");
   expect(signInLimit.scopes).toEqual(["read"]);
   expect(requestCaller(passedOn(key("standalone"), mandate)).signInLimit).toBeNull();
+});
+
+test("only the account of an object names the object at which it stays", () => {
+  const ref = { type: "mail.mailbox", id: "1" };
+  const owned = (kind: ServiceAccountKind, account: Partial<ServiceAccountRequestActor["serviceAccount"]>) => {
+    const authority = key(kind);
+    if (authority.actor.kind === "service_account") Object.assign(authority.actor.serviceAccount, account);
+    return authority;
+  };
+  expect(objectOfAccount(owned("resource_bound", { owner: { kind: "resource", ref } }))).toEqual(ref);
+  // Code belongs to an object too, but reaches what was shared with it.
+  expect(objectOfAccount(owned("code", { owner: { kind: "resource", ref } }))).toBeNull();
+  expect(objectOfAccount(owned("standalone", { owner: { kind: "organization" } }))).toBeNull();
+  expect(objectOfAccount(owned("user_delegated", { owner: { kind: "person", userId: person.id } }))).toBeNull();
+  const session: RequestAuthority = {
+    actor: { kind: "user", user: person },
+    accessSubject: { type: "user", userId: person.id },
+    credentialKind: "session",
+    scopes: [],
+  };
+  expect(objectOfAccount(session)).toBeNull();
+  // Without the object the answer must not say that the account may go everywhere.
+  expect(() => objectOfAccount(key("resource_bound"))).toThrow("does not name its object");
 });

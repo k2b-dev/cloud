@@ -1307,6 +1307,119 @@ describe("AI controller conversation transitions", () => {
   });
 });
 
+describe("what the server refused", () => {
+  const controllerFor = (answer: (path: string) => Response) => {
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) =>
+        init?.headers && new Headers(init.headers).get("Accept") === "text/event-stream"
+          ? new Response(new ReadableStream())
+          : answer(String(request)),
+      { preconnect: originalFetch.preconnect },
+    );
+    const current = conversation("refused-chat");
+    return createRoot((dispose) => ({
+      dispose,
+      controller: createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: current.id,
+        initialDetail: { conversation: current, messages: [], activeTurn: null },
+      }),
+    }));
+  };
+
+  test("a retry keeps the server's reason, and never shows words for developers", async () => {
+    const answers = [
+      () => Response.json({ code: "queue_waiting", message: "Other messages are waiting." }, { status: 409 }),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      () => Response.json({ message: "relation is locked" }, { status: 500 }),
+      () => Response.json({ message: "Authentication required" }, { status: 401 }),
+    ];
+    const { controller, dispose } = controllerFor((path) => (path.endsWith("/retry") ? answers.shift()!() : Response.json([])));
+    try {
+      expect(await controller.retryUserMessage("question")).toBe(false);
+      expect(controller.error()).toBe("Other messages are waiting.");
+      for (const words of [
+        "The request could not be sent. Try again.",
+        "The request could not be sent. Try again.",
+        "Your session has ended. Sign in again to continue this chat.",
+      ]) {
+        expect(await controller.retryUserMessage("question")).toBe(false);
+        expect(controller.error()).toBe(words);
+      }
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a retry names the newest message that the person knew; if the chat has gone on, the page shows it and keeps the reason", async () => {
+    const message = (id: string, seq: number, meta: AiStoredMessage["meta"] = null): AiStoredMessage => ({
+      id,
+      shortId: id,
+      conversationId: "refused-chat",
+      seq,
+      kind: "message",
+      message: { role: "user", content: [{ type: "text", text: id }] },
+      loopId: null,
+      modelId: null,
+      providerModel: null,
+      usage: null,
+      stopReason: null,
+      loopAggregate: null,
+      loopDoneReason: null,
+      compactedAt: null,
+      meta,
+      createdAt: "2026-07-11T00:00:00.000Z",
+    });
+    const note = message("note", 3, { chatDone: { chatId: "other1", turnId: null, status: "completed", messageSeq: null } } as never);
+    const reason = "This chat has newer messages.";
+    const sent: unknown[] = [];
+    let answered: AiStoredMessage | null = null;
+    let messages = [message("question", 1), message("answer", 2), note];
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        if (new Headers(init?.headers).get("Accept") === "text/event-stream") return new Response(new ReadableStream());
+        if (String(request).endsWith("/retry")) {
+          sent.push(JSON.parse(String(init?.body)).newestMessageId);
+          if (answered) return Response.json({ turn: {}, message: answered }, { status: 201 });
+          return Response.json({ code: "chat_changed", message: reason }, { status: 409 });
+        }
+        return Response.json({ conversation: conversation("refused-chat"), messages, activeTurn: null, hasMoreMessages: false });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const { controller, dispose } = createRoot((dispose) => ({
+      dispose,
+      controller: createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: "refused-chat",
+        initialDetail: { conversation: conversation("refused-chat"), messages, activeTurn: null },
+      }),
+    }));
+    try {
+      messages = [...messages, message("newer", 4)];
+      expect(await controller.retryUserMessage("question")).toBe(false);
+      expect(controller.error()).toBe(reason);
+      // The notice takes the reason over; it goes with the button once the newer message is there.
+      controller.setError(null);
+      for (let n = 0; n < 50 && controller.error() === null; n++) await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(controller.messages().map(({ id }) => id)).toEqual(["question", "answer", "note", "newer"]);
+      expect(controller.error()).toBe(reason);
+      await controller.retryUserMessage("question");
+      // The edit dialog opened before the newer message came.
+      await controller.retryUserMessage("question", { newestMessageId: "answer" });
+      expect(sent).toEqual(["answer", "newer", "answer"]);
+      // Once it is answered again, the page shows what the server kept: the note, and the question once.
+      answered = message("again", 5);
+      expect(await controller.retryUserMessage("question")).toBe(true);
+      expect(controller.messages().map(({ id }) => id)).toEqual(["note", "again"]);
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe("AI controller message feedback", () => {
   test("persists and clears feedback while updating the active transcript", async () => {
     const requests: Array<{ method: string; path: string; body: unknown }> = [];

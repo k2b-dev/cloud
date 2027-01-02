@@ -358,7 +358,6 @@ const germanText: Record<string, string> = {
   "Start with an action and say when it applies.": "Beginne mit einer Tätigkeit und sag, wann sie gilt.",
   "The app keeps this Skill up to date. You can use it or turn it off for you.":
     "Die App hält diesen Skill aktuell. Du nutzt ihn oder schaltest ihn für dich ab.",
-  Unknown: "Unbekannt",
   Use: "Verwendung",
   "Use for me": "Für mich nutzen",
   "What Gustav does once the Skill is loaded.": "Was Gustav tut, wenn der Skill geladen ist.",
@@ -511,14 +510,14 @@ const germanText: Record<string, string> = {
   "Use your Gustav models in other apps through an OpenAI-compatible API.":
     "Nutze die Modelle von Gustav in anderen Apps über eine OpenAI-kompatible API.",
   Connection: "Verbindung",
-  "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. They get the models only: no chats, files, or personalization.":
-    "Apps mit einem OpenAI-kompatiblen Anbieter, etwa eine Diktier-App, brauchen diese Adresse, einen API-Schlüssel und eine Modell-ID. Sie bekommen nur die Modelle: keine Chats, keine Dateien und keine Personalisierung.",
+  "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. At this address they get the models only: no chats, files, or personalization.":
+    "Apps mit einem OpenAI-kompatiblen Anbieter, etwa eine Diktier-App, brauchen diese Adresse, einen API-Schlüssel und eine Modell-ID. Unter dieser Adresse bekommen sie nur die Modelle: keine Chats, keine Dateien und keine Personalisierung.",
   "Base URL": "Base-URL",
   "Copy base URL": "Base-URL kopieren",
   "API key": "API-Schlüssel",
-  "In your profile, create a key with the access “AI models only”.":
-    "Erstelle in deinem Profil einen Schlüssel mit dem Zugriff „Nur KI-Modelle“.",
-  "Create API key": "API-Schlüssel erstellen",
+  "From one of your service accounts": "Von einem deiner Dienstkonten",
+  "The access “Everything you may do” works at once, but this key opens more than the models. Any other service account first needs permission to use your AI models.":
+    "Der Zugriff „Alles, was du darfst“ funktioniert sofort, aber dieser Schlüssel öffnet mehr als die Modelle. Jedes andere Dienstkonto braucht erst die Erlaubnis, deine KI-Modelle zu nutzen.",
   Models: "Modelle",
   "Use one of these model IDs. Requests count toward your Gustav usage limits.":
     "Nutze eine dieser Modell-IDs. Anfragen zählen zu deinen Nutzungslimits bei Gustav.",

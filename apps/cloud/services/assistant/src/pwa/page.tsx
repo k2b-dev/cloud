@@ -2,7 +2,7 @@ import { aiConversations, assistantAiSettingsState, getLiveDictationStatus, load
 import { aiLive } from "@k2b/cloud/ai/live";
 import { giveAgentOnOpen, readDraftOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
-import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { getLocalizedRuntimeContext, PwaLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import type { CodeQueryInvoke } from "../code-summary";
@@ -26,7 +26,8 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
   const t = pwaMessages.resolve([locale]).t;
-  const user = expectUserBackedActor(c);
+  const user = auth.getCaller(c).person;
+  if (!user) return ssr.error(c, 403);
   const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const part = presentation(c);
   const caller = {
@@ -57,7 +58,7 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
   const conversation = record ? { ...record, unreadCompletion: false } : null;
   const [detail, timeline, initialDraft] = conversation
     ? await Promise.all([
-        loadAiStreamState(conversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
+        loadAiStreamState(conversation, user.id, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: conversation.id }),
         readDraftOnOpen(conversation.shortId, caller),
       ])

@@ -1,13 +1,13 @@
 import { createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { watchGone } from "../internal/watch-gone";
+import { watchShowing } from "../internal/watch-gone";
 import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom, Icon } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
-import { pairable, seamPane } from "./seam-pane";
+import { boxesOf, columnBeside, columnsOf, keptAt, lineOf, moveTo, pairable, rowOf, seamPane, standing } from "./seam-pane";
 import { attachedPair } from "./table-attach";
 import { columnGrip } from "./table-columns";
 import { tipText } from "./tips";
@@ -20,6 +20,8 @@ import { writeWidthCookie } from "./width-cookie";
 
 const confirmKey = Symbol.for("k2b.ui.v2.confirm");
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
+const focusable =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 // the way the sidebar's seam shuts and opens the sidebar (`attachWorkspace`)
 const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 
@@ -29,6 +31,8 @@ export type GripHandle = {
   key: (event: KeyboardEvent) => void;
   /** A click that a line between two column heads hands on to the heading under it. */
   click?: (event: MouseEvent) => void;
+  /** The column it moves and the two beside its line (`followLines`). */
+  columns: readonly (HTMLElement | undefined)[];
   stop: () => void;
 };
 
@@ -36,12 +40,90 @@ export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
   bindGrip: (grip: HTMLElement) => GripHandle | undefined;
   openDrawer: () => void;
-  /** Opens the context column `pane` as a drawer for its `Button opensSide` (`trigger`). */
-  openSide: (pane: HTMLElement, trigger: HTMLElement) => void;
+  /**
+   * Opens the context column of `split` as a drawer for its `Button opensSide` (`trigger`). `around`: the island around
+   * the split, which may have drawn it anew since the press.
+   */
+  openSide: (split: Element, around: Element | null, trigger: HTMLElement) => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
   dismiss: (id: string) => void;
   stop: () => void;
+};
+
+const shown = (element: Element | null | undefined) => element instanceof HTMLElement && element.getClientRects().length > 0;
+/**
+ * Where the focus goes when the context column `pane` closes: to the button that opens it, or, while the button's bar
+ * keeps it in a "…" menu, to that "…" (the nearest one around the button, or the host's that stands for it). The bar may
+ * have drawn the button anew meanwhile.
+ */
+const openerOf = (pane: HTMLElement, trigger: HTMLElement): HTMLElement | undefined => {
+  const split = rowOf(pane);
+  const button = trigger.isConnected ? trigger : split?.querySelector<HTMLElement>(".k2-btn[data-opens-side]");
+  if (!button || shown(button)) return button ?? undefined;
+  for (let around = button.parentElement; around && around !== split; around = around.parentElement) {
+    const more = [...around.querySelectorAll<HTMLElement>("[data-k2-fold-host], .k2-bar-fold .k2-btn")].find(shown);
+    if (more) return more;
+  }
+  return [...document.querySelectorAll<HTMLElement>("[data-k2-host-menu-button]")].find(shown);
+};
+
+/**
+ * The island around `element` that has not drawn itself yet: what it holds is the server's. `@k2b/ssr` takes the
+ * island's properties, a comment before its markup, out of it as it draws.
+ */
+const asleepAround = (element: Element) => {
+  const around = element.closest("solid-island, solid-client");
+  return around?.firstChild?.nodeValue?.startsWith("ssr-props:") ? around : null;
+};
+/**
+ * The context column of a split (`Pane side`) as it stands now, also after an island drew it anew. When the island
+ * `around` the whole split drew itself, its split with the same context column has taken the place of this one.
+ */
+const sideOf = (split: Element, around: Element | null): HTMLElement | undefined => {
+  const side = boxesOf(split).find((box): box is HTMLElement => box instanceof HTMLElement && box.matches(".k2-pane[data-side]"));
+  if (split.isConnected || !side || !around?.isConnected) return split.isConnected ? side : undefined;
+  return [...around.querySelectorAll(".k2-split")]
+    .map((each) => sideOf(each, null))
+    .find((each) => each?.getAttribute("aria-label") === side.getAttribute("aria-label"));
+};
+const typedIn = 'textarea, input:is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"])';
+/**
+ * How the person left what `column` holds, for the same column drawn anew: its scroll position, the focus, and, where the
+ * server drew it (`sent`), the text typed into its fields. `@k2b/ssr` carries these over for what stands in an island
+ * when it comes alive; the dialog holds the column meanwhile.
+ */
+const leftIn = (column: HTMLElement, sent: unknown): (() => void) => {
+  const scroller = () => column.querySelector<HTMLElement>(":scope > .k2-scroll");
+  const fields = () => [...column.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(typedIn)];
+  const same = (field: HTMLElement) => [field.localName, field.getAttribute("name"), field.getAttribute("aria-label")].join();
+  const top = scroller()?.scrollTop ?? 0;
+  const before = fields();
+  const typed = sent ? before.map((field) => (field.value === field.defaultValue ? undefined : field.value)) : [];
+  const active =
+    document.activeElement instanceof HTMLElement && column.contains(document.activeElement) ? document.activeElement : undefined;
+  const at = active ? [...column.querySelectorAll("*")].indexOf(active) : -1;
+  const field = before.find((each) => each === active);
+  const [start, end] = [field?.selectionStart ?? null, field?.selectionEnd ?? null];
+  return () => {
+    const after = fields();
+    if (after.length === before.length)
+      typed.forEach((text, index) => {
+        const next = after[index];
+        const old = before[index];
+        if (text === undefined || !next || !old || same(next) !== same(old) || next.disabled || next.readOnly) return;
+        next.value = text;
+        next.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+      });
+    const scroll = scroller();
+    if (scroll) scroll.scrollTop = top;
+    if (!active) return;
+    const next = [...column.querySelectorAll<HTMLElement>("*")][at];
+    const target = next?.localName === active.localName ? next : [...column.querySelectorAll<HTMLElement>(focusable)].find(shown);
+    target?.focus({ preventScroll: true });
+    if (start !== null && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
+      target.setSelectionRange(start, end);
+  };
 };
 
 const Parts = (props: {
@@ -50,7 +132,7 @@ const Parts = (props: {
   toggle?: HTMLElement;
   aside?: HTMLElement;
   drawer: (set: (open: (was: boolean) => boolean) => void) => void;
-  side: (open: (pane: HTMLElement, trigger: HTMLElement) => void) => void;
+  side: (open: Live["openSide"]) => void;
 }) => {
   const t = useUiMessages();
   const element = props.element;
@@ -64,22 +146,44 @@ const Parts = (props: {
   // on the drawer's own trigger answers it; another button binds the drawer anew.
   const [side, setSide] = createSignal<{ pane: HTMLElement; trigger: HTMLElement }>();
   const [sideOpen, setSideOpen] = createSignal(false);
-  props.side((pane, trigger) => {
-    if (side()?.trigger === trigger) return;
+  props.side((split, around, trigger) => {
+    const now = side();
+    // an island may have drawn the column anew while this file loaded
+    const pane = sideOf(split, around);
+    if (!pane) return;
+    if (now?.trigger === trigger && now.pane === pane) return;
     setSide({ pane, trigger });
     setSideOpen(true);
   });
   let sideFocus: Element | null = null;
-  const closeForResize = () => {
-    if (!sideOpen()) return;
-    sideFocus = document.activeElement;
-    setSideOpen(false);
-  };
-  // The split can grow without resizing the workspace. Its button disappears then, and the drawer closes.
+  // The column stays open until the person closes it. By itself it closes only when its split has room for it again:
+  // the column then stands there, empty while the dialog holds its content. Where its button stands says nothing, as the
+  // button's bar moves it into a "…" menu whenever it has no room (#7547). A column that its island draws anew takes the
+  // place of the one before in the dialog; a split or a column that leaves the page takes the dialog with it.
   createEffect(() => {
     const current = side();
-    if (current && sideOpen()) onCleanup(watchGone(current.trigger, closeForResize));
+    const split = current && rowOf(current.pane);
+    if (!split || !sideOpen()) return;
+    const around = asleepAround(split);
+    const look = () => {
+      if (!sideOpen()) return;
+      const pane = sideOf(split, around);
+      if (pane && pane !== current.pane) {
+        setSide({ pane, trigger: current.trigger });
+        return;
+      }
+      if (shown(split) && pane && !shown(pane)) return;
+      sideFocus = document.activeElement;
+      setSideOpen(false);
+    };
+    onCleanup(watchShowing([split, current.pane], look));
   });
+  // A sheet on the phone, a drawer elsewhere: as it opened, until it has closed, also when the phone is turned meanwhile.
+  const [sideSheet, setSideSheet] = createSignal(phone());
+  let sideHeld = false;
+  const present = () => {
+    if (!sideOpen() && !sideHeld) setSideSheet(phone());
+  };
   // A hidden column has no scroll range, so keep its last visible position across moves, even when crossing from a sheet
   // to a drawer.
   createRenderEffect(() => {
@@ -93,7 +197,7 @@ const Parts = (props: {
       if (scroll?.clientHeight && (!sideOpen() || !pane.clientHeight)) top = scroll.scrollTop;
     };
     const leave = (event: FocusEvent) => {
-      if (!event.relatedTarget && !pane.getClientRects().length) trigger.focus({ preventScroll: true });
+      if (!event.relatedTarget && !shown(pane)) openerOf(pane, trigger)?.focus({ preventScroll: true });
     };
     const sizes = new ResizeObserver(() => {
       if (top && scroll?.clientHeight && !scroll.scrollTop) scroll.scrollTop = top;
@@ -124,8 +228,8 @@ const Parts = (props: {
           refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
           setOpen(false);
         }
-        closeForResize();
         setSheet(next);
+        present();
       },
       { defer: true },
     ),
@@ -148,12 +252,13 @@ const Parts = (props: {
       if (!refocus) return;
       refocus = false;
       requestAnimationFrame(() => {
-        const shown = (target: HTMLElement | null | undefined) => (target && target.getClientRects().length > 0 ? target : undefined);
-        (
-          shown(toggle) ??
-          shown(aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')) ??
-          [...document.querySelectorAll<HTMLElement>("[data-k2-host-navigation-button]")].find((button) => shown(button))
-        )?.focus();
+        [
+          toggle,
+          aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])'),
+          ...document.querySelectorAll<HTMLElement>("[data-k2-host-navigation-button]"),
+        ]
+          .find(shown)
+          ?.focus();
       });
     });
   };
@@ -207,15 +312,33 @@ const Parts = (props: {
       ? useDialog(() => ({ open: sideOpen(), onOpenChange: setSideOpen, presentation: "sheet" }))
       : useDrawer(() => ({ open: sideOpen(), onOpenChange: setSideOpen, side: "end" }));
     onCleanup(overlay.bindTrigger(props.trigger));
-    const pane = props.pane;
     const hold = (column: HTMLElement) => {
+      let pane = props.pane;
+      let waiting = asleepAround(pane);
       column.append(...pane.childNodes);
+      sideHeld = true;
+      // its island drew the column anew: the dialog holds the new one, as the person left the one before
+      createRenderEffect(() => {
+        const next = props.pane;
+        if (next === pane) return;
+        const keep = leftIn(column, waiting);
+        if (pane.isConnected) pane.append(...column.childNodes);
+        pane = next;
+        waiting = asleepAround(pane);
+        column.replaceChildren(...pane.childNodes);
+        keep();
+      });
       onCleanup(() => {
         const held = sideFocus;
         sideFocus = null;
+        sideHeld = false;
+        queueMicrotask(present);
         if (!pane.isConnected) return;
         pane.append(...column.childNodes);
-        if (held instanceof HTMLElement && pane.contains(held)) requestAnimationFrame(() => held.focus({ preventScroll: true }));
+        if (!held) return;
+        // the focus stays where it was in the column; one on the dialog's own × goes to the column's first control
+        const next = pane.contains(held) ? held : [...pane.querySelectorAll(focusable)].find(shown);
+        if (next instanceof HTMLElement) requestAnimationFrame(() => next.focus({ preventScroll: true }));
       });
     };
     return (
@@ -223,8 +346,9 @@ const Parts = (props: {
         class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
         data-k2-part="Drawer"
         data-k2-side=""
-        aria-label={pane.getAttribute("aria-label") ?? undefined}
-        style={custom({ "--k2-drawer-w": pane.style.getPropertyValue("--k2-pane-w") || undefined })}
+        aria-label={props.pane.getAttribute("aria-label") ?? undefined}
+        style={custom({ "--k2-drawer-w": props.pane.style.getPropertyValue("--k2-pane-w") || undefined })}
+        finalFocus={() => openerOf(props.pane, props.trigger)}
         backdrop={{ class: "k2-backdrop" }}
       >
         <Show when={props.sheet}>
@@ -252,10 +376,14 @@ const Parts = (props: {
           <Navigation sheet />
         </Show>
       </Show>
-      <Show when={side()} keyed>
+      <Show when={side()}>
         {(column) => (
-          <Show when={sheet()} fallback={<Side pane={column.pane} trigger={column.trigger} />}>
-            <Side pane={column.pane} trigger={column.trigger} sheet />
+          <Show when={column().trigger} keyed>
+            {(trigger) => (
+              <Show when={sideSheet()} fallback={<Side pane={column().pane} trigger={trigger} />}>
+                <Side pane={column().pane} trigger={trigger} sheet />
+              </Show>
+            )}
           </Show>
         )}
       </Show>
@@ -277,6 +405,8 @@ type GripPlace = Pick<GripOptions, "measure" | "observe" | "rest"> & {
   value: () => number;
   /** Gives the column `px`; returns the width it got where a neighbour's limits gave it less. */
   write: (px: number) => number | undefined;
+  /** Puts the column back to its default. */
+  back?: () => void;
   /** Puts both columns of a grip between two widths back to their defaults; returns the first one's. */
   reset?: () => number;
   /** The least the column can take where a neighbour's limits ask more than its own minimum. */
@@ -289,8 +419,21 @@ type GripPlace = Pick<GripOptions, "measure" | "observe" | "rest"> & {
 
 const pixels = (value: string | null | undefined) => Number.parseFloat(value ?? "") || 0;
 /** How much `element` can give: its rendered width above its own minimum. */
-const slackOf = (element: Element) =>
-  Math.max(0, element.getBoundingClientRect().width - (Number.parseFloat(getComputedStyle(element).minWidth) || 0));
+const slackOf = (element: Element) => Math.max(0, element.getBoundingClientRect().width - leastOf(element));
+/** The least width of a column, which the stylesheet holds it at. */
+const leastOf = (element: Element) => pixels(getComputedStyle(element).minWidth);
+/**
+ * What the columns of client components need beside each other, with their lines: the server did not draw them, so the
+ * room it names for its columns (`data-k2-room`) is without them.
+ */
+const unsent = (workspace: HTMLElement) => {
+  const split = [...workspace.querySelectorAll<HTMLElement>(":scope > .k2-ws-main .k2-split")].find((each) => !each.closest(".k2-pane"));
+  const columns = split ? columnsOf(split) : [];
+  const late = columns.filter((column) => column.parentElement?.matches("solid-client"));
+  // one line less than columns, as many as the server counted for those it drew
+  const lines = late.length - (late.length === columns.length ? 1 : 0);
+  return late.length === 0 ? 0 : late.reduce((sum, column) => sum + leastOf(column), lines);
+};
 /** A width the page keeps in a custom property of `element`. */
 const property = (element: HTMLElement, name: string) => ({
   value: () => pixels(element.style.getPropertyValue(name)),
@@ -299,46 +442,39 @@ const property = (element: HTMLElement, name: string) => ({
     return undefined;
   },
 });
-/** A pane's width as it stands, with the line before it where it has one (v2.css). */
-const standing = (pane: Element) =>
-  pane.getBoundingClientRect().width + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
 /** Where the page keeps a pane's width, if it does: the kept width follows, or is forgotten (`null`). */
-const keep = (pane: HTMLElement, px: number | null) => {
-  const key = pane.dataset.k2WidthKey;
-  if (key) writeWidthCookie(key, Number(pane.dataset.k2WidthIndex), px);
+const keep = (pane: HTMLElement | undefined, px: number | null) => {
+  const kept = pane && keptAt(pane);
+  if (kept) writeWidthCookie(kept.key, kept.index, px);
 };
+/** The most a pane may take where the page keeps its width. */
+const most = (pane: HTMLElement | undefined) => (pane && keptAt(pane)?.max) || Number.POSITIVE_INFINITY;
 /**
  * The grip between two panes with widths moves the line between them: one grows as the other gives way, each within
  * its limits, on whole pixels, and no other column changes (#5387). The grip says the first pane's width.
  */
 const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element[]): GripPlace => {
-  const first = property(left, "--k2-pane-w");
-  const second = property(right, "--k2-pane-w");
   // its minimum as the grip counts it: a pane after a line stands at its minimum without the line (v2.css)
-  const least = (pane: HTMLElement) =>
-    pixels(pane.style.getPropertyValue("--k2-pane-min")) + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
-  const most = (pane: HTMLElement) =>
-    pane.dataset.k2WidthKey ? pixels(pane.dataset.k2WidthMax) || Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
+  const least = (pane: HTMLElement) => pixels(pane.style.getPropertyValue("--k2-pane-min")) + lineOf(pane);
   const both = () => Math.round(standing(left) + standing(right));
   // the first pane goes down to its minimum, or as far as the second can grow
   const min = () => Math.max(least(left), both() - most(right));
   return {
-    value: first.value,
+    value: property(left, "--k2-pane-w").value,
     min,
     write: (px) => {
       const next = Math.round(Math.min(Math.max(px, min()), most(left), both() - least(right)));
       const rest = both() - next;
-      first.write(next);
-      second.write(rest);
+      moveTo(left, next);
+      moveTo(right, rest);
       keep(right, rest);
       return next;
     },
     reset: () => {
-      const px = pixels(left.dataset.k2WidthDefault);
-      first.write(px);
-      second.write(pixels(right.dataset.k2WidthDefault));
+      moveTo(left, undefined);
+      moveTo(right, undefined);
       keep(right, null);
-      return px;
+      return pixels(left.dataset.k2WidthDefault);
     },
     retained: left,
     direction: 1,
@@ -355,16 +491,16 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   const seam = grip.parentElement;
   const row = seam?.parentElement;
   if (!seam || !row) return undefined;
-  const observe = () => [row, ...row.children];
-  const before = seam.previousElementSibling;
-  const after = seam.nextElementSibling;
+  const observe = () => [row, ...boxesOf(row)];
+  const before = columnBeside(seam, "before");
+  const after = columnBeside(seam, "after");
   // the sidebar's grip: it leaves every column its minimum (the room the workspace names)
-  if (before instanceof HTMLElement && before.classList.contains("k2-ws-side"))
+  if (before?.classList.contains("k2-ws-side"))
     return {
       ...property(row, "--k2-ws-side"),
       direction: 1,
       measure: () => {
-        const max = row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset);
+        const max = row.clientWidth - pixels(row.dataset.k2Room) - unsent(row) + pixels(grip.dataset.reset);
         const now = before.getBoundingClientRect().width;
         return now ? { now, max } : undefined;
       },
@@ -375,19 +511,20 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   // a seam of a split: the pane on its right moves it if it has a width, else the pane on its left
   const moving = seamPane(seam);
   if (!moving) return undefined;
-  const width = property(moving, "--k2-pane-w");
   const narrow = moving.style.getPropertyValue("--k2-pane-narrow") !== "";
   return {
-    value: width.value,
+    value: property(moving, "--k2-pane-w").value,
     write: (px) => {
       moving.removeAttribute("data-narrow");
-      return width.write(px);
+      moveTo(moving, px);
+      return undefined;
     },
+    back: () => moveTo(moving, undefined),
     rest: narrow
       ? {
           on: () => moving.hasAttribute("data-narrow"),
           back: () => {
-            width.write(pixels(grip.dataset.reset));
+            moveTo(moving, undefined);
             moving.setAttribute("data-narrow", "");
           },
         }
@@ -395,13 +532,11 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     retained: moving,
     direction: moving === after ? -1 : 1,
     measure: () => {
-      const rendered = moving.getBoundingClientRect().width;
-      if (!rendered) return undefined;
-      // a fixed pane after a line includes it in its width (v2.css)
-      const now = rendered + (moving.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
+      const now = standing(moving);
+      if (!now) return undefined;
       // the flexible panes beside it give way down to their minimum (a pane with a width keeps it)
       let slack = 0;
-      for (const other of row.children) if (other.matches(".k2-pane:not([data-width])")) slack += slackOf(other);
+      for (const other of columnsOf(row)) if (other.matches(".k2-pane:not([data-width])")) slack += slackOf(other);
       return { now, max: now + slack };
     },
     observe,
@@ -441,8 +576,12 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       grip.removeEventListener("pointerdown", handle.onPointerDown);
       grip.removeEventListener("keydown", handle.onKeyDown);
       grip.removeEventListener("dblclick", handle.onDblClick);
+      // a drag that ends because its column left: the grip stays and stands for the next one
+      grip.removeAttribute("data-dragging");
     });
-    return { press: handle.onPointerDown, key: handle.onKeyDown, click, stop: dispose };
+    const line = grip.parentElement;
+    const columns = line ? [seamPane(line), columnBeside(line, "before"), columnBeside(line, "after")] : [];
+    return { press: handle.onPointerDown, key: handle.onKeyDown, click, columns, stop: dispose };
   });
 };
 
@@ -466,13 +605,10 @@ const placeOptions = (grip: HTMLElement, place: GripPlace): GripOptions => {
       return place.value();
     },
     onChange: (px) => {
-      const retained = place.retained;
-      const key = retained?.dataset.k2WidthKey;
-      const max = Number(retained?.dataset.k2WidthMax);
-      const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+      const next = Math.min(px, Math.max(pixels(grip.getAttribute("aria-valuemin")), most(place.retained)));
       const got = place.write(next) ?? next;
       setValue(got);
-      if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), got);
+      keep(place.retained, got);
     },
     // where the width is kept: back to the default, and the kept width is forgotten; elsewhere Enter puts the default
     // back within the room there is
@@ -480,16 +616,14 @@ const placeOptions = (grip: HTMLElement, place: GripPlace): GripOptions => {
       ? () => {
           const px = place.reset?.() ?? 0;
           setValue(px);
-          const key = place.retained?.dataset.k2WidthKey;
-          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+          keep(place.retained, null);
         }
-      : place.retained?.dataset.k2WidthKey
+      : place.retained && keptAt(place.retained)
         ? () => {
             const px = pixels(grip.dataset.reset);
             setValue(px);
-            place.write(px);
-            const key = place.retained?.dataset.k2WidthKey;
-            if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+            place.back?.();
+            keep(place.retained, null);
           }
         : undefined,
     // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
@@ -500,17 +634,13 @@ const placeOptions = (grip: HTMLElement, place: GripPlace): GripOptions => {
       back: () => {
         place.rest?.back();
         setValue(place.value());
-        const key = place.retained?.dataset.k2WidthKey;
-        if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+        keep(place.retained, null);
       },
     },
     direction: () => place.direction,
     measure: (element) => {
       const measured = place.measure(element);
-      const max = Number(place.retained?.dataset.k2WidthMax);
-      return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
-        ? { ...measured, max: Math.min(measured.max, max) }
-        : measured;
+      return measured && { ...measured, max: Math.min(measured.max, most(place.retained)) };
     },
     observe: place.observe,
     collapse: workspace
@@ -532,7 +662,7 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   const toggle = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined;
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side") ?? undefined;
   let setDrawer: (next: (was: boolean) => boolean) => void = () => {};
-  let openSide: (pane: HTMLElement, trigger: HTMLElement) => void = () => {};
+  let openSide: Live["openSide"] = () => {};
   const stop = render(
     () => (
       <Parts
@@ -550,7 +680,7 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   return {
     bindGrip,
     openDrawer: () => setDrawer(() => true),
-    openSide: (pane, trigger) => openSide(pane, trigger),
+    openSide: (split, around, trigger) => openSide(split, around, trigger),
     // a question or a toast after `stop` finds no dialog or toaster: it is not asked (false) and not shown
     ask: (options) => {
       const ask: unknown = Reflect.get(host, confirmKey);

@@ -33,9 +33,12 @@ import { aiMemories } from "./memories";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
+import { aiModelAccess } from "./model-access";
+import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import type { AiStreamEvent } from "./protocol";
 import { AI_SEPARATE_DRAFT_HEADERS, buildBlocksFromMessages } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";
+import { AiQuotaError } from "./quotas";
 import { aiQuoteModelText } from "./quote-markers";
 import { aiResourceMarker } from "./resource-markers";
 import { __aiRoutesTest, aiRoutes } from "./routes";
@@ -708,6 +711,32 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
+  test("a file of a chat with a name outside Latin-1 is downloaded under this name", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const token = await createTestSession(userId);
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const bytes = new TextEncoder().encode("%PDF-1.4 made-up offer");
+      const form = new FormData();
+      form.set("file", new File([bytes], "Offer – March 📄.pdf", { type: "application/pdf" }));
+      const uploaded = await aiRoutes.request(`/conversations/${chat.shortId}/files`, { method: "POST", headers, body: form });
+      expect(uploaded.status).toBe(200);
+      const { file } = await uploaded.json();
+      const download = await aiRoutes.request(`/conversations/${chat.shortId}/files/content?path=${encodeURIComponent(file.path)}`, {
+        headers,
+      });
+      expect(download.status).toBe(200);
+      expect(download.headers.get("Content-Disposition")).toBe(
+        `attachment; filename="Offer _ March __.pdf"; filename*=UTF-8''Offer%20%E2%80%93%20March%20%F0%9F%93%84.pdf`,
+      );
+      expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
   test("image upload API sanitizes stored bytes and reports malformed images as 422", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
@@ -1066,6 +1095,592 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
+  test("a used-up budget refuses a retry in the person's language", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
+    const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(new AiQuotaError("quota_exhausted", "Limit reached."));
+    try {
+      const first = await aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "test-model",
+        userMessage: { role: "user", content: [{ type: "text", text: "Retry me" }] },
+        runConfig: { kind: "chat", input: "Retry me", toolSource: { kind: "none" } },
+      });
+      await sql`UPDATE ai.turns SET status='failed' WHERE id=${first.turn.id}::uuid`;
+      const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${await createTestSession(userId)}`,
+          "Content-Type": "application/json",
+          "Accept-Language": "de",
+        },
+        body: "{}",
+      });
+      expect(response.status).toBe(429);
+      expect(await response.json()).toMatchObject({
+        code: "quota_exhausted",
+        message: expect.stringContaining("Das KI-Kontingent für diesen Zeitraum ist aufgebraucht."),
+      });
+    } finally {
+      submit.mockRestore();
+      model.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test("a draft names the file that changed, and the queued message keeps its own copy", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const path = "/files/receipt.txt";
+    const id = crypto.randomUUID();
+    const content = [
+      { type: "text" as const, text: "Check it" },
+      { type: "file" as const, path, mediaType: "text/plain", size: 6, version: 1 },
+    ];
+    try {
+      await sql`INSERT INTO ai.files(conversation_id, path, bytes, media_type, size, origin)
+        VALUES (${chat.id}::uuid, ${path}, ${new TextEncoder().encode("before")}, 'text/plain', 6, 'user')`;
+      await enqueueChatMessage(
+        id,
+        {
+          conversationId: chat.id,
+          modelId: "test-model",
+          userMessage: { role: "user", content: [{ type: "text", text: "Check it" }] },
+          runConfig: {
+            kind: "chat",
+            input: "Check it",
+            toolSource: { kind: "none" },
+            writerOrigin: { kind: "person", id: userId },
+            files: {
+              attached: [{ path, mediaType: "text/plain", size: 6, version: 1, origin: "user", updatedAt: "2026-01-01T00:00:00.000Z" }],
+              available: [],
+              total: 0,
+            },
+          },
+        },
+        content,
+      );
+      await sql`UPDATE ai.files SET bytes=${new TextEncoder().encode("after!")}, version=2 WHERE conversation_id=${chat.id}::uuid`;
+      const token = await createTestSession(userId);
+      for (const [locale, message] of [
+        ["en", `The file “${path}” was changed or deleted in the meantime.`],
+        ["de", `Die Datei „${path}“ wurde inzwischen geändert oder gelöscht.`],
+      ] as const) {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}/draft`, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+          body: JSON.stringify({ expectedRevision: 0, content }),
+        });
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ code: "draft_file_changed", message });
+      }
+      const [kept] = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.queued_message_files WHERE message_id=${id}::uuid`;
+      expect(new TextDecoder().decode(kept!.bytes)).toBe("before");
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  // The draft only names a file, so the copy of the message goes only while the chat still has the same file.
+  for (const [name, change] of [
+    [
+      "the draft holds the same content already, and the file was changed",
+      async (chatId: string, path: string, saveDraft: () => Promise<number>) => {
+        await sql`UPDATE ai.files SET bytes=${new TextEncoder().encode("after!")}, version=version+1 WHERE conversation_id=${chatId}::uuid AND path=${path}`;
+        // The draft holds this content already, so saving it again does not look at its files.
+        expect(await saveDraft()).toBe(200);
+      },
+    ],
+    [
+      "another window replaced the file after the draft was saved",
+      async (chatId: string, path: string) => {
+        await aiFileStore.remove({ conversationId: chatId, path });
+        // A new file at the same path starts at the first version again, here also with the same size.
+        await aiFileStore.createUserUpload({
+          conversationId: chatId,
+          path,
+          bytes: new TextEncoder().encode("after!"),
+          mediaType: "text/plain",
+        });
+      },
+    ],
+    [
+      "the same content came back as another type of file",
+      async (chatId: string, path: string) => {
+        await aiFileStore.remove({ conversationId: chatId, path });
+        await aiFileStore.createUserUpload({
+          conversationId: chatId,
+          path,
+          bytes: new TextEncoder().encode("before"),
+          mediaType: "text/markdown",
+        });
+      },
+    ],
+  ] as const)
+    test(`Edit leaves a queued message with its file in the queue: ${name}`, async () => {
+      const userId = await insertUser();
+      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const path = "/receipt.txt";
+      const [id, unchanged] = [crypto.randomUUID(), crypto.randomUUID()];
+      try {
+        const file = { path, mediaType: "text/plain", size: 6, version: 1 };
+        const content = [
+          { type: "text" as const, text: "Check it" },
+          { type: "file" as const, ...file },
+        ];
+        await aiFileStore.createUserUpload({
+          conversationId: chat.id,
+          path,
+          bytes: new TextEncoder().encode("before"),
+          mediaType: "text/plain",
+        });
+        for (const messageId of [id, unchanged])
+          await enqueueChatMessage(
+            messageId,
+            {
+              conversationId: chat.id,
+              modelId: "test-model",
+              userMessage: { role: "user", content: [{ type: "text", text: "Check it" }] },
+              runConfig: {
+                kind: "chat",
+                input: "Check it",
+                toolSource: { kind: "none" },
+                writerOrigin: { kind: "person", id: userId },
+                files: { attached: [{ ...file, origin: "user", updatedAt: "2026-01-01T00:00:00.000Z" }], available: [], total: 0 },
+              },
+            },
+            content,
+          );
+        // The person stopped the chat, so its queue waits while the test changes it.
+        await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chat.id}::uuid`;
+        const token = await createTestSession(userId);
+        const request = (route: string, method: string, locale: string, body?: unknown) =>
+          aiRoutes.request(`/conversations/${chat.shortId}/${route}`, {
+            method,
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+        const saveDraft = async () => {
+          const current = await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId });
+          return (await request("draft", "PUT", "en", { expectedRevision: current!.draft.revision, content })).status;
+        };
+        const edit = async (messageId: string, locale: string) => {
+          const current = await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId });
+          return request(`queue/${messageId}?for=edit&draftRevision=${current!.draft.revision}`, "DELETE", locale);
+        };
+        const copies = async () =>
+          (await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.queued_message_files WHERE message_id=${id}::uuid`).map((row) =>
+            new TextDecoder().decode(row.bytes),
+          );
+
+        expect(await saveDraft()).toBe(200);
+        // While the chat has the file, Edit takes a message out.
+        expect((await edit(unchanged, "en")).status).toBe(200);
+        await change(chat.id, path, saveDraft);
+        for (const [locale, message] of [
+          ["en", `The file “${path}” was changed or deleted in the meantime.`],
+          ["de", `Die Datei „${path}“ wurde inzwischen geändert oder gelöscht.`],
+        ] as const) {
+          const refused = await edit(id, locale);
+          expect(refused.status).toBe(400);
+          expect(await refused.json()).toMatchObject({ code: "draft_file_changed", message });
+        }
+        expect(await copies()).toEqual(["before"]);
+        const queued = await listQueuedMessages(chat.id, { userId, authority: null, locale: "en" });
+        expect(queued).toMatchObject([{ id, state: "pending", text: "Check it" }]);
+        // Remove needs no file: the person wants the message gone.
+        expect((await request(`queue/${id}`, "DELETE", "en")).status).toBe(200);
+        expect(await copies()).toEqual([]);
+      } finally {
+        await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      }
+    });
+
+  test("with two windows, Edit moves a message into the draft in one step, as it is now", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const id = crypto.randomUUID();
+    const quote = { messageId: "Ans001", from: "assistant" as const, text: "The open amount is 300 €." };
+    const text = (text: string) => ({ type: "text" as const, text });
+    try {
+      await enqueueChatMessage(
+        id,
+        {
+          conversationId: chat.id,
+          modelId: "test-model",
+          userMessage: { role: "user", content: [text("Check it"), text(aiQuoteModelText(quote))] },
+          runConfig: {
+            kind: "chat",
+            input: "Check it",
+            toolSource: { kind: "none" },
+            writerOrigin: { kind: "person", id: userId },
+            quotes: [quote],
+          },
+        },
+        [text("Check it"), { type: "quote", ...quote }],
+      );
+      await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chat.id}::uuid`;
+      const token = await createTestSession(userId);
+      const request = (route: string, method: string, locale = "en", body?: unknown) =>
+        aiRoutes.request(`/conversations/${chat.shortId}/${route}`, {
+          method,
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      const draft = async () => (await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId }))!.draft;
+      const edit = (revision: number, locale = "en") => request(`queue/${id}?for=edit&draftRevision=${revision}`, "DELETE", locale);
+      const waiting = async () => (await listQueuedMessages(chat.id, { userId })).map(({ text }) => text);
+
+      // The other window writes a draft that this one has not seen: nothing changes.
+      const seen = chat.draft.revision;
+      const other = { expectedRevision: seen, content: [text("From the other window")] };
+      expect((await request("draft", "PUT", "en", other)).status).toBe(200);
+      for (const [locale, message] of [
+        ["en", "The draft was changed in another window."],
+        ["de", "Der Entwurf wurde in einem anderen Fenster geändert."],
+      ] as const) {
+        const refused = await edit(seen, locale);
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: "draft_changed", message });
+      }
+      expect(await draft()).toMatchObject({ content: other.content });
+      expect(await waiting()).toEqual(["Check it"]);
+
+      // The other window changes the queued message: the draft gets the new words with the quote, and the queue keeps none.
+      expect((await request(`queue/${id}`, "PATCH", "en", { text: "Check both" })).status).toBe(200);
+      const moved = await edit((await draft()).revision);
+      expect(moved.status).toBe(200);
+      expect(await moved.json()).toEqual({ ok: true, draft: await draft() });
+      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
+      expect(await waiting()).toEqual([]);
+
+      // The other window still shows the message in the queue: its late Edit brings no second copy.
+      expect((await edit((await draft()).revision)).status).toBe(404);
+      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
+
+      // A move always names the draft.
+      for (const query of ["for=edit", "draftRevision=1"]) expect((await request(`queue/${id}?${query}`, "DELETE")).status).toBe(400);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test.each(["before the request", "while the request runs"])(
+    "with two windows, answering again never deletes what the older one does not show: %s",
+    async (moment) => {
+      const userId = await insertUser();
+      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
+      let whileItRuns: (() => Promise<unknown>) | null = null;
+      const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) => {
+        await whileItRuns?.();
+        return aiConversations.submitChatTurn({
+          conversationId: input.conversationId,
+          modelId: "test-model",
+          userMessage: input.userMessage,
+          truncateFromSeq: input.truncateFromSeq,
+          newestSeenMessageId: input.newestSeenMessageId,
+          runConfig: { kind: "chat", input: input.input, actor: input.actor, toolSource: { kind: "none" } },
+        });
+      });
+      const exchange = async (text: string) => {
+        const question = await aiConversations.submitChatTurn({
+          conversationId: chat.id,
+          modelId: "test-model",
+          userMessage: { role: "user", content: [{ type: "text", text }] },
+          runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+        });
+        await aiConversations.createSessionStore({ conversationId: chat.id, turnId: question.turn.id }).append({
+          role: "assistant",
+          content: [{ type: "text", text: `Answer to ${text}` }],
+          stopReason: "stop",
+          usage: { input: 1, output: 1, total: 2 },
+        });
+        await sql`UPDATE ai.turns SET status='failed', completed_at=now() WHERE id=${question.turn.id}::uuid`;
+        return { question: question.message, answer: (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)! };
+      };
+      try {
+        const first = await exchange("First");
+        const token = await createTestSession(userId);
+        const retry = (messageId: string, newestMessageId: string | undefined, locale = "en") =>
+          aiRoutes.request(`/conversations/${chat.shortId}/messages/${messageId}/retry`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+            body: JSON.stringify({ newestMessageId }),
+          });
+        const other = () => exchange("Second");
+        if (moment === "before the request") await other();
+        else whileItRuns = other;
+        for (const [locale, message] of [
+          ["en", "This chat has newer messages. They stay, and this message was not answered again."],
+          ["de", "In diesem Chat gibt es neuere Nachrichten. Sie bleiben, und diese Nachricht wurde nicht neu beantwortet."],
+        ] as const) {
+          const refused = await retry(first.question.shortId, first.answer.shortId, locale);
+          whileItRuns = null;
+          expect(refused.status).toBe(409);
+          expect(await refused.json()).toMatchObject({ code: "chat_changed", message });
+          expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(4);
+        }
+        // The submit above is replaced: the real preparation hands the newest message on to the store, too.
+        const settings = spyOn(aiSettings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture());
+        try {
+          const prepared = await aiRuntime.prepareAiChatTurn({
+            conversationId: chat.id,
+            input: "First",
+            userMessage: { role: "user", content: [{ type: "text", text: "First" }] },
+            model: { id: "chat" },
+            truncateFromSeq: first.question.seq,
+            newestSeenMessageId: first.answer.id,
+          });
+          await expect(aiConversations.submitChatTurn(prepared)).rejects.toMatchObject({ code: "chat_changed" });
+        } finally {
+          settings.mockRestore();
+        }
+        expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(4);
+        // A window that missed only the rest of the same answer, or a note that another chat is done, goes on.
+        const messages = await aiConversations.listMessages({ conversationId: chat.id });
+        const second = messages[2]!;
+        await aiConversations
+          .createSessionStore({ conversationId: chat.id })
+          .append({ role: "assistant", content: [], stopReason: "stop", usage: { input: 0, output: 0, total: 0 } });
+        const note = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
+        await sql`UPDATE ai.messages SET loop_id=NULL, meta='{"chatDone":{}}'::jsonb WHERE id=${note.id}::uuid`;
+        const answered = await retry(second.shortId, second.shortId);
+        expect(answered.status).toBe(201);
+        const { message: again } = (await answered.json()) as { message: { id: string } };
+        await sql`UPDATE ai.turns SET status='completed', completed_at=now() WHERE conversation_id=${chat.id}::uuid`;
+        // The other window had the message answered again: the one that this window shows is gone.
+        const gone = await retry(second.shortId, second.shortId);
+        expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([409, "chat_changed"]);
+        // Other callers name no message and go on as before.
+        expect((await retry(again.id, undefined)).status).toBe(201);
+      } finally {
+        submit.mockRestore();
+        model.mockRestore();
+        await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      }
+    },
+  );
+
+  test.each([
+    "an instruction to the same answer",
+    "an instruction to the same answer, which then waits for the person",
+    "a newer answer that waits for the person",
+  ])("a retry leaves alone what another window added: %s", async (added) => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const submit = (text: string) =>
+      aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "test-model",
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+      });
+    const answer = (turnId: string, text: string) =>
+      aiConversations.createSessionStore({ conversationId: chat.id, turnId }).append({
+        role: "assistant",
+        content: [{ type: "text", text }],
+        stopReason: "stop",
+        usage: { input: 1, output: 1, total: 2 },
+      });
+    let whileItRuns = async () => {};
+    // Between reading the chat and ending an answer, the route asks for the model.
+    const model = spyOn(assistantModels, "selectAssistantAiModel").mockImplementation(async () => {
+      await whileItRuns();
+      return { id: "test-model" };
+    });
+    try {
+      const first = await submit("First");
+      await answer(first.turn.id, "Answer");
+      const newest = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
+      const instruct = async (status: "running" | "waiting_for_action") => {
+        const turn = { conversationId: chat.id, turnId: first.turn.id };
+        const { actor } = userResourceContext({ type: "user", userId });
+        const input = { clientRequestId: "other-window", text: "Only for May", signedInSession: true, actor };
+        expect(await aiConversations.enqueueTurnSteer({ ...turn, ...input })).toMatchObject({ ok: true });
+        await sql`UPDATE ai.turns SET status='running', lease_owner='worker', lease_expires_at=now() + interval '1 minute'
+            WHERE id=${first.turn.id}::uuid`;
+        expect(await aiConversations.takePendingTurnSteers({ ...turn, leaseOwner: "worker" })).toHaveLength(1);
+        await answer(first.turn.id, "Answer for May");
+        await sql`UPDATE ai.turns SET status=${status}, lease_owner=NULL, lease_expires_at=NULL WHERE id=${first.turn.id}::uuid`;
+      };
+      let waiting: string | null = null;
+      const later = (run: () => Promise<void>) => {
+        whileItRuns = async () => {
+          whileItRuns = async () => {};
+          await run();
+        };
+      };
+      if (added === "an instruction to the same answer") await instruct("running");
+      if (added === "an instruction to the same answer, which then waits for the person") {
+        waiting = first.turn.id;
+        // It waits already when the person presses "Try again", and goes on while the model is chosen.
+        await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${first.turn.id}::uuid`;
+        later(() => instruct("waiting_for_action"));
+      } else await sql`UPDATE ai.turns SET status='failed', completed_at=now() WHERE id=${first.turn.id}::uuid`;
+      if (added === "a newer answer that waits for the person")
+        later(async () => {
+          waiting = (await submit("Second")).turn.id;
+          await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${waiting}::uuid`;
+        });
+      const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ newestMessageId: newest.shortId }),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "chat_changed" });
+      expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(added.startsWith("an instruction") ? 4 : 3);
+      if (waiting)
+        expect(await aiConversations.getTurn({ conversationId: chat.id, turnId: waiting })).toMatchObject({
+          status: "waiting_for_action",
+        });
+      // The store compares once more, right before it deletes.
+      else
+        await expect(
+          aiConversations.submitChatTurn({
+            conversationId: chat.id,
+            modelId: "test-model",
+            userMessage: { role: "user", content: [{ type: "text", text: "First" }] },
+            truncateFromSeq: first.message.seq,
+            newestSeenMessageId: newest.id,
+            runConfig: { kind: "chat", input: "First", toolSource: { kind: "none" } },
+          }),
+        ).rejects.toMatchObject({ code: "chat_changed" });
+    } finally {
+      model.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  // The chat shows these words where the person pressed "Try again".
+  const unusable = {
+    en: "This chat may no longer use its model or apps. Choose another model or ask your administrator.",
+    de: "Dieser Chat darf sein Modell oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.",
+  };
+  const gone = {
+    en: "This message can no longer be answered again. Send it as a new message.",
+    de: "Diese Nachricht lässt sich nicht mehr neu beantworten. Sende sie als neue Nachricht.",
+  };
+  type Refused = {
+    chatId: string;
+    messageId: string;
+    turnId: string;
+    settings: { profiles?: ReturnType<typeof aiModelFixture>[]; enabled?: boolean };
+  };
+  for (const [name, arrange, status, words] of [
+    [
+      "the chosen model was switched off",
+      async ({ settings }: Refused) => {
+        settings.profiles = [aiModelFixture({ enabled: false })];
+      },
+      400,
+      unusable,
+    ],
+    [
+      "AI was switched off",
+      async ({ settings }: Refused) => {
+        settings.enabled = false;
+      },
+      409,
+      unusable,
+    ],
+    [
+      "another window had it answered again",
+      async ({ messageId }: Refused) => {
+        await sql`DELETE FROM ai.messages WHERE id=${messageId}::uuid`;
+      },
+      400,
+      gone,
+    ],
+    [
+      "it was summarized",
+      async ({ messageId }: Refused) => {
+        await sql`UPDATE ai.messages SET compacted_at=now() WHERE id=${messageId}::uuid`;
+      },
+      400,
+      gone,
+    ],
+    [
+      "the chat was archived",
+      async ({ chatId }: Refused) => {
+        await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${chatId}::uuid`;
+      },
+      404,
+      { en: "This chat is no longer available.", de: "Dieser Chat ist nicht mehr verfügbar." },
+    ],
+    [
+      "the person stopped the chat, and an automation wrote the message",
+      async ({ chatId, turnId }: Refused) => {
+        const writer = JSON.stringify({ writerOrigin: { kind: "automation", id: crypto.randomUUID() } });
+        await sql`UPDATE ai.turns SET run_config = run_config || ${writer}::text::jsonb WHERE id=${turnId}::uuid`;
+        await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chatId}::uuid`;
+      },
+      409,
+      {
+        en: "This chat was stopped. Send a message to go on.",
+        de: "Dieser Chat wurde gestoppt. Mit deiner nächsten Nachricht geht er weiter.",
+      },
+    ],
+  ] as const)
+    test(`a retry is refused in the person's language: ${name}`, async () => {
+      const userId = await insertUser();
+      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const settings: Refused["settings"] = {};
+      const read = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () => aiSettingsFixture(settings));
+      const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
+      const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) =>
+        aiConversations.submitChatTurn({
+          conversationId: input.conversationId,
+          modelId: "chat",
+          userMessage: input.userMessage,
+          truncateFromSeq: input.truncateFromSeq,
+          runConfig: {
+            kind: "chat",
+            input: input.input,
+            actor: input.actor,
+            writerOrigin: input.writerOrigin,
+            toolSource: { kind: "none" },
+          },
+        }),
+      );
+      try {
+        const first = await aiConversations.submitChatTurn({
+          conversationId: chat.id,
+          modelId: "chat",
+          userMessage: { role: "user", content: [{ type: "text", text: "Retry me" }] },
+          runConfig: { kind: "chat", input: "Retry me", toolSource: { kind: "none" } },
+        });
+        await sql`UPDATE ai.turns SET status='failed' WHERE id=${first.turn.id}::uuid`;
+        await arrange({ chatId: chat.id, messageId: first.message.id, turnId: first.turn.id, settings });
+        const token = await createTestSession(userId);
+        for (const locale of ["en", "de"] as const) {
+          const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+            body: JSON.stringify({ model: { id: "chat" } }),
+          });
+          expect(await response.json()).toMatchObject({ message: words[locale] });
+          expect(response.status).toBe(status);
+        }
+        // No answer started.
+        expect(await sql`SELECT id FROM ai.turns WHERE conversation_id=${chat.id}::uuid`).toHaveLength(1);
+      } finally {
+        submit.mockRestore();
+        access.mockRestore();
+        read.mockRestore();
+        await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      }
+    });
+
   test.each([false, true])("retry with a waiting queue returns queue_waiting without a Stop hold (Send now: %p)", async (sendNow) => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
@@ -1102,13 +1717,22 @@ suite("global AI conversation boundaries", () => {
         await sql`UPDATE ai.queued_messages SET send_requested_at=now(),interrupted_turn_id=${first.turn.id}::uuid
           WHERE conversation_id=${chat.id}::uuid`;
       }
-      const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
-        body: "{}",
-      });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: "queue_waiting" });
+      const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
+      const retry = (locale: string) =>
+        aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
+          method: "POST",
+          headers: { ...headers, "Accept-Language": locale },
+          body: "{}",
+        });
+      // The chat shows the reason at the button, so it comes in the person's language.
+      for (const [locale, message] of [
+        ["en", "Other messages are waiting in this chat. Send or remove them first."],
+        ["de", "In diesem Chat warten noch andere Nachrichten. Sende oder entferne sie zuerst."],
+      ] as const) {
+        const response = await retry(locale);
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ code: "queue_waiting", message });
+      }
       expect(await aiConversations.getTurn({ conversationId: chat.id, turnId: first.turn.id })).toMatchObject({
         status: "aborted",
         cancellationReason: "retry",
@@ -1157,7 +1781,10 @@ suite("global AI conversation boundaries", () => {
       });
       expect(submit).toHaveBeenCalledTimes(1);
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: "CONFLICT", message: "Conversation not found." });
+      expect(await response.json()).toMatchObject({
+        code: "CONFLICT",
+        message: operation === "turns" ? "Conversation not found." : "This chat is no longer available.",
+      });
     } finally {
       submit.mockRestore();
       model.mockRestore();

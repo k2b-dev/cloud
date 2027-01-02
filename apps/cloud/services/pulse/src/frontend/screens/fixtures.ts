@@ -577,7 +577,7 @@ export const manySources = (count: number): PulseSource[] =>
     fixtureSource({ id: `n${String(index).padStart(7, "0")}`, name: `Quelle ${index + 1}`, seriesCount: index * 7 }),
   );
 
-/** Who works in the first base: two admins, three who write, one group that reads. */
+/** Who works in the first base: two admins, three who write, a group and everyone signed in who read, an agent that writes. */
 export const fixtureAccess: AccessEntry[] = [
   {
     id: "00000000-0000-4000-8000-0000000000b1",
@@ -620,5 +620,18 @@ export const fixtureAccess: AccessEntry[] = [
     permission: "read",
     createdAt: "2026-09-06T08:00:00.000Z",
     displayName: "Werkstatt-Team",
+  },
+  {
+    id: "00000000-0000-4000-8000-0000000000b7",
+    principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-0000000000b7" },
+    permission: "write",
+    createdAt: "2026-09-07T08:00:00.000Z",
+    displayName: "Messwerte-Agent",
+  },
+  {
+    id: "00000000-0000-4000-8000-0000000000b8",
+    principal: { type: "authenticated" },
+    permission: "read",
+    createdAt: "2026-09-08T08:00:00.000Z",
   },
 ];

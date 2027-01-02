@@ -115,6 +115,7 @@ import { startNotificationDefinitionRegistration } from "../services/notificatio
 import { startPreviewsRuntime } from "../services/previews/runtime";
 import { readRailSnapshot } from "../services/rail-snapshot";
 import { screenPreferences } from "../services/screen-preferences";
+import { startEndingServiceAccounts } from "../services/service-account-end";
 import { isAppPagePath } from "../services/session";
 import { get, loadCache as loadSettingsCache, set } from "../services/settings";
 import { createSettingsAPI, type SettingsAPI } from "../services/settings/api";
@@ -1427,11 +1428,18 @@ export const defineApp = <
       await capabilityHeartbeat?.start();
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });
+      // It begins minutes later and nothing depends on it, so it can neither hold up this start nor fail it.
+      const stopEndingServiceAccounts = startEndingServiceAccounts();
+      cleanup.push(stopEndingServiceAccounts);
 
       // Graceful shutdown
       shutdown = () =>
         (shutdownPromise ??= (async () => {
           log.info(`Stopping: ${meta.id}`);
+          // Nobody can undo a deletion, so none begins or commits while the open requests finish. The cleanup waits for its end.
+          stopEndingServiceAccounts().catch((error: unknown) =>
+            log.error("The end of service accounts from before could not be stopped", { appId: meta.id, error }),
+          );
           try {
             // Bun's stop waits for open WebSockets, so they close first. Live delivery and every
             // dependency stay up until the accepted requests have finished.

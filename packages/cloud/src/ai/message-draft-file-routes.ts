@@ -1,8 +1,7 @@
 import type { SQL } from "bun";
 import { type Context, Hono } from "hono";
-import { attachmentDisposition } from "../_internal/attachment-disposition";
 import { sql } from "../runtime/clients";
-import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
+import { type AuthContext, auth, contentDisposition, err, fail, getLocale, ok, respond, v } from "../server";
 import { isInPerson } from "../server/in-person";
 import { ImageMetadataError } from "../services/image-metadata";
 import { aiChatMessages } from "./chat/messages";
@@ -80,7 +79,7 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     if (!file) return fileMissing(c);
     return c.body(file.bytes as unknown as ArrayBuffer, 200, {
       "Content-Type": file.mediaType || "application/octet-stream",
-      "Content-Disposition": attachmentDisposition(file.name),
+      "Content-Disposition": contentDisposition(file.name, "attachment"),
       "Content-Length": String(file.bytes.byteLength),
       "Cache-Control": "private, no-store",
     });

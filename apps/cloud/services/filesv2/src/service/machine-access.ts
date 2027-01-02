@@ -21,6 +21,10 @@ import {
   accounts,
   actsForPersonId,
   audit,
+  isAccountAllowed,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
   isServiceAccountOAuthAuthorityCurrent,
   mandates,
   secrets,
@@ -44,11 +48,13 @@ export function filesRequestActor(actor: RequestActor, requestId: string | null)
   if (requestId) requestIds.set(scoped, requestId);
   return scoped;
 }
+/** The person whose rights apply: signed in themselves, or through a program with all their rights. Null for an account with rights of its own. */
+export const actingPerson = (actor: RequestActor) => (actor.kind === "user" ? actor.user : actor.delegatedUser);
 export const principalMetadata = (actor: RequestActor) => ({
   principalType: actor.kind,
   principalId: actor.kind === "user" ? actor.user.id : actor.serviceAccount.id,
   ...(actor.kind === "service_account"
-    ? { serviceAccountId: actor.serviceAccount.id, delegatedUserId: actor.delegatedUser?.id ?? null }
+    ? { serviceAccountId: actor.serviceAccount.id, delegatedUserId: actingPerson(actor)?.id ?? null }
     : {}),
 });
 export const filesAuditActor = (actor: RequestActor) =>
@@ -56,25 +62,55 @@ export const filesAuditActor = (actor: RequestActor) =>
     ? { userId: actor.user.id, uid: actor.user.uid, provider: actor.user.provider, roles: actor.user.roles }
     : { uid: actor.serviceAccount.name, provider: "service_account" };
 export const storageBaseId = (binding: Binding) => `${binding.area}:${binding.kind}:${binding.identity_id}`;
-export const machineActor = (actor: RequestActor) =>
-  actor.kind === "service_account" && ["standalone", "agent", "code"].includes(actor.serviceAccount.kind ?? "");
+type Account = NonNullable<Awaited<ReturnType<typeof serviceAccounts.get>>>;
+/** Only an account of the organization and that of a Code use what an administrator shares with them. */
+const usesStorageGrants = (account: Account) => isOrganizationAccount(account) || isCodeAccount(account);
+/** A program with rights of its own that can use a storage. */
+export const machineActor = (actor: RequestActor) => actor.kind === "service_account" && usesStorageGrants(actor.serviceAccount);
+/** Refuses an account that nothing in Files can be shared with. */
+export async function requireShareable(serviceAccountId: string) {
+  const account = await serviceAccounts.get({ id: serviceAccountId });
+  // A storage or template is managed by administering Cloud, never through a share, so no person can answer for this one.
+  if (account && isOwnAccountOfPerson(account)) throw new FilesError("account_owner_does_not_manage", 403);
+  if (!account || account.status !== "active" || !usesStorageGrants(account)) throw new FilesError("account_not_shareable", 403);
+}
 export function filesScope(actor: RequestActor): PermissionLevel {
   return actorCredentialScopeCeiling(actor, "filesv2");
 }
 /**
  * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
- * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. An account that does
- * not say who owns it gets nothing either.
+ * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. The account of a person
+ * with rights of its own gets nothing either, and nor does an account that does not say who owns it.
  */
 export const hasNoStorage = (actor: RequestActor): boolean => {
   if (actor.kind !== "service_account") return false;
   const { owner, managedBy } = actor.serviceAccount;
   if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
+  if (isOwnAccountOfPerson(actor.serviceAccount)) return true;
   return owner?.kind !== "person" && owner?.kind !== "organization";
 };
 
+/** The key, sign-in or account behind a request or a link has ended. It names neither the account nor the storage. */
+export const keyEnded = () => new FilesError("key_ended", 403);
+/** Whoever holds a link of a program learns that its key ended, also when the account lost its access since. */
+export async function forKeyHolder<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw error instanceof FilesError && error.code === "forbidden" ? keyEnded() : error;
+  }
+}
+/** The visitor of a public link holds no key and learns nothing about the account that made the link. */
+export async function forVisitor<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw error instanceof FilesError && error.code === "key_ended" ? new FilesError("forbidden", 403) : error;
+  }
+}
+
 export async function currentMachine(actor: RequestActor) {
-  if (actor.kind !== "service_account" || !machineActor(actor) || actor.delegatedUser) throw new FilesError("forbidden", 403);
+  if (actor.kind !== "service_account" || !machineActor(actor)) throw new FilesError("forbidden", 403);
   return currentCredential(actor);
 }
 /**
@@ -84,7 +120,10 @@ export async function currentMachine(actor: RequestActor) {
 export async function currentLinkActor(
   stored: Omit<Extract<RequestActor, { kind: "service_account" }>, "unscoped">,
 ): Promise<Extract<RequestActor, { kind: "service_account" }>> {
-  await currentCredential(stored);
+  await forKeyHolder(() => currentCredential(stored));
+  const person = actingPerson(stored);
+  if (person && ((person.accountExpires && Date.parse(person.accountExpires) <= Date.now()) || !(await isAccountAllowed(person))))
+    throw keyEnded();
   const credential =
     stored.credentialId && stored.scopes.length === 0 ? await serviceAccountCredentials.getOverview({ id: stored.credentialId }) : null;
   return credential?.scopes === null ? { ...stored, unscoped: true } : stored;
@@ -94,7 +133,9 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
   if (
     !account ||
     account.status !== "active" ||
-    account.kind !== actor.serviceAccount.kind ||
+    // Another owner or other rights since: what was issued before ends.
+    account.owner?.kind !== actor.serviceAccount.owner?.kind ||
+    account.access !== actor.serviceAccount.access ||
     hasNoStorage({ ...actor, serviceAccount: account })
   )
     throw new FilesError("forbidden", 403);
@@ -161,7 +202,7 @@ export async function lookupStorageCandidates(
     SELECT own.bindings AS own, granted.* FROM (SELECT ${ownBases(ownIdentityIds)} AS bindings) own
     LEFT JOIN LATERAL (
       SELECT b.*, m.server_url,
-        jsonb_build_object('id', m.owner_id, 'kind', m.owner_kind, 'name', COALESCE(sa.name, m.owner_name)) AS owner
+        jsonb_build_object('id', m.owner_id, 'name', COALESCE(sa.name, m.owner_name)) AS owner
       FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id = b.id
         LEFT JOIN auth.service_accounts sa ON sa.id = m.owner_id
       WHERE b.lifecycle = 'active'
@@ -328,11 +369,11 @@ export async function checkStorage(
   return { baseId: target.slice(0, 36), path: target.slice(37) };
 }
 export async function machineOwner(baseId: string): Promise<MachineOwner | null> {
-  const [owner] = await sql<{ owner_id: string; owner_kind: MachineOwner["kind"]; owner_name: string }[]>`
-    SELECT owner_id,owner_kind,owner_name FROM filesv2.machine_storage WHERE base_id=${baseId}::uuid`;
+  const [owner] = await sql<{ owner_id: string; owner_name: string }[]>`
+    SELECT owner_id,owner_name FROM filesv2.machine_storage WHERE base_id=${baseId}::uuid`;
   if (!owner) return null;
   const account = await serviceAccounts.get({ id: owner.owner_id });
-  return { id: owner.owner_id, name: account?.name ?? owner.owner_name, kind: owner.owner_kind };
+  return { id: owner.owner_id, name: account?.name ?? owner.owner_name };
 }
 export async function listMachineStorage(after?: string): Promise<{ items: MachineStorage[]; next: string | null }> {
   const rows = await sql<
@@ -400,14 +441,11 @@ export async function grantStorage(
 ) {
   relativePath(path);
   if (!(await machineStorage.owner(baseId))) throw new FilesError("not_found", 404);
-  if (principal.type === "service_account") {
-    const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-    if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-      throw new FilesError("forbidden", 403);
-  } else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
+  if (principal.type === "service_account") await requireShareable(principal.serviceAccountId);
+  else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
   const id = await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), principal }, tx))) throw new FilesError("forbidden", 403);
-    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+    const user = actingPerson(actor);
     if (!user?.roles.includes("admin") || !(await accounts.users.getRoles(user.id, { db: tx })).includes("admin"))
       throw new FilesError("forbidden", 403);
     const [storage] = await tx`SELECT base_id FROM filesv2.machine_storage WHERE base_id=${baseId}::uuid FOR UPDATE`;
@@ -425,11 +463,11 @@ export async function grantStorage(
     >`SELECT a.id FROM filesv2.storage_access s JOIN auth.access a ON a.id=s.access_id WHERE s.base_id=${baseId}::uuid AND s.path=${path} AND ${match} FOR UPDATE OF s,a`;
     if (existing) {
       const changed = await updateAccess({ id: existing.id, permission }, tx);
-      if (!changed.ok) throw new FilesError("invalid_configuration", 400);
+      if (!changed.ok) throw new FilesError("grant_refused", 400);
       return existing.id;
     }
     const result = await createAccess({ principal, permission }, tx);
-    if (!result.ok) throw new FilesError("invalid_configuration", 400);
+    if (!result.ok) throw new FilesError("grant_refused", 400);
     await tx`INSERT INTO filesv2.storage_access(base_id,path,access_id) VALUES(${baseId}::uuid,${path},${result.data.id}::uuid)`;
     return result.data.id;
   });
@@ -440,7 +478,7 @@ export async function grantStorage(
 export async function revokeStorage(actor: RequestActor, baseId: string, accessId: string) {
   await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), accessId }, tx))) throw new FilesError("forbidden", 403);
-    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+    const user = actingPerson(actor);
     if (!user?.roles.includes("admin") || !(await accounts.users.getRoles(user.id, { db: tx })).includes("admin"))
       throw new FilesError("forbidden", 403);
     const [storage] = await tx`SELECT base_id FROM filesv2.machine_storage WHERE base_id=${baseId}::uuid FOR UPDATE`;
@@ -485,7 +523,7 @@ async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeo
       jti: crypto.randomUUID(),
       exp: Math.floor(Date.now() / 1_000) + 60,
     }));
-  if (!authority) throw new FilesError("forbidden", 403);
+  if (!authority) throw keyEnded();
   return authority.actor;
 }
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -502,13 +540,17 @@ export async function transferTicket(
   await sql`DELETE FROM filesv2.transfer_tickets WHERE digest IN (SELECT digest FROM filesv2.transfer_tickets WHERE expires_at<=now() LIMIT 100)`;
   const encrypted = await secrets.encrypt({ ...payload, mandate: linkMandate(actor) });
   await sql`INSERT INTO filesv2.transfer_tickets(digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,oauth_client_id,credential_expires_at,scopes,path,permission,share_id,payload,expires_at)
-    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actor.delegatedUser?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
+    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actingPerson(actor)?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
   return `/share/filesv2/transfer/${token}`;
 }
 export async function readTransferTicket(token: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new FilesError("not_found", 404);
   const [ticket] = await sql<Ticket[]>`SELECT * FROM filesv2.transfer_tickets WHERE digest=${digest(token)} AND expires_at>now()`;
   if (!ticket) throw new FilesError("transfer_expired", 410);
+  const read = () => ticketCaller(ticket);
+  return { ticket, ...(await (ticket.share_id ? forVisitor(read) : read())) };
+}
+async function ticketCaller(ticket: Ticket) {
   const stored: unknown = await secrets.decrypt(ticket.payload);
   // Encrypted, application-generated values only; never accept a caller-selected upstream URL.
   const { mandate, ...payload } = z
@@ -529,13 +571,9 @@ export async function readTransferTicket(token: string) {
     actor = { kind: "user", user };
   } else {
     const account = await serviceAccounts.get({ id: ticket.principal_id });
-    if (!account) throw new FilesError("forbidden", 403);
-    const delegatedUser = ticket.delegated_user_id ? await accounts.users.get({ id: ticket.delegated_user_id }) : null;
-    if (
-      ticket.delegated_user_id &&
-      (!delegatedUser || (delegatedUser.accountExpires && Date.parse(delegatedUser.accountExpires) <= Date.now()))
-    )
-      throw new FilesError("forbidden", 403);
+    const personId = ticket.delegated_user_id;
+    const delegatedUser = personId ? await accounts.users.get({ id: personId }) : null;
+    if (!account || (personId && !delegatedUser)) throw keyEnded();
     actor = await currentLinkActor({
       kind: "service_account",
       serviceAccount: account,
@@ -546,5 +584,5 @@ export async function readTransferTicket(token: string) {
       credentialExpiresAt: ticket.credential_expires_at?.toISOString() ?? null,
     });
   }
-  return { ticket, actor, payload };
+  return { actor, payload };
 }

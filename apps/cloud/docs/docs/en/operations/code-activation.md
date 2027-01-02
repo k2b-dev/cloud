@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-12-27
+updated: 2027-01-01
 ---
 
 # Code activation recovery
@@ -141,9 +141,27 @@ forward. Never replay old activation plans to reconstruct rights.
 ## Recover an unfinished activation
 
 Use the [activation status routes](/en/docs/platform/code-activation) with the
-original process ID. `waiting` means Core will retry an unavailable owner or
-dependency. Restore that dependency or cancel the attempt. If the activating
-credential expires or is revoked, sign in again and start a new activation.
+original process ID. `waiting` means that switching on takes longer than usual
+and Core tries again by itself. If an owner or another dependency is
+unavailable, restore it or cancel the attempt.
+
+If a resource owns the Code, Core asks its application whether the person who
+started the activation manages it. While the application is not running, the
+activation waits. If it was removed from the application list, the activation
+stops instead. Core does not ask when a Cloud administrator started the
+activation.
+
+Whoever started it, an activation also waits while nobody can say whether the
+executing account may read a place whose events start the Code. It stops if the
+application answers that the account may not read the place, if it has no check
+for it, or if it was removed from the application list. A clear no stops the
+activation, also while another application does not answer.
+
+`failed` means that Core switched nothing on. The Code page and the CLI show the
+reason. If the person who started it was locked, reached their end date or lost
+Manage, another person who may activate the Code starts a new activation. If
+only the sign-in ended, the same person signs in again and starts a new one.
+See [Activate a Code version](/en/docs/platform/code-activation) for the reasons.
 A failed or cancelled attempt leaves the previous version and all normal shares
 unchanged.
 

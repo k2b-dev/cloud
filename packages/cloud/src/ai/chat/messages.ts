@@ -69,7 +69,7 @@ const messages = /* @__PURE__ */ i18n.define({
       keptSoFar: "What is here so far stays.",
       stoppedByYou: "You stopped.",
       stoppedTextStays: "You stopped. The text so far stays.",
-      turnErrorReason: ({ code, limitMinutes, message }: AiTurnError) => {
+      turnErrorReason: ({ code, limitMinutes, message, skills = [] }: AiTurnError) => {
         if (code === "model_unavailable") return "The model service did not answer.";
         if (code === "provider_stopped") return "The model provider ended this answer early.";
         if (code === "tool_failed") return "A step failed, and the model stopped without an answer.";
@@ -82,8 +82,16 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "The model reached its step limit for one answer.";
         if (code === "capability_changed") return "The action now needs an explicit target. Please ask again.";
         if (code === "wait_expired") return "The approval or answer did not arrive in time.";
-        if (code === "interrupted") return "The work was interrupted several times and could not be resumed.";
+        if (code === "interrupted") return "Cloud could not finish this answer, for example because of an update.";
         if (code === "not_allowed") return "This chat may no longer use its model or apps. Choose another model or ask your administrator.";
+        if (code === "skill_unavailable") {
+          const names = new Intl.ListFormat("en").format(skills.map((name) => `“${name}”`));
+          if (skills.length > 1)
+            return `The selected skills ${names} are no longer available to you. You can send the message again without them.`;
+          return `${names ? `The selected skill ${names}` : "A selected skill"} is no longer available to you. You can send the message again without it.`;
+        }
+        if (code === "sender_refused")
+          return "Cloud could not confirm that whoever sent this message may still use this chat. Try again to answer it for you.";
         return "Something went wrong.";
       },
       turnErrorKept: "The results so far are kept.",
@@ -96,6 +104,7 @@ const messages = /* @__PURE__ */ i18n.define({
       outputLimitReasoning: "Reasoning used most of the available output.",
       continueAnswer: "Continue writing",
       continueAnswerFailed: "The request could not be sent. Try again.",
+      retryWhileAnswering: "Gustav is still working in this chat. Wait for the answer or stop it first.",
       byteRange: ({ start, end }: { start: string; end: string }) => `Bytes ${start}–${end}`,
       worked: "Worked",
       workedStopped: ({ duration }: { duration: string }) => (duration ? `Worked ${duration} · stopped` : "Stopped"),
@@ -543,7 +552,7 @@ const messages = /* @__PURE__ */ i18n.define({
       keptSoFar: "Was bis hier steht, bleibt erhalten.",
       stoppedByYou: "Manuell gestoppt.",
       stoppedTextStays: "Manuell gestoppt. Der bisherige Text bleibt erhalten.",
-      turnErrorReason: ({ code, limitMinutes, message }) => {
+      turnErrorReason: ({ code, limitMinutes, message, skills = [] }) => {
         if (code === "model_unavailable") return "Der KI-Dienst hat nicht geantwortet.";
         if (code === "provider_stopped") return "Der KI-Anbieter hat diese Antwort vorzeitig beendet.";
         if (code === "tool_failed") return "Ein Schritt ist fehlgeschlagen, und das Modell hat danach nicht geantwortet.";
@@ -559,9 +568,17 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "Das Modell hat sein Schrittlimit für eine Antwort erreicht.";
         if (code === "capability_changed") return "Die Aktion braucht jetzt ein festes Ziel. Bitte neu anfragen";
         if (code === "wait_expired") return "Die Freigabe oder Antwort kam nicht rechtzeitig.";
-        if (code === "interrupted") return "Die Arbeit wurde mehrmals unterbrochen und konnte nicht fortgesetzt werden.";
+        if (code === "interrupted") return "Cloud konnte diese Antwort nicht fertigstellen, zum Beispiel wegen eines Updates.";
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
+        if (code === "skill_unavailable") {
+          const names = new Intl.ListFormat("de").format(skills.map((name) => `„${name}“`));
+          if (skills.length > 1)
+            return `Die ausgewählten Skills ${names} sind für dich nicht mehr verfügbar. Du kannst die Nachricht ohne sie noch einmal senden.`;
+          return `${names ? `Der ausgewählte Skill ${names}` : "Ein ausgewählter Skill"} ist für dich nicht mehr verfügbar. Du kannst die Nachricht ohne ihn noch einmal senden.`;
+        }
+        if (code === "sender_refused")
+          return "Cloud konnte nicht bestätigen, dass der Absender dieser Nachricht diesen Chat noch nutzen darf. Mit einem neuen Versuch wird sie für dich beantwortet.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",
@@ -574,6 +591,7 @@ const messages = /* @__PURE__ */ i18n.define({
       outputLimitReasoning: "Das Nachdenken hat den größten Teil davon verbraucht.",
       continueAnswer: "Weiterschreiben",
       continueAnswerFailed: "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.",
+      retryWhileAnswering: "Gustav arbeitet in diesem Chat noch. Warte die Antwort ab oder stoppe sie zuerst.",
       byteRange: ({ start, end }) => `Bytes ${start}–${end}`,
       worked: "Gearbeitet",
       workedStopped: ({ duration }) => (duration ? `${duration} gearbeitet · gestoppt` : "Gestoppt"),

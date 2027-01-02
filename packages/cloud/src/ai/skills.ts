@@ -1,16 +1,20 @@
 import type { SQL, SQLQuery } from "bun";
 import { listApps } from "../_internal/registry";
+import { isAccountOfObject, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
+  type AccessSubject,
   buildAccessPrincipalCondition,
+  checkNewAccess,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
+  renewAccess,
   updateAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
@@ -188,6 +192,14 @@ export class AiSkillInputError extends Error {
   }
 }
 
+/** Cloud could not ask the app that owns the Skill, so this is no answer about access: trying again can help. */
+export class AiSkillAccessUnknownError extends Error {
+  constructor() {
+    super("Skill access could not be checked. Try again.");
+    this.name = "AiSkillAccessUnknownError";
+  }
+}
+
 const iso = (value: Date | string): string => (value instanceof Date ? value.toISOString() : new Date(value).toISOString());
 
 const jsonObject = (value: AiSkillExtraFrontmatter | string): AiSkillExtraFrontmatter =>
@@ -246,6 +258,8 @@ type SkillAudience = {
   usableAppIds: readonly string[];
   declaredAppIds: readonly string[];
   brokerReadAppIds: readonly string[];
+  /** Registered apps whose access rule gave an answer. Any other app is neither usable nor refused. */
+  answeredAppIds: readonly string[];
 };
 const subjectRoles = async (subject: AiResourceContext | null, authority: RequestAuthority | null = null): Promise<SkillAudience> => {
   const actor = authority?.actor ?? subject?.actor;
@@ -256,7 +270,8 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
   });
   // Registry Skill summaries are optional. Existing app Skills remain readable
   // through their persisted ownership and grants even without that summary.
-  const usable = [...(await usableAppIds(authority, apps))];
+  const unanswered = new Set<string>();
+  const usable = [...(await usableAppIds(authority, apps, { onUnavailable: (appId) => unanswered.add(appId) }))];
   const resourceActor = subject?.actor;
   // App Skill brokers support independent machines, including resource bindings.
   // Keep identity matching and credential checks even for legacy undeclared apps.
@@ -264,7 +279,7 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
     authority &&
     resourceActor?.kind === "service_account" &&
     !resourceActor.delegatedUser &&
-    ["standalone", "agent", "resource_bound"].includes(resourceActor.serviceAccount.kind ?? "") &&
+    (isOrganizationAccount(resourceActor.serviceAccount) || isAccountOfObject(resourceActor.serviceAccount)) &&
     subject?.accessSubject.type === "service_account" &&
     subject.accessSubject.serviceAccountId === resourceActor.serviceAccount.id
       ? { ...authority, actor: resourceActor, accessSubject: subject.accessSubject, scopes: resourceActor.scopes }
@@ -279,14 +294,26 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
         evaluateAppAccess(authority, { id, access: { kind: "signedIn" } }) &&
         evaluateAppAccess(brokerAuthority, { id, access: { kind: "signedIn" } }),
     ),
+    answeredAppIds: apps.filter((app) => !unanswered.has(app.id)).map((app) => app.id),
   };
 };
 
+/** Whether a refused Skill may only look refused: only an app that is there and answered can say no, however long it is away. */
+const skillAccessUnknown = async (skillId: string, roles: SkillAudience, db: SQL): Promise<boolean> => {
+  const [app] = await db<{ app_id: string; available: boolean }[]>`
+    SELECT app_id, available FROM ai.app_skills WHERE skill_id = ${skillId}::uuid`;
+  return app !== undefined && !(app.available && roles.answeredAppIds.includes(app.app_id));
+};
+
 // App access applies to every grant; the older navigation audience keeps its legacy grant behavior.
-const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | null, roles: SkillAudience) => sql`
+const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | null, roles: SkillAudience) => {
+  const account = subject?.actor?.kind === "service_account" ? subject.actor.serviceAccount : null;
+  const ofApp = sql`EXISTS (SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId})`;
+  return sql`
   SELECT CASE
     WHEN permission = 'none' THEN permission
-    WHEN ${aiResourcePermissionCap(subject)} = 'none' THEN
+    -- The account of an object only reads the Skill of an app, whatever level was shared with it.
+    WHEN ${aiResourcePermissionCap(subject)} = 'none' OR (${account !== null && isAccountOfObject(account)} AND ${ofApp}) THEN
       CASE WHEN EXISTS (
         SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}
           AND app.app_id = ANY(${toPgTextArray([...roles.brokerReadAppIds])}::text[])
@@ -299,17 +326,19 @@ const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | nul
       WHERE link.skill_id=${skillId} AND ${accessMatch(subject, roles)}
     UNION ALL
     -- An installed app Skill's signed-in row is its app's audience (app-skill-store), not a share with people: a
-    -- machine the app's access rule admits keeps reading it. Shared Skills follow the people-only tier.
+    -- machine the app's access rule admits keeps reading it. Shared Skills follow the people-only tier, and an account
+    -- of a person with rights of its own needs an entry of its own.
     SELECT access.permission, false AS direct FROM ai.skill_access link
       JOIN auth.access access ON access.id=link.access_id
       JOIN ai.app_skills app ON app.skill_id=link.skill_id
       WHERE link.skill_id=${skillId} AND access.authenticated_only AND access.permission <> 'none'
-        AND ${aiResourceAccessSubject(subject)?.type === "service_account"}
+        AND ${aiResourceAccessSubject(subject)?.type === "service_account" && !(account && isOwnAccountOfPerson(account))}
   ) grants WHERE NOT EXISTS (
     SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}
       AND (NOT app.available OR NOT(app.app_id = ANY(${toPgTextArray([...roles.usableAppIds])}::text[])) OR (NOT (app.app_id = ANY(${toPgTextArray([...roles.declaredAppIds])}::text[])) AND NOT grants.direct AND app.required_roles IS NOT NULL AND NOT(app.required_roles && ${toPgTextArray([...roles.roles])}::text[])))
   ) ORDER BY CASE permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC LIMIT 1
 `;
+};
 
 // Keep the app audience and direct grants identical to the list predicate.
 const skillGrants = defineFactLoader<string, PermissionLevel, SkillAudience>({
@@ -421,13 +450,45 @@ const requireSkill = async (
 const listSkillAccess = (skillId: string, db: SQL = sql): Promise<AiSkillAccess[]> =>
   listAccessEntries<AiSkillPermission>("skill", skillId, db);
 
+const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promise<AiSkillAccess> => {
+  const entry = (await listSkillAccess(skillId, db)).find((item) => item.shortId === shortId);
+  if (!entry) throw new Error("Failed to read the skill access entry.");
+  return entry;
+};
+
+type SkillGrant = { principal: Principal; permission: AiSkillPermission };
+
+/** What the grant itself and its preview ask about an account of a person. */
+const ownAccountAtSkill = (skillId: string, requestedBy: AccessSubject | null) => ({
+  resourceAccess: { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null },
+  requestedBy,
+});
+
+/**
+ * Every way to share a Skill ends here. The grant of an account of a person with rights of its own rests on the entry
+ * through which that person manages this Skill. `requestedBy` is the access subject of the request, or `null` if nobody
+ * asks.
+ */
 export const createSkillAccess = async (
   skillId: string,
-  input: { principal: Principal; permission: AiSkillPermission },
+  input: SkillGrant,
+  requestedBy: AccessSubject | null,
   db: SQL,
 ): Promise<AiSkillAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
-  const created = await createAccess(input, db);
+  const ownAccount = ownAccountAtSkill(skillId, requestedBy);
+  if (input.principal.type === "service_account") {
+    const [known] = await db<{ id: string; short_id: string }[]>`
+      SELECT a.id, skill_access.short_id FROM ai.skill_access skill_access JOIN auth.access a ON a.id = skill_access.access_id
+      WHERE skill_access.skill_id = ${skillId}::uuid AND a.service_account_id = ${input.principal.serviceAccountId}::uuid
+        AND a.basis_id IS NOT NULL`;
+    if (known) {
+      const renewed = await renewAccess({ id: known.id, permission: input.permission, ...ownAccount }, db);
+      if (!renewed.ok) throw new AiAccessRefusedError(renewed.error);
+      return readSkillAccess(skillId, known.short_id, db);
+    }
+  }
+  const created = await createAccess({ ...input, ...ownAccount }, db);
   if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   try {
@@ -436,9 +497,7 @@ export const createSkillAccess = async (
     await deleteAccess({ id: created.data.id }, db);
     throw error;
   }
-  const entry = (await listSkillAccess(skillId, db)).find((item) => item.shortId === shortId);
-  if (!entry) throw new Error("Failed to read the created skill access entry.");
-  return entry;
+  return readSkillAccess(skillId, shortId, db);
 };
 
 const checkAccessRevision = async (skillId: string, expected: string | undefined, db: SQL) => {
@@ -697,7 +756,12 @@ export const aiSkills = {
           VALUES (${rows[0]!.id}::uuid, ${reference.path}, ${reference.content})
         `;
       }
-      await createSkillAccess(rows[0]!.id, { principal: principalForSubject(input.subject), permission: "admin" }, tx);
+      await createSkillAccess(
+        rows[0]!.id,
+        { principal: principalForSubject(input.subject), permission: "admin" },
+        input.subject.accessSubject,
+        tx,
+      );
       return (await toSkill(rows[0]!, input.subject, tx, roles))!;
     });
   },
@@ -814,6 +878,12 @@ export const aiSkills = {
     return entries === null ? null : resolveDisplayNames(entries, { canManageTarget: true, locale });
   },
 
+  /** For a preview: why `grantAccess()` would refuse this recipient with this level, or null. */
+  async grantRefusal(skillId: string, subject: AiResourceContext, input: SkillGrant) {
+    const checked = await checkNewAccess({ ...input, ...ownAccountAtSkill(skillId, subject.accessSubject) });
+    return checked.ok ? null : checked;
+  },
+
   async grantAccess(
     skillId: string,
     subject: AiResourceContext | null,
@@ -829,7 +899,7 @@ export const aiSkills = {
       const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
       if (!row || !skill) return null;
       await checkAccessRevision(skill.id, expectedAccessRevision, tx);
-      return createSkillAccess(skill.id, input, tx);
+      return createSkillAccess(skill.id, input, subject.accessSubject, tx);
     });
     return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, locale }))[0]! : null;
   },
@@ -983,11 +1053,12 @@ export const aiSkills = {
       skillId: string,
       input: { principal: Principal; permission: AiSkillPermission },
       locale?: string,
+      requestedBy: AccessSubject | null = null,
     ): Promise<AiSkillAccess | null> {
       const entry = await sql.begin(async (tx) => {
         const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
         if (!row) return null;
-        return createSkillAccess(skillId, input, tx);
+        return createSkillAccess(skillId, input, requestedBy, tx);
       });
       return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, cloudAdmin: true, locale }))[0]! : null;
     },
@@ -1127,6 +1198,7 @@ export const aiSkills = {
     });
   },
 
+  /** `null` means that the person may not use the Skill now. Throws when that could not be found out. */
   async loadForTurn(
     turnId: string,
     selector: string | { id: string },
@@ -1142,7 +1214,12 @@ export const aiSkills = {
         SELECT * FROM ai.skills WHERE name = ${name} OR short_id = ${shortId} FOR SHARE
       `;
       if (roles.guest && row?.name === "code-authoring") return null;
-      const skill = await requireSkill(row ?? null, subject, "read", tx, roles);
+      let skill = await requireSkill(row ?? null, subject, "read", tx, roles);
+      if (row && !skill) {
+        if (await skillAccessUnknown(row.id, roles, tx)) throw new AiSkillAccessUnknownError();
+        // The app can have come back after the first decision: only a no that is given while it is there counts.
+        skill = await requireSkill(row, subject, "read", tx, roles);
+      }
       if (!skill?.enabled) return null;
       if (name !== null && skill.manualOnly)
         throw new AiSkillInputError(

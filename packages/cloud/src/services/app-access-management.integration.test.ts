@@ -8,10 +8,18 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { canUseApp } from "./app-access";
-import { appAccessGrantCounts, appAccessManagers, canManageAppAccess, changeAppAccess, readAppAccess } from "./app-access-management";
+import {
+  type AppAccessChange,
+  appAccessGrantCounts,
+  appAccessManagers,
+  canManageAppAccess,
+  changeAppAccess,
+  readAppAccess,
+} from "./app-access-management";
 import { audit } from "./audit";
 import * as identityRuntimeConfig from "./identity/runtime-config";
 import { createApiToken } from "./service-account-credentials";
+import { serviceAccounts } from "./service-accounts";
 import { buildProjectedUser } from "./session/user";
 
 const fixture = async () => {
@@ -972,6 +980,99 @@ databaseSuite()("audited app access management", () => {
       expect((await readAppAccess({ app, authority: manager })).entries).toHaveLength(1);
     } finally {
       await f.cleanup();
+    }
+  });
+
+  test("an account of a person with rights of its own rests on that person's entry, as at an object", async () => {
+    const f = await fixture();
+    const [owner, person, reader] = [await f.person(), await f.person(), await f.person()];
+    const created = await serviceAccounts.createOwnOfPerson({
+      name: "Fictional program",
+      userId: principal(person).userId,
+      createdBy: principal(person).userId,
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const account = { type: "service_account" as const, serviceAccountId: created.data.id };
+    const signedIn: RequestAuthority = {
+      actor: { kind: "service_account", serviceAccount: created.data, delegatedUser: null, scopes: [], unscoped: true },
+      accessSubject: { type: "service_account", serviceAccountId: account.serviceAccountId },
+      credentialKind: "api_key",
+      scopes: [],
+    };
+    const change = (change: AppAccessChange, authority = owner) => changeAppAccess({ app: f.app, authority, change });
+    const listed = async () => {
+      const { entries } = await readAppAccess({ app: f.app, authority: owner });
+      return entries.find((entry) => entry.principal.type === "service_account");
+    };
+    const personEntry = async () => {
+      const { entries } = await readAppAccess({ app: f.app, authority: owner });
+      const entry = entries.find((entry) => entry.principal.type === "user" && entry.principal.userId === principal(person).userId);
+      if (!entry) throw new Error("The entry of the person is missing");
+      return entry.id;
+    };
+    try {
+      await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES (${f.app.id}, now())`;
+      const [seed] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
+        VALUES (${principal(owner).userId}::uuid, 'admin') RETURNING id`;
+      await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${f.app.id}, ${seed!.id}::uuid)`;
+
+      const refused = { action: "grant", principal: account, permission: "read" } as const;
+      // The person is not on the list, and then may only use the app. Somebody else who manages it cannot add the account.
+      const notAvailable = { code: "ACCOUNT_NOT_AVAILABLE", status: 400 };
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(change(refused)).rejects.toMatchObject(notAvailable);
+      await change({ action: "grant", principal: principal(person), permission: "read" });
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await listed()).toBeUndefined();
+      expect(await canUseApp(signedIn, f.app)).toBe(false);
+
+      await change({ action: "update", accessId: await personEntry(), permission: "admin" });
+      await expect(change({ ...refused, permission: "admin" }, person)).rejects.toMatchObject({ code: "BAD_INPUT", status: 400 });
+      const granted = await change(refused, person);
+      expect(granted.entry?.atRest).toBeUndefined();
+      expect(await canUseApp(signedIn, f.app)).toBe(true);
+      expect(await canManageAppAccess(signedIn, f.app)).toBe(false);
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
+      await expect(change({ action: "update", accessId: granted.entry!.id, permission: "admin" })).rejects.toMatchObject({
+        code: "BAD_INPUT",
+      });
+
+      // The person stops managing the list, and manages it again.
+      await change({ action: "update", accessId: await personEntry(), permission: "read" });
+      expect(await listed()).toMatchObject({ id: granted.entry!.id, permission: "read", atRest: true });
+      expect(await canUseApp(signedIn, f.app)).toBe(false);
+      await expect(change(refused, person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(change(refused)).rejects.toMatchObject(notAvailable);
+      await change({ action: "update", accessId: await personEntry(), permission: "admin" });
+      expect((await listed())?.atRest).toBeUndefined();
+      expect(await canUseApp(signedIn, f.app)).toBe(true);
+
+      // The person manages it through a group instead: adding the account again renews the same entry.
+      const group = await f.group();
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${principal(person).userId}::uuid, ${group}::uuid)`;
+      await change({ action: "grant", principal: { type: "group", groupId: group }, permission: "admin" });
+      await change({ action: "update", accessId: await personEntry(), permission: "read" });
+      expect((await listed())?.atRest).toBe(true);
+      expect((await change(refused, person)).entry).toMatchObject({ id: granted.entry!.id, permission: "read" });
+      expect((await listed())?.atRest).toBeUndefined();
+      expect(await canUseApp(signedIn, f.app)).toBe(true);
+      const [renewed] = await sql<{ metadata: Record<string, unknown> }[]>`SELECT metadata FROM audit.events
+        WHERE target_type = 'app' AND target_id = ${f.app.id} AND action = 'app.access.granted' ORDER BY id DESC LIMIT 1`;
+      expect(renewed?.metadata).toMatchObject({ before: { id: granted.entry!.id, atRest: true }, after: { id: granted.entry!.id } });
+
+      // The entry it rests on is deleted, and its own entry goes with it.
+      const { entries } = await readAppAccess({ app: f.app, authority: owner });
+      const groupEntry = entries.find((entry) => entry.principal.type === "group");
+      await change({ action: "revoke", accessId: groupEntry!.id });
+      expect(await listed()).toBeUndefined();
+      expect(await canUseApp(signedIn, f.app)).toBe(false);
+
+      // An entry of its own does not make it a manager, and nobody else can keep the list with it.
+      await expect(change({ action: "revoke", accessId: seed!.id })).rejects.toMatchObject({ code: "LAST_MANAGER" });
+      expect(await canUseApp(reader, f.app)).toBe(false);
+    } finally {
+      await f.cleanup();
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${account.serviceAccountId}::uuid`;
     }
   });
 

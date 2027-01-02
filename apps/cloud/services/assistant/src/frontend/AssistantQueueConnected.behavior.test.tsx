@@ -168,6 +168,14 @@ test("Edit moves one's own entry back into the draft in one step, without a ques
   expect(calls).toEqual(["take back:chat01:q1", "reload"]);
 });
 
+test("Edit takes back what a program wrote when that program may not go on", async () => {
+  const { button, calls, setEntries } = mount();
+  setEntries([{ ...own, ...automation, id: own.id, state: "failed", error: "sender_key_ended" }]);
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(calls).toEqual(["take back:chat01:q1", "reload"]);
+});
+
 test("Edit leaves the entry in the queue when the text in the field could not be saved first", async () => {
   const { button, calls, busy } = mount({ takeBack: async () => null });
   button("q1", "Bearbeiten").click();

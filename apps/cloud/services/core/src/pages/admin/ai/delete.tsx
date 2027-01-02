@@ -1,20 +1,25 @@
 import {
   type AiModel,
+  AiModelSchema,
   type AiModelSlot,
   type AiModelUsage,
   type AiModelVariant,
   type AiProvider,
+  AiVariantSchema,
   aiModelClassFallbackChain,
   aiModelSupportsSlot,
   aiReplacementProblem,
 } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, Check, Dialog, Failed, Field, Loading, Notice, Row, Section, Select, useLocale } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { batch, createSignal, For, Show } from "solid-js";
+import { revealError } from "../_area/reveal-error";
 import { aiAreaHref } from "./area";
-import { aiAdminApi, readAiAdmin, reloadAiArea } from "./client";
+import { aiAdminApi, asAiConflict, asAiModelConflict, readAiAdmin, reloadAiArea } from "./client";
 import { aiAreaMessages } from "./messages";
 import { type AiAreaMessages, aiSlotLabel, aiVariantName, isAiModelClass } from "./presentation";
+import { providerMoved, storedProvider } from "./provider-dialogs";
+import { AiProviderDetailSchema } from "./read-shapes";
 
 export type AiDeleteTarget =
   | { kind: "provider"; provider: AiProvider }
@@ -94,16 +99,39 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages, abortSigna
   };
 };
 
+/** What is stored now under the ID of the target, when someone else changed it or created it again. */
+const storedNow = (failure: unknown, target: AiDeleteTarget): AiDeleteTarget | null => {
+  if (target.kind === "provider") {
+    const provider = asAiConflict(failure, AiProviderDetailSchema)?.current;
+    return provider ? { kind: "provider", provider } : null;
+  }
+  if (target.kind === "model") {
+    const found = asAiModelConflict(failure, AiModelSchema);
+    return found && { kind: "model", model: found.conflict.current, provider: found.provider };
+  }
+  const found = asAiModelConflict(failure, AiVariantSchema);
+  return found && { ...target, variant: found.conflict.current, provider: found.provider };
+};
+
 /**
  * B4: everything a delete changes, a replacement for every slot it fills, and the switch that moves references. The
- * dialog is the screen's: it opens with a target and reads the catalog while open.
+ * dialog is the screen's: it opens with a target and reads the catalog while open. If someone else changed the target, it
+ * shows what is stored now, keeps what was chosen, and deletes only when the person presses again.
  */
 export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: () => void }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
+  // the entry as it is stored now, once the server has said that it is another one than the person saw
+  const [changed, setChanged] = createSignal<AiDeleteTarget | null>(null);
+  const target = () => changed() ?? props.target;
+  const moved = () => {
+    const [before, now] = [props.target, changed()];
+    return before && now && providerMoved(before.provider, now.provider) ? now.provider : undefined;
+  };
+  let changedNotice: HTMLDivElement | undefined;
   const catalog = query.create({
-    source: () => props.target,
-    enabled: () => props.target !== null,
+    source: target,
+    enabled: () => target() !== null,
     load: async (target, { abortSignal }) => (target ? loadCatalog(target, t(), abortSignal) : undefined),
   });
   const refetch = catalog.refresh;
@@ -114,10 +142,13 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
   const [error, setError] = createSignal("");
   const close = (open: boolean) => {
     if (open || busy()) return;
-    setReplacements({});
-    setRetargetTo(null);
-    setError("");
-    props.onClose();
+    batch(() => {
+      setReplacements({});
+      setRetargetTo(null);
+      setError("");
+      setChanged(null);
+      props.onClose();
+    });
   };
 
   const name = (target: AiDeleteTarget) =>
@@ -179,7 +210,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
 
   const confirmMutation = mutation.create({
     onBefore: () => ({
-      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: loaded(), target: props.target },
+      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: loaded(), target: target() },
     }),
     mutation: async (_: void, { abortSignal, intent }) => {
       const data = intent.data;
@@ -216,7 +247,11 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
         );
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        const now = storedNow(failure, target);
+        if (now) {
+          setChanged(now);
+          revealError(() => changedNotice);
+        } else setError(failure instanceof Error ? failure.message : t().saveFailed);
         throw failure;
       }
     },
@@ -225,17 +260,20 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
 
   const fact = (icon: string, text: string) => <Row icon={icon} lines={[text]} />;
   const loaded = () => (catalog.loading() || catalog.refreshing() || catalog.stale() || catalog.error() ? undefined : catalog.data());
+  const shown = () => {
+    const [data, open] = [loaded(), target()];
+    return data && open ? { data, target: open } : undefined;
+  };
+  const title = () => {
+    const open = target();
+    if (!open) return "";
+    return open.kind === "provider" ? t().delProvTitle({ p: name(open) }) : t().delTitle({ p: name(open) });
+  };
 
   return (
     <Dialog
-      title={
-        props.target
-          ? props.target.kind === "provider"
-            ? t().delProvTitle({ p: name(props.target) })
-            : t().delTitle({ p: name(props.target) })
-          : ""
-      }
-      open={props.target !== null}
+      title={title()}
+      open={target() !== null}
       onOpenChange={close}
       dismissible={!busy()}
       foot={
@@ -247,16 +285,23 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
             variant="primary"
             danger
             icon="trash"
-            disabled={!loaded() || !props.target || !ready(loaded()!, props.target)}
+            disabled={!shown() || !ready(shown()!.data, shown()!.target)}
             mutation={confirmMutation}
             failed={false}
             action={() => void confirm()}
           >
-            {loaded() && props.target && assignedSlots(loaded()!, props.target).length ? t().delConfirm : t().delSimple}
+            {shown() && assignedSlots(shown()!.data, shown()!.target).length ? t().delConfirm : t().delSimple}
           </Button>
         </>
       }
     >
+      <Show when={changed()}>
+        <div ref={changedNotice}>
+          <Notice tone="bad" title={t().notDeleted}>
+            {moved() ? `${t().checkBeforeDelete} ${storedProvider(t(), moved()!)}` : t().checkBeforeDelete}
+          </Notice>
+        </div>
+      </Show>
       <Show when={catalog.loading() || catalog.refreshing()}>
         <Section title={t().delEffects}>
           <Loading
@@ -268,7 +313,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
       <Show when={catalog.error()}>
         <Failed text={t().loadFailed} onRetry={() => void refetch()} />
       </Show>
-      <Show when={loaded() && props.target ? { data: loaded()!, target: props.target } : undefined}>
+      <Show when={shown()}>
         {(current) => (
           <>
             <Show when={assignedSlots(current().data, current().target).length > 0}>

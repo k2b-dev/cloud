@@ -87,6 +87,8 @@ suiteFor(
             managesGroupIds: [],
           },
         });
+        c.set("accessSubject", { type: "user", userId: owner });
+        c.set("credentialKind", "session");
         await next();
       })
       .route("/:conversationId/:turnId", createChatRunnerRoutes());

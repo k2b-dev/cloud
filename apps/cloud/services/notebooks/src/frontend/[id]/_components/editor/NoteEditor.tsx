@@ -7,7 +7,7 @@ import { registerSearchNavigation } from "@k2b/cloud/browser/search";
 import { listSharedTextOfflineGenerations } from "@k2b/cloud/browser/shared-text";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { caretIntoTableCell, createEditor, tableCellCompletions } from "@k2b/editor";
-import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
+import { isolateYjsHistory, remoteCursors, withoutUndoStep } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
   fadeScrollMarginsExtension,
@@ -1967,7 +1967,9 @@ function EditorInstance(
               undo: () => runHistory("undo"),
               redo: () => runHistory("redo"),
               boundary: () => undoManager?.stopCapturing(),
+              isUndoing: () => provider?.isUndoing() ?? false,
               groupUndo: () => provider?.groupUndo() ?? (() => {}),
+              withoutUndo: (change) => (undoManager ? withoutUndoStep(undoManager, change) : change()),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
               renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,

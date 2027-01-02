@@ -5,7 +5,7 @@ import { ChatRunInputSchema, ChatRunReplySchema } from "@k2b/cloud/code/chat-run
 import { notifyChatRun, openChatRunWake } from "@k2b/cloud/code/chat-run-wake";
 import { type RunnerJobCallSchema, RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import { CAPABILITY_MAX_REQUEST_BYTES } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -67,8 +67,8 @@ export function createChatRunnerRoutes() {
     .use("*", bodyLimit({ maxSize: CODE_CHECK_LIMITS.requestBytes }))
     .post("/start", async (c) => {
       const input = ChatRunInputSchema.parse(await c.req.json());
-      const actor = c.get("actor");
-      if (actor.kind !== "user") return c.json({ code: "ACCESS_DENIED" }, 403);
+      const { account } = auth.getCaller(c);
+      if (account.kind !== "person") return c.json({ code: "ACCESS_DENIED" }, 403);
       const encoded = JSON.stringify({ kind: "chat", ...input });
       if (Buffer.byteLength(encoded) > CODE_CHECK_LIMITS.requestBytes) return c.json({ code: "code_job_request_limit" }, 413);
       const queueMax = await codeSettings.get("core.code.job_pending");
@@ -81,12 +81,12 @@ export function createChatRunnerRoutes() {
       const job = await sql.begin(async (db) => {
         await codeAdmissionLock(db);
         const [count] = await db<{ total: number; own: number }[]>`SELECT count(*)::int AS total,
-          count(*) FILTER(WHERE owner_id=${actor.user.id}::uuid)::int AS own FROM code.jobs WHERE state IN('queued','running')`;
+          count(*) FILTER(WHERE owner_id=${account.id}::uuid)::int AS own FROM code.jobs WHERE state IN('queued','running')`;
         if (count!.total >= queueMax || count!.own >= ownerMax) return null;
         const [row] = await db<
           { id: string; deadline_at: Date }[]
         >`INSERT INTO code.jobs(kind,owner_id,conversation_id,turn_id,input,input_bytes,output_bytes,deadline_at,calls_limit,call_bytes)
-          VALUES('chat',${actor.user.id}::uuid,${c.req.param("conversationId")}::uuid,${c.req.param("turnId")}::uuid,
+          VALUES('chat',${account.id}::uuid,${c.req.param("conversationId")}::uuid,${c.req.param("turnId")}::uuid,
           ${encoded},${Buffer.byteLength(encoded)},${CODE_CHECK_LIMITS.outputBytes},clock_timestamp()+${wallMs}*interval '1 millisecond',${calls},${callBytes}) RETURNING id,deadline_at`;
         return row;
       });
@@ -94,8 +94,8 @@ export function createChatRunnerRoutes() {
     })
     .post("/:id/:operation{poll|resolve|cancel|status}", async (c) => {
       const id = z.uuid().parse(c.req.param("id"));
-      const actor = c.get("actor");
-      if (actor.kind !== "user") return c.json({ code: "ACCESS_DENIED" }, 403);
+      const { account } = auth.getCaller(c);
+      if (account.kind !== "person") return c.json({ code: "ACCESS_DENIED" }, 403);
       let changed: string | undefined;
       // Pieces never pass the mailbox, so the poll tells the turn host that its script is busy with a file.
       const writingFile = c.req.param("operation") === "poll" && (await filePieces.writing(id).catch(() => false));
@@ -103,7 +103,7 @@ export function createChatRunnerRoutes() {
         const [job] = await db<
           { state: string; result: unknown; generation: number; call_bytes: number }[]
         >`SELECT state,result,generation,call_bytes FROM code.jobs WHERE id=${id}::uuid
-          AND kind='chat' AND owner_id=${actor.user.id}::uuid AND conversation_id=${c.req.param("conversationId")}::uuid
+          AND kind='chat' AND owner_id=${account.id}::uuid AND conversation_id=${c.req.param("conversationId")}::uuid
           AND turn_id=${c.req.param("turnId")}::uuid FOR UPDATE`;
         if (!job) return c.json({ code: "code_job_not_found" }, 404);
         if (job.state === "running" || job.state === "queued") {

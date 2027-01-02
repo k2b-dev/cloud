@@ -32,13 +32,12 @@ packages/cloud/src/ssr/theme-cycle.browser.test.ts | 1
 apps/cloud/services/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts | 15
 apps/cloud/services/core/src/pages/admin/ai/AiContent.browser.test.ts | 4
 apps/cloud/services/core/src/pages/admin/ai/AiInsight.browser.test.ts | 1
-apps/cloud/services/core/src/pages/admin/ai/AiReview.browser.test.ts | 7
+apps/cloud/services/core/src/pages/admin/ai/AiReview.browser.test.ts | 6
 apps/cloud/services/core/src/pages/admin/ai/AiSettings.browser.test.ts | 3
 apps/cloud/services/core/src/pages/admin/apps/page.browser.test.ts | 7
 apps/cloud/services/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 apps/cloud/services/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
 apps/cloud/services/core/src/pages/admin/storage/StorageArea.browser.test.ts | 4
-apps/cloud/services/core/src/pages/me/account-flows.browser.test.ts | 1
 apps/cloud/services/filesv2/src/frontend/History.browser.test.ts | 8
 apps/cloud/services/filesv2/src/frontend/Search.browser.test.ts | 5
 apps/cloud/services/gateway-ops/src/observability/logs/_components/LogsScreen.browser.test.ts | 10

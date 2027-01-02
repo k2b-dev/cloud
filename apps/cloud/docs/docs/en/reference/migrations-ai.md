@@ -789,14 +789,15 @@ turn, which `runStatus` and `runError` describe.
 
 Applications that host the chat timeline add
 `AiChatActions.onContinueTurn(message)` and send `message` through their
-normal send path to offer **Continue**; without it, the notice shows the
-reason only. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
+normal send path to offer **Continue**. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
 
 Turns that failed before the upgrade keep "Worked 4 min · interrupted" and
 show no notice. A chat whose earlier turn left a call without a result, such
 as a stop while an approval waited, no longer fails its next turn at providers
-that reject such a history. No setting changes. Core and Assistant can update
-in either order; Assistant shows **Continue** once both run this release.
+that reject such a history. No setting changes. Update Core first, then
+Assistant
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+Assistant shows **Continue** once both run this release.
 
 ## Assistant offers Skills for recurring work
 
@@ -917,9 +918,10 @@ The server records two facts it did not record before:
   waiting instead of work, as approvals and survey answers do.
 
 The live turn snapshot carries `actionWaitMs` and `waitingSince`, so a client
-that reconnects shows the same work time. Both fields are optional: Core and
-Assistant can update in either order, and open Assistant tabs show the new view
-after a reload.
+that reconnects shows the same work time. Both fields are optional. Update Core
+first, then Assistant
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release));
+open Assistant tabs show the new view after a reload.
 
 ## Conversation streams announce provider retries
 

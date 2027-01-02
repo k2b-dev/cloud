@@ -22,7 +22,7 @@ import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, updateRe
 
 /**
  * The Grids base as a Cloud resource type (`grids.base`): Core reads it to show and link a base and resolves its
- * managers for the access dialog; resource-bound keys name it.
+ * managers for the access dialog; the service accounts of a base name it as their owner.
  */
 // The old Grids named its bases `grids.base` too, with short IDs that Core still holds in stored references (Code owners,
 // recent searches, links). Such an ID reads as a missing base, not as invalid input, so Core shows it as gone.

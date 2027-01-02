@@ -8,6 +8,7 @@ import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
 import { countOpenAnnotations } from "./annotation-count";
 import { readBookNote } from "./book";
+import * as calloutLooks from "./callout-looks";
 import { loadNoteHead } from "./note-head";
 import * as notebooks from "./notebooks";
 import * as tags from "./tags";
@@ -50,7 +51,11 @@ export const loadBookRoute = async ({
   const cursor = await workspaceEvents.latestCursor({ notebookId });
   const notebook = await notebooks.get({ id: notebookId });
   if (!notebook) return { kind: "not_found" as const };
-  const [count, tagList] = await Promise.all([countNotes(notebookId), tags.listForNotebook({ notebookId })]);
+  const [count, tagList, looks] = await Promise.all([
+    countNotes(notebookId),
+    tags.listForNotebook({ notebookId }),
+    calloutLooks.list({ notebookId, permissions, locale: params.locale }),
+  ]);
   const common = {
     href: `${target.pathname}${target.search}${target.hash}`,
     notebookName: notebook.name,
@@ -58,6 +63,7 @@ export const loadBookRoute = async ({
     tags: tagList,
     canWrite: permission === "write" || permission === "admin",
     cursor,
+    calloutLooks: looks.ok ? looks.data : [],
   };
   if (!kind) {
     const t = bookMessages.resolve([params.locale]).t;
@@ -97,6 +103,7 @@ export const loadBookRoute = async ({
         canWrite: common.canWrite,
         userId: params.userId,
         bypassAccess: params.bypassAccess ?? false,
+        locale: params.locale,
         book: loaded.document,
       }),
     ]);

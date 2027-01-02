@@ -1,6 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, type Authorized, auth, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { loadCodeLanguages } from "@k2b/editor/markdown";
 import type { Context } from "hono";
@@ -154,6 +154,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     tags,
     favoriteRows,
     pageTemplates,
+    calloutLooks,
     initialAnnotations,
     bookNavigation,
     sidebarTree,
@@ -181,7 +182,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     isGraphMode ? notebooksService.notebook.graphView({ notebookId, noteId: selected.internalNoteId }) : null,
     isVersionsMode && selected.note && selected.internalNoteId
       ? notebooksService.note.versions
-          .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 } })
+          .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 }, locale })
           .catch(() => null)
       : null,
     // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
@@ -189,6 +190,8 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     notebooksService.tag.listForNotebook({ notebookId }),
     readsBook ? [] : notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
     readsBook ? null : notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
+    // The links between the notes draw no box.
+    isGraphMode ? null : notebooksService.calloutLook.list({ notebookId, permissions, locale }),
     // The margin's comments arrive with the page, so its first render already shows them where they belong.
     selectedCommentNote && selected.note
       ? annotations
@@ -199,6 +202,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
               permissions,
               actor: c.get("actor"),
               accessSubject: c.get("accessSubject"),
+              authority: auth.getAuthority(c),
               locale: getLocale(c),
               requestId: c.req.raw.headers.get("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
               signal: c.req.raw.signal,
@@ -230,6 +234,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     pageTemplates: pageTemplates?.ok ? pageTemplates.data : [],
+    calloutLooks: calloutLooks?.ok ? calloutLooks.data : undefined,
     workspaceCursor,
     dateConfig: getDateConfig(c),
     sidebarFilter,
@@ -471,6 +476,7 @@ async function loadSelectedNote(params: {
     canWrite: params.canWrite,
     userId: params.userId,
     bypassAccess: params.bypassAccess,
+    locale: params.locale,
   });
   if (!routeState) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
   return {

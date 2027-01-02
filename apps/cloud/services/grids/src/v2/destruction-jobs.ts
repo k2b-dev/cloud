@@ -1,10 +1,12 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { lockAccessMutationAuthority, type RequestActor } from "@k2b/cloud/server";
 import {
   accounts,
+  actsForPersonId,
   audit,
   backgroundWork,
   logger,
+  serviceAccountCredentials,
   serviceAccounts,
   startRuntimeHeartbeat,
   startRuntimeInterval,
@@ -16,7 +18,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { app } from "../config";
 import { advanceDestructionFence } from "../engine/destruction-fence";
-import { type BaseCaller, includingTrash, requireBase } from "./access";
+import { type BaseCaller, includingTrash, requireBase, scopeCap } from "./access";
 import { destroyContentTarget, reconcileCopyDestruction } from "./content-destruction";
 import {
   DESTRUCTION_LEASE_MS,
@@ -26,11 +28,18 @@ import {
   DestructionInputSchema,
 } from "./destruction-contracts";
 import { auditDestructionState, reconcileAuditDestruction } from "./destruction-state";
-import { actorIdOf, ownActorIds } from "./people";
+import { actorIdOf, ownActorIds, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { purgeRecord } from "./records";
 
 const log = logger("grids:v2-destruction");
+/** Whoever confirmed the job left, or their account or key ended. The message is all that a manager sees of it. */
+const confirmerGone = fail({
+  code: "DESTRUCTION_CONFIRMER_GONE",
+  message:
+    "The account or the API key that confirmed this removal may not run it any more. Whoever confirmed it can start it again. Another manager can cancel it and confirm a new one.",
+  status: 403,
+});
 const delivery = { ackWaitMs: DESTRUCTION_LEASE_MS, maxAttempts: DESTRUCTION_MAX_RECOVERIES, maxInFlight: 1, backoffMs: [1000, 5000] };
 const jobs = lazySync((sync) => sync.job<{ id: string; attempt: number }>({ id: "grids:v2-destruction", delivery }));
 // Only identity coordinates and the originating credential's ceiling. No token, grant, role or user snapshot.
@@ -89,41 +98,65 @@ const view = (row: DestructionRow): Destruction => ({
 export const loadDestruction = async (id: string, db: SQL = sql): Promise<DestructionRow | undefined> =>
   z.uuid().safeParse(id).success ? (await db<DestructionRow[]>`SELECT * FROM grids.destruction_jobs WHERE id=${id}::uuid`)[0] : undefined;
 
-// Durable jobs have no request credential. Rebuild the identity and check its live grant under each transaction lock.
-async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
-  if (authority.actor.type === "user") {
-    const user = await accounts.users.get({ id: authority.actor.id });
-    if (!user || authority.subject.type !== "user" || authority.subject.userId !== user.id || authority.subject.delegatedByServiceAccountId)
-      return null;
-    return { destruction: true, actor: { kind: "user", user }, accessSubject: authority.subject };
+/** Neither a person who is locked or expired nor an account of theirs goes on with a stored job. */
+const activePerson = async (id: string) => {
+  const [active] = await sql`SELECT 1 FROM auth.users
+    WHERE id=${id}::uuid AND status='active' AND (account_expires IS NULL OR account_expires>statement_timestamp())`;
+  return active ? accounts.users.get({ id }) : null;
+};
+
+/**
+ * Durable jobs have no request credential. Rebuild the identity before every step and check its live grant under each
+ * transaction lock. An account counts only while it is active, and with it the API key that confirmed the job: a key that
+ * ended or may do less by now starts nothing more. Null if nobody stands behind the job any more.
+ */
+async function currentCaller({
+  authority: stored,
+  confirmedBy,
+}: {
+  authority: Authority;
+  confirmedBy: string;
+}): Promise<BaseCaller | null> {
+  const { actor, subject } = stored;
+  if (actor.type === "user") {
+    if (subject.type !== "user" || subject.userId !== actor.id || subject.delegatedByServiceAccountId) return null;
+    const user = await activePerson(actor.id);
+    return user && { destruction: true, confirmedBy, actor: { kind: "user", user }, accessSubject: subject };
   }
   // An empty list opens nothing. A job from before the changeover to one account for each key may still have one, which
-  // meant everything for the key of a person. It fails visibly, and a retry stores the new limit.
-  if (authority.actor.scopes?.length === 0) return null;
-  const account = await serviceAccounts.get({ id: authority.actor.id });
-  if (!account || account.status !== "active") return null;
-  const user = account.delegatedUserId ? await accounts.users.get({ id: account.delegatedUserId }) : null;
-  if (account.kind === "user_delegated") {
-    if (
-      !user ||
-      authority.subject.type !== "user" ||
-      authority.subject.userId !== user.id ||
-      authority.subject.delegatedByServiceAccountId !== account.id
-    )
-      return null;
-  } else if (authority.subject.type !== "service_account" || authority.subject.serviceAccountId !== account.id || user) return null;
-  return {
-    actor: {
-      kind: "service_account",
-      serviceAccount: account,
-      delegatedUser: user,
-      scopes: authority.actor.scopes ?? [],
-      ...(authority.actor.scopes === null ? { unscoped: true as const } : {}),
-      credentialId: authority.actor.credentialId ?? null,
-    },
-    destruction: true,
-    accessSubject: authority.subject,
-  };
+  // meant everything for the key of a person, or it does not say which key confirmed it (`null` says that there was
+  // none). It fails visibly, and a retry stores the new sign-in.
+  if (actor.scopes?.length === 0 || actor.credentialId === undefined) return null;
+  const account = await serviceAccounts.get({ id: actor.id });
+  if (!account || !(await serviceAccounts.isActive({ id: actor.id }))) return null;
+  const limited = (scopes: string[] | null): Extract<RequestActor, { kind: "service_account" }> => ({
+    kind: "service_account",
+    serviceAccount: account,
+    delegatedUser: null,
+    scopes: scopes ?? [],
+    ...(scopes === null ? { unscoped: true as const } : {}),
+    credentialId: actor.credentialId ?? null,
+  });
+  if (actor.credentialId) {
+    const key = await serviceAccountCredentials.getOverview({ id: actor.credentialId });
+    if (key?.state !== "active" || key.serviceAccountId !== account.id || scopeCap(limited(key.scopes)) !== "admin") return null;
+  }
+  const personId = actsForPersonId(account);
+  if (personId === null)
+    return subject.type === "service_account" && subject.serviceAccountId === account.id
+      ? { destruction: true, confirmedBy, actor: limited(actor.scopes), accessSubject: subject }
+      : null;
+  if (subject.type !== "user" || subject.userId !== personId) return null;
+  const person = await activePerson(personId);
+  return (
+    person && {
+      destruction: true,
+      confirmedBy,
+      actor: { ...limited(actor.scopes), delegatedUser: person },
+      // With the account, so that every transaction of the job also sees it end.
+      accessSubject: { type: "user", userId: person.id, delegatedByServiceAccountId: account.id },
+    }
+  );
 }
 
 async function managed<T>(
@@ -152,7 +185,7 @@ const recordAudit = (tx: SQL, base: string, id: string, caller: BaseCaller, acti
     {
       action: `grids.destruction.${action}`,
       outcome: "allowed",
-      actor: { userId: userFromActor(caller.actor)?.id },
+      actor: { userId: personIdOf(caller) },
       target: { type: "grids_v2_base", id: base },
       metadata: { jobId: id, actor: actorIdOf(caller.actor), scope: "confirmed_targets" },
     },
@@ -303,13 +336,18 @@ export async function cancelDestruction(baseId: string, id: string, caller: Base
   return getDestruction(baseId, id, caller);
 }
 
-/** Only the confirming identity may resume its exact unfinished selection; current Manage is checked again. */
+/**
+ * Only whoever confirmed the exact unfinished selection may resume it: for a person also the browser and every program
+ * with all their rights. The confirmation keeps its name, the limit of the new sign-in counts, and current Manage is
+ * checked again.
+ */
 export async function retryDestruction(baseId: string, id: string, caller: BaseCaller): Promise<Result<Destruction>> {
   if (!z.uuid().safeParse(id).success) return fail(err.notFound("Destruction job"));
   const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<void>> => {
     const row = await loadDestruction(id, tx);
     if (!row || row.base_id !== baseId.toLowerCase()) return fail(err.notFound("Destruction job"));
-    if (row.created_by !== actorIdOf(caller.actor)) return fail(err.forbidden("The confirming identity must retry this selection."));
+    if (!(await ownActorIds(caller.actor, tx)).includes(row.created_by))
+      return fail(err.forbidden("Only whoever confirmed this removal can start it again. Cancel it and confirm a new one."));
     if (row.generation !== base.generation) return fail(err.conflict("The base changed. Review the drafts again."));
     if (row.status === "queued" || row.status === "running" || row.status === "done") return ok();
     if (row.status === "cancelling") return fail(err.conflict("Cancellation has not settled. Retry cancellation first."));
@@ -454,7 +492,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
         await sql`UPDATE grids.destruction_jobs SET results=${JSON.stringify(results)}::text::jsonb,updated_at=clock_timestamp()
         WHERE id=${id}::uuid AND status='running' AND attempt=${attempt} AND fence=${fence} RETURNING id`;
       if (!started.length) return;
-      const caller = await currentCaller(authority);
+      const caller = await currentCaller({ authority, confirmedBy: row.created_by });
       const result = caller
         ? "kind" in item
           ? await destroyContentTarget(row.base_id, row.generation, item, caller, { id, attempt, fence, item: index }, signal)
@@ -469,7 +507,7 @@ export async function runDestruction(id: string, attempt: number, context: Conte
               caller,
               { id, attempt, fence, item: index },
             )
-        : fail(err.forbidden("The confirming identity is no longer available."));
+        : confirmerGone;
       // The external ledger can cross unknown after the worker's running checkpoint. A later refusal never
       // resolves it. Superseded is positive non-execution evidence, so it may settle an earlier unknown item.
       const child = "kind" in item ? (item.kind === "copy" ? item.jobId : item.selection.jobId) : null;

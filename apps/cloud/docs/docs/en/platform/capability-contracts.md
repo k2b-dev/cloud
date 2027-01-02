@@ -315,8 +315,10 @@ keep their meaning and need no revision.
 
 ### Read manifests from other Cloud releases
 
-Applications and Core update independently, so a manifest or catalog page can
-come from a newer Cloud release than the code that reads it. Every reader in
+Applications are updated after Core and not all at once
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)),
+so a manifest or catalog page can come from a newer Cloud release than the code
+that reads it. Every reader in
 `@k2b/cloud` follows one rule: `CapabilityManifestSchema`,
 `CapabilityCatalogSchema`, `listCapabilityCatalog()`, Core's registry, and the
 `capabilities` CLI plugin.

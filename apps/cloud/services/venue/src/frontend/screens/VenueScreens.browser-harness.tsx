@@ -25,7 +25,8 @@ import type { VenueSettingsTab } from "./venue-nav";
 
 /**
  * Every Venue page for the browser tests, rendered from the address as the server would. `data-variant` picks the
- * data: `normal`, `worst` (break-ui) or `huge` (1,000 venues); `data-permission` the viewer's role.
+ * data: `normal`, `worst` (break-ui) or `huge` (1,000 venues); `data-permission` the viewer's role and `data-locale`
+ * the language.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
@@ -87,6 +88,9 @@ const screen = () => {
     const settings = fixtureSettings();
     // a venue nobody else works in yet
     if (variant === "alone") settings.accessEntries = [];
+    // only an entry that denies access
+    if (variant === "denied")
+      settings.accessEntries = settings.accessEntries.slice(0, 1).map((entry) => ({ ...entry, permission: "none" }));
     return (
       <VenueSettingsScreen
         initial={settings}
@@ -131,7 +135,7 @@ const screen = () => {
   );
 };
 
-render(() => <LocaleProvider locale="de">{screen()}</LocaleProvider>, host);
+render(() => <LocaleProvider locale={document.documentElement.dataset.locale ?? "de"}>{screen()}</LocaleProvider>, host);
 // When the page stood: milliseconds from the start of navigation, measured in the page.
 document.body.dataset.readyAt = String(Math.round(performance.now()));
 document.body.dataset.ready = "true";

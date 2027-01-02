@@ -75,6 +75,7 @@ export const aiUsageCommands = [
               { key: "task" },
               { key: "status" },
               { key: "userLabel" },
+              { key: "serviceAccountName" },
               { key: "modelId" },
               { key: "cost" },
               { key: "unit" },

@@ -16,9 +16,11 @@ import {
 import { Button } from "../../actions/Button";
 import { returnFocus, ringOnReturn } from "../../internal/focus-return";
 import { standAbovePopover } from "../../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../../internal/top-layer";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
 import {
+  EMOJI_COLUMNS,
   EMOJI_GROUPS,
   EMOJI_SKIN_TONES,
   type EmojiEntry,
@@ -29,15 +31,14 @@ import {
   emojiName,
   findEmoji,
   loadEmojiIndex,
+  nextEmojiIndex,
   RECENT_EMOJI_LIMIT,
   searchEmoji,
 } from "./emoji-index";
 import { type EmojiMessages, useEmojiMessages } from "./emoji-messages";
 
-/** Emoji per row. Keyboard navigation moves by rows of this length. */
-const COLUMNS = 8;
 /** Search results render in blocks of this many rows, so the browser lays out only the blocks in view. */
-const RESULT_BLOCK = 8 * COLUMNS;
+const RESULT_BLOCK = 8 * EMOJI_COLUMNS;
 const TONE_SAMPLE = "✋";
 const TONE_SAMPLE_LIGHT = "✋\u{1F3FB}";
 
@@ -99,41 +100,6 @@ const toneLabel = (messages: EmojiMessages, tone: EmojiSkinTone): string =>
 
 const toneSample = (tone: EmojiSkinTone): string =>
   tone === 0 ? TONE_SAMPLE : TONE_SAMPLE_LIGHT.replace("\u{1F3FB}", String.fromCodePoint(0x1f3fb + tone - 1));
-
-/** Where `index` moves for an arrow key in rows of `COLUMNS`, where every section starts a new row. */
-export const nextEmojiIndex = (
-  sizes: readonly number[],
-  index: number,
-  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown",
-): number => {
-  const total = sizes.reduce((sum, size) => sum + size, 0);
-  if (total === 0) return -1;
-  if (index < 0) return 0;
-  if (key === "ArrowLeft") return Math.max(0, index - 1);
-  if (key === "ArrowRight") return Math.min(total - 1, index + 1);
-  const starts: number[] = [];
-  sizes.reduce((start, size) => (starts.push(start), start + size), 0);
-  const section = starts.findLastIndex((start, position) => start <= index && sizes[position]! > 0);
-  const offset = index - starts[section]!;
-  const column = offset % COLUMNS;
-  const size = sizes[section]!;
-  if (key === "ArrowUp") {
-    if (offset >= COLUMNS) return index - COLUMNS;
-    for (let previous = section - 1; previous >= 0; previous--) {
-      if (!sizes[previous]) continue;
-      const lastRow = Math.floor((sizes[previous]! - 1) / COLUMNS) * COLUMNS;
-      return starts[previous]! + Math.min(lastRow + column, sizes[previous]! - 1);
-    }
-    return index;
-  }
-  if (offset + COLUMNS < size) return index + COLUMNS;
-  // A shorter last row: the last emoji of the section is below.
-  if (Math.floor(offset / COLUMNS) < Math.floor((size - 1) / COLUMNS)) return starts[section]! + size - 1;
-  for (let next = section + 1; next < sizes.length; next++) {
-    if (sizes[next]) return starts[next]! + Math.min(column, sizes[next]! - 1);
-  }
-  return index;
-};
 
 /**
  * A search field, the groups, and a grid of emoji. Search finds English and German names, keywords and GitHub
@@ -506,7 +472,7 @@ function EmojiPickerPanel(props: EmojiPickerProps): JSX.Element {
                   {(block, blockIndex) => (
                     <div
                       class="k2b-emoji-picker__grid k2b-emoji-picker__block"
-                      style={{ "--k2b-emoji-rows": String(Math.ceil(block.length / COLUMNS)) }}
+                      style={{ "--k2b-emoji-rows": String(Math.ceil(block.length / EMOJI_COLUMNS)) }}
                     >
                       <For each={block}>{(item, itemIndex) => option(item, "r", () => blockIndex() * RESULT_BLOCK + itemIndex())}</For>
                     </div>
@@ -522,7 +488,7 @@ function EmojiPickerPanel(props: EmojiPickerProps): JSX.Element {
                     class="k2b-emoji-picker__section"
                     data-emoji-group={section.key}
                     aria-labelledby={`${id}-${section.key}`}
-                    style={{ "--k2b-emoji-rows": String(Math.ceil(section.items.length / COLUMNS)) }}
+                    style={{ "--k2b-emoji-rows": String(Math.ceil(section.items.length / EMOJI_COLUMNS)) }}
                   >
                     <div id={`${id}-${section.key}`} class="k2b-emoji-picker__heading" data-emoji-heading>
                       {groupTitle(text(), section.key)}
@@ -630,7 +596,7 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
   const hide = () => {
     restoreExpanded();
     restoreFocus();
-    if (surface?.matches(":popover-open")) surface.hidePopover();
+    if (surface?.matches(POPOVER_OPEN)) hidePopover(surface);
     setShown(undefined);
   };
 
@@ -672,8 +638,8 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
       previousExpanded = anchor.getAttribute("aria-expanded");
       anchor.setAttribute("aria-expanded", "true");
       setShown(anchor);
-      if (!surface.matches(":popover-open")) {
-        surface.showPopover();
+      if (!surface.matches(POPOVER_OPEN)) {
+        showPopover(surface);
         standAbovePopover(surface);
       }
       place();
@@ -704,7 +670,7 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
       document.removeEventListener("pointerdown", pressed, true);
       document.removeEventListener("click", clicked, true);
       restoreExpanded();
-      if (surface?.matches(":popover-open")) hide();
+      if (surface?.matches(POPOVER_OPEN)) hide();
     });
   });
 

@@ -480,6 +480,8 @@ export type AiTurnErrorCode =
   | "wait_expired"
   | "interrupted"
   | "not_allowed"
+  | "skill_unavailable"
+  | "sender_refused"
   | "failed";
 
 export type AiTurnError = {
@@ -487,6 +489,8 @@ export type AiTurnError = {
   limitMinutes?: number;
   /** Final localized explanation authored by the host for host_* failures, never provider diagnostics. */
   message?: string;
+  /** The Skills of `skill_unavailable`, by the names the person's message shows; absent when it shows one without a name. */
+  skills?: string[];
 };
 
 export type AiTurnStatus = "queued" | "running" | "waiting_for_action" | "completed" | "failed" | "aborted";
@@ -1094,6 +1098,11 @@ export type AiConversationService = {
       sendKey?: import("./message-sends").AiMessageSend;
       /** Delete active messages with seq >= truncateFromSeq first (retry-in-place). */
       truncateFromSeq?: number;
+      /**
+       * The newest message that the retry knew. If the chat has gone on since, nothing is deleted: `chat_changed`. The
+       * rest of the same answer and notes that another chat is done do not count.
+       */
+      newestSeenMessageId?: string;
       /** Resources introduced by this user message, indexed in the same transaction. */
       resources?: AiConversationResourceObservation[];
       /** Retry source whose immutable turn-file bytes are copied into the new turn. */

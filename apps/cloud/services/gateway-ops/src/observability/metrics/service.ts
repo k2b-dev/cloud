@@ -1,9 +1,6 @@
 import { listAppsDetailed } from "@k2b/cloud";
-import type { ApiKeyState, User } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
-import { listGatewayRouteSnapshots, logging, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { listGatewayRouteSnapshots, logging } from "@k2b/cloud/services";
 import { readAppAccessDenials } from "@k2b/cloud/services/app-access-metrics";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { listAppSloWindows } from "../../grids-operational-health";
 import { listRegisteredAppStatus } from "../../registered-apps";
 import { getPostgresDiagnostics, getRedisDiagnostics } from "../data/service";
@@ -12,13 +9,6 @@ import { natsMetricSamples } from "../nats/metrics";
 import { getNatsClusterDiagnostics, getNatsInventorySummary } from "../nats/service";
 
 export const METRICS_ENDPOINT = "/metrics";
-export const METRICS_SCOPE = "metrics:read";
-export const METRICS_SERVICE_ACCOUNT = {
-  name: "Cloud metrics scrape",
-  appId: "gateway-ops",
-  resourceType: "metrics",
-  resourceId: "cloud",
-} as const;
 
 const CACHE_TTL_MS = 15_000;
 const COLLECTOR_TIMEOUT_MS = 2_500;
@@ -52,28 +42,6 @@ export type MetricsSnapshot = {
   text: string;
   series: number;
   collectors: MetricsCollectorStatus[];
-};
-
-export type MetricsToken = {
-  id: string;
-  name: string;
-  /** Whether the token works, and what stops it. */
-  state: ApiKeyState;
-  tokenPrefix: string;
-  scopes: string[];
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-};
-
-export type CreateMetricsTokenInput = {
-  name: string;
-  expiresAt?: string | null;
-};
-
-export type CreatedMetricsToken = {
-  token: string;
-  credential: MetricsToken;
 };
 
 type CollectorDefinition = {
@@ -722,86 +690,3 @@ export const getMetricsSnapshot = async (): Promise<MetricsSnapshot> => {
 };
 
 export const getCachedMetricsSnapshot = (): MetricsSnapshot | null => cachedSnapshot;
-
-const tokenFromCredential = (credential: {
-  id: string;
-  name: string;
-  state: ApiKeyState;
-  tokenPrefix: string;
-  scopes: string[] | null;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-}): MetricsToken => ({
-  id: credential.id,
-  name: credential.name,
-  state: credential.state,
-  tokenPrefix: credential.tokenPrefix,
-  scopes: credential.scopes ?? [],
-  expiresAt: credential.expiresAt,
-  lastUsedAt: credential.lastUsedAt,
-  createdAt: credential.createdAt,
-});
-
-export const getOrCreateMetricsServiceAccount = async (actor: User): Promise<Result<{ id: string }>> => {
-  const result = await serviceAccounts.getOrCreateResourceBound({
-    ...METRICS_SERVICE_ACCOUNT,
-    createdBy: actor.id,
-  });
-  if (!result.ok) return result;
-  return ok({ id: result.data.id });
-};
-
-export const listMetricsTokens = async (): Promise<MetricsToken[]> => {
-  const serviceAccount = await serviceAccounts.getByResource(METRICS_SERVICE_ACCOUNT);
-  if (!serviceAccount) return [];
-  const page = await serviceAccountCredentials.listOverview({
-    pagination: { page: 1, perPage: 500 },
-    filter: {
-      serviceAccountId: serviceAccount.id,
-      credentialStatus: "active",
-    },
-  });
-  return page.items.map(tokenFromCredential);
-};
-
-export const createMetricsToken = async (input: CreateMetricsTokenInput, actor: User): Promise<Result<CreatedMetricsToken>> => {
-  const serviceAccount = await getOrCreateMetricsServiceAccount(actor);
-  if (!serviceAccount.ok) return fail(serviceAccount.error);
-  const result = await serviceAccountCredentials.createResourceApiToken({
-    serviceAccountId: serviceAccount.data.id,
-    actor,
-    name: input.name,
-    expiresAt: input.expiresAt ?? null,
-    scopes: [METRICS_SCOPE],
-  });
-  if (!result.ok) return result;
-  return ok({
-    token: result.data.token,
-    credential: tokenFromCredential(result.data.credential),
-  });
-};
-
-export const revokeMetricsToken = async (credentialId: string, actor: User): Promise<Result<void>> => {
-  const serviceAccount = await serviceAccounts.getByResource(METRICS_SERVICE_ACCOUNT);
-  if (!serviceAccount) return fail(err.notFound("Metrics service account"));
-  const page = await serviceAccountCredentials.listOverview({
-    pagination: { page: 1, perPage: 500 },
-    filter: { serviceAccountId: serviceAccount.id, credentialStatus: "active" },
-  });
-  if (!page.items.some((item) => item.id === credentialId)) return fail(err.notFound("Metrics token"));
-  return serviceAccountCredentials.revoke({ credentialId, actor });
-};
-
-export const canReadMetrics = (actor: AuthContext["Variables"]["actor"] | undefined): boolean => {
-  if (!actor) return false;
-  if (actor.kind === "user") return actor.user.roles.includes("admin");
-  return (
-    actor.serviceAccount.kind === "resource_bound" &&
-    actor.serviceAccount.status === "active" &&
-    actor.serviceAccount.appId === METRICS_SERVICE_ACCOUNT.appId &&
-    actor.serviceAccount.resourceType === METRICS_SERVICE_ACCOUNT.resourceType &&
-    actor.serviceAccount.resourceId === METRICS_SERVICE_ACCOUNT.resourceId &&
-    actor.scopes.includes(METRICS_SCOPE)
-  );
-};

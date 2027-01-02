@@ -54,6 +54,10 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 <Example recipe="table-expand" height="560" default="Open" />
 
+## Signs before a word
+
+<Example recipe="table-signs" height="440" default="Payments" />
+
 ## Table without its head
 
 <Example recipe="table-without-head" height="440" default="Line items" />

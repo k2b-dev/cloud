@@ -7,6 +7,7 @@ import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
 import { optionDescription } from "../internal/option-description";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { useUiMessages } from "../intl/messages";
 import { SidebarRailHint } from "./SidebarRailHint";
 
@@ -216,11 +217,11 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
     if (all.length) all[(index + all.length) % all.length]?.focus();
   };
   const show = (focus: "start" | "end" = "start") => {
-    if (!panel || panel.matches(":popover-open")) return;
+    if (!panel || panel.matches(POPOVER_OPEN)) return;
     load();
     keyboardOpened = ringOnReturn(trigger);
     setQuery("");
-    panel.showPopover();
+    showPopover(panel);
     standAbovePopover(panel);
     setOpen(true);
     listen(true);
@@ -235,7 +236,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
   };
   const hide = (restoreFocus: boolean) => {
     if (restoreFocus) returnFocus(trigger, keyboardOpened);
-    if (panel?.matches(":popover-open")) panel.hidePopover();
+    if (panel?.matches(POPOVER_OPEN)) hidePopover(panel);
   };
 
   const onPanelKeyDown = (event: KeyboardEvent) => {
@@ -286,9 +287,9 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
         title={hinted() ? undefined : props.label}
         onPointerEnter={load}
         onFocus={load}
-        onPointerDown={() => (openAtPress = panel?.matches(":popover-open"))}
+        onPointerDown={() => (openAtPress = panel?.matches(POPOVER_OPEN))}
         onClick={() => {
-          const wasOpen = openAtPress ?? panel?.matches(":popover-open");
+          const wasOpen = openAtPress ?? panel?.matches(POPOVER_OPEN);
           openAtPress = undefined;
           if (wasOpen) hide(false);
           else show();

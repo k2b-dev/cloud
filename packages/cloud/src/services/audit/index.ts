@@ -15,6 +15,11 @@ export type AuditActor = {
   uid?: string | null;
   provider?: UserProvider | string | null;
   roles?: readonly string[] | null;
+  /**
+   * The account that acted, where the writer knows it. Without it the entry takes the account of the running request, and
+   * work outside a request has none. `auditActorOf` fills it.
+   */
+  account?: AuditAccount;
 };
 
 export type AuditTarget = {
@@ -128,6 +133,11 @@ const SELF_SERVICE_ACTION_LABELS = {
   "accounts.request.create": "Account request submitted",
   "accounts.request.withdraw": "Account request withdrawn",
   "accounts.user.extend_account": "Account extended",
+  "service_account.create": "Service account created",
+  "service_account.update": "Service account changed",
+  "service_account.avatar.update": "Picture of a service account changed",
+  "service_account.avatar.clear": "Photo of a service account deleted",
+  "service_account.delete": "Service account deleted",
   "service_account_credential.create": "API key created",
   "service_account_credential.replace": "API key replaced",
   "service_account_credential.revoke": "API key revoked",
@@ -217,9 +227,10 @@ const mapSelfServiceActivityRow = (row: DbAuditRow): SelfServiceAuditActivity =>
   ...(row.actor_account_kind === "service_account" ? accountOf(row) : {}),
 });
 
-const outcomeForError = (error: { status: number } | null | undefined): AuditOutcome => {
+const outcomeForError = (error: { code: string; status: number } | null | undefined): AuditOutcome => {
   if (!error) return "allowed";
-  return error.status === 401 || error.status === 403 ? "denied" : "failed";
+  // A capability that needs a person refuses every other account with 400 and this code. That is a refusal, too.
+  return error.status === 401 || error.status === 403 || error.code === "ONLY_FOR_PEOPLE" ? "denied" : "failed";
 };
 
 /** Sign-ins with a key name the account in their metadata, and are written before the request knows who acts. */
@@ -230,11 +241,12 @@ const NAMES_ACCOUNT_ITSELF = new Set(["service_account_credential.authenticate"]
  * purpose, such as work in the name of another person or a part of Cloud. It then stays without an account.
  */
 const actingAccount = (entry: AuditRecordParams) => {
+  const userId = asString(entry.actor?.userId);
+  const uid = asString(entry.actor?.uid);
+  if (entry.actor?.account) return { ...entry.actor.account, personId: userId, signInName: userId ? uid : null, names: [] };
   const account = requestAccount();
   // Cloud or an app acted by itself, also when a request was the occasion.
   if (!account || entry.metadata?.provenance === "system" || NAMES_ACCOUNT_ITSELF.has(entry.action)) return null;
-  const userId = asString(entry.actor?.userId);
-  const uid = asString(entry.actor?.uid);
   if (userId) return userId === account.personId ? account : null;
   if (!uid) return asString(entry.actor?.provider) ? null : account;
   // Writers that know no person name the account by its id, some with a prefix such as `service-account:`, or by its name.
@@ -647,39 +659,45 @@ const listSelfServiceActivity = async (config: {
   userId: string;
   pagination?: PageParams;
   days?: number;
+  /** Only the entries with this outcome. `outcomes` still counts the whole range. */
+  outcome?: AuditOutcome;
 }): Promise<Paginated<SelfServiceAuditActivity> & { outcomes: { denied: number; failed: number } }> => {
   const { page, perPage, offset } = paginate(config.pagination);
   const days = config.days && Number.isFinite(config.days) && config.days > 0 ? Math.min(Math.floor(config.days), 365) : 30;
-  const where = sql`
+  const outcome = config.outcome ?? null;
+  const own = () => sql`
     actor_user_id = ${config.userId}::uuid
     AND action = ANY(${toPgTextArray(SELF_SERVICE_ACTIONS)}::text[])
     AND created_at >= now() - ${`${days} days`}::interval
   `;
-  const [countRows, rows] = await Promise.all([
-    // the whole range's refusals and failures in the same statement as its count, not only this page's
-    sql<{ count: number; denied: number; failed: number }[]>`
-      SELECT COUNT(*)::int AS count,
-        COUNT(*) FILTER (WHERE outcome = 'denied')::int AS denied,
-        COUNT(*) FILTER (WHERE outcome = 'failed')::int AS failed
-      FROM audit.events WHERE ${where}
-    `,
-    sql<DbAuditRow[]>`
+  // One statement, so the counts and the entries come from the same moment and never contradict each other. The counts
+  // stand on every row; a page without entries still has its one row of counts.
+  const rows = await sql<({ range_total: number; range_denied: number; range_failed: number } & (DbAuditRow | { id: null }))[]>`
+    WITH counts AS (
+      SELECT COUNT(*) FILTER (WHERE ${outcome}::text IS NULL OR outcome = ${outcome})::int AS range_total,
+        COUNT(*) FILTER (WHERE outcome = 'denied')::int AS range_denied,
+        COUNT(*) FILTER (WHERE outcome = 'failed')::int AS range_failed
+      FROM audit.events WHERE ${own()}
+    ), entries AS (
       SELECT *
       FROM audit.events
-      WHERE ${where}
+      WHERE ${own()} AND (${outcome}::text IS NULL OR outcome = ${outcome})
       ORDER BY created_at DESC, id DESC
       LIMIT ${perPage}
       OFFSET ${offset}
-    `,
-  ]);
-  const total = countRows[0]?.count ?? 0;
+    )
+    SELECT counts.*, entries.*
+    FROM counts LEFT JOIN entries ON true
+    ORDER BY entries.created_at DESC, entries.id DESC
+  `;
+  const total = rows[0]?.range_total ?? 0;
   return {
-    items: rows.map(mapSelfServiceActivityRow),
+    items: rows.flatMap((row) => (row.id === null ? [] : [mapSelfServiceActivityRow(row)])),
     page,
     perPage,
     total,
     hasNext: page * perPage < total,
-    outcomes: { denied: countRows[0]?.denied ?? 0, failed: countRows[0]?.failed ?? 0 },
+    outcomes: { denied: rows[0]?.range_denied ?? 0, failed: rows[0]?.range_failed ?? 0 },
   };
 };
 

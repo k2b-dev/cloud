@@ -10,7 +10,7 @@ import {
   requireAiResourceCreation,
 } from "./projects-authorization";
 
-const machine = (kind: ServiceAccount["kind"], scopes: string[]): AiResourceContext => ({
+const machine = (kind: ServiceAccount["kind"], scopes: string[], facts: Partial<ServiceAccount> = {}): AiResourceContext => ({
   actor: {
     kind: "service_account",
     delegatedUser: null,
@@ -26,10 +26,13 @@ const machine = (kind: ServiceAccount["kind"], scopes: string[]): AiResourceCont
       resourceId: kind === "resource_bound" ? "skill" : null,
       createdBy: null,
       createdAt: new Date(0).toISOString(),
+      ...facts,
     },
   },
   accessSubject: { type: "service_account", serviceAccountId: "machine" },
 });
+const own = { owner: { kind: "person", userId: "anna" }, access: "own", managedBy: null } as const;
+const ofObject = { owner: { kind: "resource", ref: { type: "demo.item", id: "1" } }, access: "own", managedBy: null } as const;
 
 for (const kind of ["standalone", "agent", "code"] as const) {
   test(`${kind} scopes only lower grants and do not create access`, () => {
@@ -49,11 +52,36 @@ for (const kind of ["standalone", "agent", "code"] as const) {
   });
 }
 
-test("bare machine subjects and unsupported resource bindings fail closed", () => {
+for (const [name, kind, facts] of [
+  ["the account of an object", "resource_bound", {}],
+  ["the account of an object with its facts", "resource_bound", ofObject],
+  ["an account of a person with rights of its own", null, own],
+] as const) {
+  test(`${name} uses a Skill up to its sign-in, and never manages or creates one`, () => {
+    for (const [scope, cap] of [
+      ["openid", "none"],
+      ["read", "read"],
+      ["write", "write"],
+      ["admin", "write"],
+    ] as const) {
+      const subject = machine(kind, [scope], facts);
+      expect(aiResourcePermissionCap(subject)).toBe(cap);
+      expect(() => requireAiResourceCreation(subject)).toThrow(AiResourceCredentialError);
+    }
+  });
+}
+
+test("the Code of an app uses shared Skills, although it belongs to the app", () => {
+  const ofApp = { owner: { kind: "resource", ref: { type: "cloud.app", id: "demo" } }, access: "own" } as const;
+  const code = machine("code", ["write"], { ...ofApp, managedBy: { appId: "core", for: { type: "core.code", id: "code-1" } } });
+  expect(aiResourcePermissionCap(code)).toBe("write");
+});
+
+test("bare machine subjects and accounts without a known owner fail closed", () => {
   const bare = { type: "service_account" as const, serviceAccountId: "machine" };
   expect(Reflect.apply(aiResourcePermissionCap, undefined, [bare])).toBe("none");
   expect(() => Reflect.apply(requireAiResourceCreation, undefined, [bare])).toThrow(AiResourceCredentialError);
-  for (const subject of [machine("resource_bound", ["admin"]), machine("user_delegated", ["admin"]), null]) {
+  for (const subject of [machine(null, ["admin"]), machine("user_delegated", ["admin"]), null]) {
     expect(aiResourcePermissionCap(subject)).toBe("none");
     expect(capAiResourcePermission("admin", subject)).toBe("none");
     if (subject) expect(() => requireAiResourceCreation(subject)).toThrow(AiResourceCredentialError);

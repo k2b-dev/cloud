@@ -93,12 +93,12 @@ suite("The Spaces administration reads its page in a fixed number of statements"
   });
 
   test("the open Space names who wrote in it in the window, most changes first", async () => {
-    const writers = await spacesService.space.admin.writers({ spaceId: spaceIds[0]!, now });
+    const writers = await spacesService.space.admin.writers({ spaceId: spaceIds[0]!, now, locale: "en" });
     expect(writers.map((writer) => [writer.name.split(" ")[1], writer.changes])).toEqual([
       ["A", 3],
       ["B", 1],
     ]);
-    expect(await spacesService.space.admin.writers({ spaceId: spaceIds[2]!, now })).toEqual([]);
+    expect(await spacesService.space.admin.writers({ spaceId: spaceIds[2]!, now, locale: "en" })).toEqual([]);
   });
 
   test("the page costs five statements: page, count, figures, activity and public IDs", async () => {

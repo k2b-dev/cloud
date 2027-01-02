@@ -88,7 +88,7 @@ if (process.env.MAIL_LOCK_STARTUP_CHILD !== "1") {
     };
   };
 
-  test("startup provisions both draft mutexes before their first acquisition", async () => {
+  test("startup provisions the mutexes of drafts and sends before their first acquisition", async () => {
     const f = await fixture();
     const creates: string[] = [];
     const request = f.connection.request.bind(f.connection);
@@ -100,12 +100,12 @@ if (process.env.MAIL_LOCK_STARTUP_CHILD !== "1") {
       await f.lifecycle.start?.(f.context);
       const startupCreates = [...creates];
       creates.length = 0;
-      expect([...f.mutexes.keys()].sort()).toEqual(["mail:draft-lease-state", "mail:draft-leases"]);
+      expect([...f.mutexes.keys()].sort()).toEqual(["mail:draft-lease-state", "mail:draft-leases", "mail:send-requests"]);
       for (const handle of f.mutexes.values()) {
         expect(await handle.withLock({ resource: "first-draft" }, async () => "acquired")).toBe("acquired");
       }
       expect(creates).toEqual([]);
-      expect(new Set(startupCreates).size).toBe(2);
+      expect(new Set(startupCreates).size).toBe(3);
     } finally {
       meter.mockRestore();
       await f.stop();

@@ -118,7 +118,8 @@ suiteFor("database")("delegated chat completion", () => {
         await meter.close();
       }
       // BEGIN/COMMIT and the short-ID savepoint are included. A delegated end adds exactly four statements.
-      expect(statements).toHaveLength(status === "completed" ? 13 : 15);
+      // A failed end also looks for a reply of the person, in a statement of its own after the turn is locked.
+      expect(statements).toHaveLength({ completed: 13, aborted: 15, failed: 16 }[status]);
       const facts = await f.facts();
       expect(facts).toHaveLength(1);
       expect(facts[0]?.loopId).toBeNull();

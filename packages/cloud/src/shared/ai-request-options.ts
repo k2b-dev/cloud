@@ -54,77 +54,67 @@ export const AiReasoningEffortSchema = z.preprocess(
     .optional(),
 );
 
+/** One place in extra parameters the server refuses, and what about it. */
+export type AiExtraBodyIssue = {
+  path: string[];
+  problem: "size" | "json" | "unsafe" | "reserved" | "thinking" | "settings" | "object";
+};
+/** What the server refuses about extra parameters, so a form can name the parameter before it sends anything. */
+export const aiExtraBodyIssues = (body: Record<string, unknown>): AiExtraBodyIssue[] => {
+  try {
+    if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 8192) return [{ path: [], problem: "size" }];
+  } catch {
+    return [{ path: [], problem: "json" }];
+  }
+  const issues: AiExtraBodyIssue[] = [];
+  let invalidJson = false;
+  const seen = new Set<object>();
+  const pending: { value: unknown; path: string[] }[] = [{ value: body, path: [] }];
+  while (pending.length) {
+    const entry = pending.pop()!;
+    const { value, path } = entry;
+    if (value === null || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)))
+      continue;
+    if (!Array.isArray(value) && !plainObject(value)) {
+      invalidJson = true;
+      continue;
+    }
+    if (seen.has(value)) continue;
+    seen.add(value);
+    for (const [key, child] of Object.entries(value)) {
+      if (unsafeKeys.has(key)) issues.push({ path: [...path, key], problem: "unsafe" });
+      pending.push({ value: child, path: [...path, key] });
+    }
+  }
+  if (invalidJson) return [...issues, { path: [], problem: "json" }];
+  for (const key of Object.keys(body)) {
+    const normalizedKey = keyName(key);
+    if (reserved.has(normalizedKey))
+      issues.push({ path: [key], problem: normalizedKey === "reasoning" || normalizedKey === "reasoningeffort" ? "thinking" : "reserved" });
+    const nested = body[key];
+    const reservedChildren = nestedReserved.get(normalizedKey);
+    if (reservedChildren && !plainObject(nested)) issues.push({ path: [key], problem: "object" });
+    if (plainObject(nested))
+      for (const child of Object.keys(nested))
+        if (reservedChildren?.has(keyName(child))) issues.push({ path: [key, child], problem: "settings" });
+  }
+  return issues;
+};
+const extraBodyIssueMessages: Record<AiExtraBodyIssue["problem"], string> = {
+  size: "Extra parameters exceed 8 KiB of UTF-8 JSON.",
+  json: "Extra parameters must contain only JSON values.",
+  unsafe: "Prototype keys are not allowed in extra parameters.",
+  reserved: "This parameter is owned by Cloud; use the model profile fields instead.",
+  thinking: "Use the thinking-level field (reasoningEffort) instead.",
+  settings: "This parameter is owned by Cloud's generation or structured-output settings.",
+  object: "This parameter must be a plain JSON object so Cloud can preserve its owned settings.",
+};
 export const AiExtraBodySchema = z
   .custom<Record<string, unknown>>(plainObject, "Extra parameters must be a plain JSON object.")
   .superRefine((body, ctx) => {
     if (!plainObject(body)) return;
-    try {
-      if (new TextEncoder().encode(JSON.stringify(body)).byteLength > 8192) {
-        ctx.addIssue({ code: "custom", message: "Extra parameters exceed 8 KiB of UTF-8 JSON." });
-        return;
-      }
-    } catch {
-      ctx.addIssue({ code: "custom", message: "Extra parameters must contain serializable JSON values." });
-      return;
-    }
-    let invalidJson = false;
-    const seen = new Set<object>();
-    const pending: { value: unknown; path: (string | number)[] }[] = [{ value: body, path: [] }];
-    while (pending.length) {
-      const entry = pending.pop()!;
-      const { value, path } = entry;
-      if (
-        value === null ||
-        typeof value === "string" ||
-        typeof value === "boolean" ||
-        (typeof value === "number" && Number.isFinite(value))
-      )
-        continue;
-      if (!Array.isArray(value) && !plainObject(value)) {
-        invalidJson = true;
-        continue;
-      }
-      if (seen.has(value)) continue;
-      seen.add(value);
-      for (const [key, child] of Object.entries(value)) {
-        if (unsafeKeys.has(key))
-          ctx.addIssue({ code: "custom", path: [...path, key], message: "Prototype keys are not allowed in extra parameters." });
-        pending.push({ value: child, path: [...path, key] });
-      }
-    }
-    if (invalidJson) {
-      ctx.addIssue({ code: "custom", message: "Extra parameters must contain only JSON values." });
-      return;
-    }
-    for (const key of Object.keys(body)) {
-      const normalizedKey = keyName(key);
-      if (reserved.has(normalizedKey))
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message:
-            normalizedKey === "reasoning" || normalizedKey === "reasoningeffort"
-              ? "Use the thinking-level field (reasoningEffort) instead."
-              : "This parameter is owned by Cloud; use the model profile fields instead.",
-        });
-      const nested = body[key];
-      const reservedChildren = nestedReserved.get(normalizedKey);
-      if (reservedChildren && !plainObject(nested))
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message: "This parameter must be a plain JSON object so Cloud can preserve its owned settings.",
-        });
-      if (plainObject(nested))
-        for (const child of Object.keys(nested)) {
-          if (reservedChildren?.has(keyName(child)))
-            ctx.addIssue({
-              code: "custom",
-              path: [key, child],
-              message: "This parameter is owned by Cloud's generation or structured-output settings.",
-            });
-        }
-    }
+    for (const { path, problem } of aiExtraBodyIssues(body))
+      ctx.addIssue({ code: "custom", path, message: extraBodyIssueMessages[problem] });
   })
   .meta({
     type: "object",

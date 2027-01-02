@@ -379,6 +379,14 @@ permissions. Assistant links Core's unpriced-model rejection to **Model
 management** for administrators only; other viewers receive the explanatory
 text without a link. The remedy loads when a failed turn needs it.
 
+After `interrupted` and `sender_refused`, the notice offers **Try again** if the host
+supplies `AiChatActions.onRetryMessage`. It answers the person's message again and
+removes what came after it, so only the newest answer offers it, while no turn runs. If
+`onRetryMessage` or `onContinueTurn` rejects, the notice says so at the button. For
+`onRetryMessage` it shows the message of the error, so word it for the person. Supply
+`AiChatActions.newestMessageId` from the controller too: the edit dialog passes on the
+newest message from when it opened, so a message that somebody sends meanwhile is not deleted.
+
 When the failed turn is the chat's newest, no turn runs, and a new turn can
 finish the work, the notice offers **Continue**. Supply
 `AiChatActions.onContinueTurn(message)` and send `message`, a visible request
@@ -388,9 +396,9 @@ the failed turn's finished steps. A call the failed turn left open reaches the
 model as not returned, so it checks the call's effect instead of repeating it
 blindly. A full context, a used-up usage limit, or lost access would fail the
 next turn the same way; their notices name the next step instead of offering
-**Continue**. Without `onContinueTurn` the notice shows only the reason; the
-message menu's **Retry** stays available either way. Pass `besideDraft: true` to the
-controller's `send`, so that the text in the input stays as it is.
+**Continue**. Each callback enables its own button: `onContinueTurn` enables **Continue**,
+and `onRetryMessage` enables **Try again** and the message menu's **Retry**. Pass
+`besideDraft: true` to the controller's `send`, so that the text in the input stays as it is.
 
 The controller's `error()` does not repeat a failure that the failed turn shows
 in its notice; it matches the turn by `AiConversation.runTurnId` or the

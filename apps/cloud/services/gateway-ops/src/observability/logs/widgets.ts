@@ -20,9 +20,8 @@ import { loggingService } from "./service";
  * to decide between 403 and 200 ourselves.
  */
 export const loggingErrorsWidgetHandler = async (c: Context<AuthContext>) => {
-  const actor = c.get("actor") as AuthContext["Variables"]["actor"] | undefined;
-  const user = actor?.kind === "user" ? actor.user : actor?.delegatedUser;
-  if (!user || !hasRole(user, "admin")) return c.body(null, 403);
+  const person = c.get("actor") ? auth.getCaller(c).person : null;
+  if (!person || !hasRole(person, "admin")) return c.body(null, 403);
   const locale = getLocale(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
 

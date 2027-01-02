@@ -4,6 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TableHost } from "@k2b/ui/text-editor";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { chooseCell, pressInTable, tableField, until } from "../../../ui/test/table-field";
 import { tableOptions } from "./table-options.fixture";
 
 // The public browser entry defines Solid controls at import time.
@@ -42,16 +43,16 @@ const mount = (doc: string, formulas = true) => {
     cell,
     text: () => view.state.doc.toString(),
     press(row: number, column: number, key: string) {
-      cell(row, column).focus();
-      cell(row, column).dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true }));
+      chooseCell(cell(row, column));
+      pressInTable(dom.root, key, { altKey: true });
     },
     type(row: number, column: number, value: string) {
-      cell(row, column).focus();
-      cell(row, column).textContent = value;
-      cell(row, column).dispatchEvent(new Event("input", { bubbles: true }));
+      chooseCell(cell(row, column));
+      tableField(dom.root).textContent = value;
+      tableField(dom.root).dispatchEvent(new Event("input", { bubbles: true }));
     },
     async leave(row: number, column: number) {
-      cell(row, column).focus();
+      chooseCell(cell(row, column));
       await new Promise((resolve) => setTimeout(resolve, 0));
     },
     async destroy() {
@@ -68,6 +69,7 @@ test("moving a row or a column carries the addresses along and is one undo step"
   const h = mount(table);
   try {
     h.press(1, 1, "ArrowDown");
+    await until(() => h.text() !== table);
     expect(h.text()).toBe(
       "| Item | Price | Sum |\n| --- | --- | --- |\n| Ash | 5 | =SUM(B2:B3) |\n| Oak | 3 | =B3*2 |\n| Elm | 7 | =SUM(Price) |",
     );
@@ -99,10 +101,10 @@ test("a new title reaches the formulas when the header cell is left, not while t
   }
 });
 
-test("a header that only had focus changes nothing", async () => {
+test("a header that was only chosen changes nothing", async () => {
   const h = mount(table);
   try {
-    h.cell(0, 1).focus();
+    chooseCell(h.cell(0, 1));
     await h.leave(2, 0);
     expect(h.text()).toBe(table);
   } finally {
@@ -114,6 +116,7 @@ test("an editor without formulas moves its rows and leaves the text of the cells
   const h = mount(table, false);
   try {
     h.press(1, 1, "ArrowDown");
+    await until(() => h.text() !== table);
     expect(h.text()).toContain("| Oak | 3 | =B2*2 |\n| Elm");
   } finally {
     await h.destroy();

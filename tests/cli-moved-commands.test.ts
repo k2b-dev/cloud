@@ -1,0 +1,83 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { bundleFirstPartyModule } from "../apps/cloud/cli/test/fixtures/first-party";
+import { type PluginCloudState, servedEchoPlugin, servedPlugin, startPluginCloud } from "../apps/cloud/cli/test/fixtures/plugin-cloud";
+import { gatewayOpsMessages } from "../apps/cloud/services/gateway-ops/src/messages";
+import { lastingAccessApiMessages } from "../packages/cloud/src/api/lasting-access-messages";
+
+/**
+ * A route that is gone tells people which command took its place. They read this in an older plugin, and a new `cld` leaves
+ * that plugin as it is. So the commands of the message have to work exactly as written, one after the other.
+ */
+const cleanup: Array<() => Promise<unknown> | unknown> = [];
+afterEach(async () => {
+  for (const step of cleanup.splice(0).reverse()) await step();
+});
+
+const [account, serviceAccounts] = await Promise.all([bundleFirstPartyModule("account"), bundleFirstPartyModule("service-accounts")]);
+const older = await Promise.all(["account", "service-accounts"].map((name) => servedEchoPlugin("1.0.0", "1.0.0", { name })));
+
+const noAccounts = { items: [], pagination: { page: 1, per_page: 100, total: 0, total_pages: 0, has_next: false } };
+const answers: Record<string, unknown> = {
+  "/api/me/service-accounts": noAccounts,
+  "/api/resources/types/gateway-ops.metrics/service-accounts": { path: "/api/metrics-accounts", levels: ["read"] },
+  "/api/metrics-accounts/cloud": noAccounts,
+};
+
+/** One person with two profiles, whose Clouds were updated after the person installed these plugins. */
+const updatedCloud = async (installed: readonly string[]) => {
+  const dir = await mkdtemp(join(tmpdir(), "cld-moved-commands-"));
+  cleanup.push(() => rm(dir, { recursive: true, force: true }));
+  const asked: string[] = [];
+  const cloud: PluginCloudState = {
+    plugins: older,
+    authorizations: [],
+    respond: (request) => {
+      const { pathname } = new URL(request.url);
+      asked.push(pathname);
+      return pathname in answers ? Response.json(answers[pathname]) : undefined;
+    },
+  };
+  const server = startPluginCloud(cloud);
+  cleanup.push(() => server.stop(true));
+  const config = join(dir, "config.json");
+  const profile = { server: server.url.origin, token: "token" };
+  await writeFile(config, JSON.stringify({ currentProfile: "home", profiles: { home: profile, work: profile } }));
+  const run = async (args: readonly string[]) => {
+    const child = Bun.spawn([process.execPath, "run", join(import.meta.dir, "../apps/cloud/cli/src/index.ts"), ...args], {
+      env: { PATH: process.env.PATH ?? "", HOME: dir, XDG_CONFIG_HOME: dir, CLD_CONFIG: config },
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    return { exitCode, stderr };
+  };
+  for (const name of installed) expect(await run(["--profile", "work", "plugins", "install", name])).toMatchObject({ exitCode: 0 });
+  cloud.plugins = [servedPlugin("account", "2.0.0", account), servedPlugin("service-accounts", "2.0.0", serviceAccounts)];
+  return { asked, run };
+};
+
+const keys = (locale: string) => lastingAccessApiMessages.resolve([locale]).t.apiKeysMoved({ page: "https://cloud.example.test/me" });
+const metrics = (locale: string) => gatewayOpsMessages.resolve([locale]).t.metricsTokensReplaced;
+
+test.each([
+  ["personal keys, with an older account plugin", keys, ["account"], "/api/me/service-accounts"],
+  ["metrics tokens, without the plugin", metrics, [], "/api/metrics-accounts/cloud"],
+  ["metrics tokens, with an older plugin", metrics, ["service-accounts"], "/api/metrics-accounts/cloud"],
+] as const)(
+  "the commands that took the place of %s work as the message writes them",
+  async (_, message, installed, list) => {
+    const [en, de] = ["en", "de"].map((locale) => [...message(locale).matchAll(/[“„]cld ([^”“]+)[”“]/g)].map(([, words = ""]) => words));
+    expect(de).toEqual(en);
+    const commands = (en ?? []).map((words) => ["--profile", "work", ...words.split(" ")]);
+    const last = commands.at(-1) ?? [];
+    const { asked, run } = await updatedCloud(installed);
+    expect((await run(last)).exitCode).not.toBe(0);
+    expect(asked).not.toContain(list);
+    for (const command of commands) expect(await run(command), command.join(" ")).toMatchObject({ exitCode: 0 });
+    expect(asked).toContain(list);
+  },
+  30_000,
+);

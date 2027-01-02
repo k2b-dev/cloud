@@ -10,6 +10,7 @@ import {
   defineRule,
   getEffectivePermissions,
   grantRule,
+  objectOfAccount,
   type PermissionLevel,
   type RequestAuthority,
   respond,
@@ -22,11 +23,10 @@ const canonicalize = (id: string) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const document = grantRule({
   canonicalize,
   name: "inventory.document",
-  binding: ({ actor }, id) =>
-    actor.kind === "service_account" &&
-    actor.serviceAccount.appId === "inventory" &&
-    actor.serviceAccount.resourceType === "document" &&
-    actor.serviceAccount.resourceId === id,
+  binding: (authority, id) => {
+    const object = objectOfAccount(authority);
+    return object?.type === "inventory.document" && object.id === id;
+  },
   accessIds: (id) => sql`SELECT access_id FROM inventory.document_access WHERE document_id = ${id}::uuid`,
 });
 
@@ -57,7 +57,7 @@ const privateFacts = defineFactLoader<string, { permission: PermissionLevel; loc
   canonicalize,
   load: async (scope, ids, db, entry, signal) => {
     signal?.throwIfAborted();
-    if (scope.actor.kind === "service_account" && scope.actor.serviceAccount.kind === "resource_bound") return new Map();
+    if (objectOfAccount(scope)) return new Map();
     const levels = await getEffectivePermissions(
       {
         resources: ids.map((id) => ({

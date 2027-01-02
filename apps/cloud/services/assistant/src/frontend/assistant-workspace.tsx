@@ -51,6 +51,7 @@ import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { type AiModelRequest, type AiPeopleModels, aiModelClassFallbackChain } from "@k2b/cloud/shared";
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
+import type { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import { listenPopState, navigate, protectUnsavedInput, swapPage, trackNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
@@ -299,6 +300,8 @@ export type AssistantWorkspaceProps = {
     stats?: CodeListStatsMap;
     /** One personal Code, at /app/assistant/code/<codeId>, rendered with the shared Code page. */
     detail?: CodePageData;
+    /** What the pane of that Code says: its way back, and whether it shows a page of its own (a run, a version). */
+    detailPane?: ReturnType<typeof codeProjectPane>;
   };
   /** The person's own Code that waits for them, when the page opened on Waiting for you; null when Core could not answer. */
   initialAutomations?: WaitingAutomation[] | null;
@@ -3451,6 +3454,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                           }
                           if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
                         },
+                        newestMessageId: chat.newestMessageId,
                         onRetryMessage: async (entry, input) => {
                           const retried = await chat.retryUserMessage(entry.id, {
                             ...input,
@@ -3458,7 +3462,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                           });
                           if (!retried) {
                             const reason = chat.error() ?? t().retryMessageFailed;
-                            if (v2Tabs()) chat.setError(null);
+                            // The notice and the edit dialog show the reason at their button.
+                            chat.setError(null);
                             throw new Error(reason);
                           }
                         },

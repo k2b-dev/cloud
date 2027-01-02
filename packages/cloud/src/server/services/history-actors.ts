@@ -52,10 +52,10 @@ type NamedAccount = {
  * The service accounts behind these ids, in one query, also what Cloud keeps of deleted ones. Only a history asks for
  * those: whoever grants a right must not find them, so `resolveDisplayNames` has a query of its own.
  */
-const namedAccounts = async (ids: readonly string[]): Promise<Map<string, NamedAccount>> => {
+const namedAccounts = async (ids: readonly string[], db: typeof sql): Promise<Map<string, NamedAccount>> => {
   if (!ids.length) return new Map();
   const wanted = toPgUuidArray([...ids]);
-  const accounts = await sql<NamedAccount[]>`
+  const accounts = await db<NamedAccount[]>`
     SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id AS person_id, false AS deleted
     FROM auth.service_accounts
     WHERE id = ANY(${wanted}::uuid[])
@@ -73,20 +73,23 @@ const namedAccounts = async (ids: readonly string[]): Promise<Map<string, NamedA
  *
  * A deleted service account keeps its name. The title of an object that owns Code appears only when `viewer` names this
  * object as the managed one. Show the result with `HistoryActorName` or `historyActorLabel`.
+ *
+ * Inside a transaction pass it as `db`, so that the names do not wait for a second connection.
  */
 export const resolveHistoryActors = async (
   entries: readonly HistoryActorIds[],
   viewer: HistoryViewer = {},
+  db: typeof sql = sql,
 ): Promise<(HistoryActorNames | null)[]> => {
   const accountId = (entry: HistoryActorIds) => (entry.account?.kind === "service_account" ? entry.account.id : null);
-  const accounts = await namedAccounts(known(entries.map(accountId)));
+  const accounts = await namedAccounts(known(entries.map(accountId)), db);
   /** Only an account that belongs to a person appears together with that person. Who created it does not matter. */
   const personId = (entry: HistoryActorIds) => {
     const account = accounts.get(accountId(entry) ?? "");
     if (account && !account.person_id) return null;
     return entry.personId ?? account?.person_id ?? (entry.account?.kind === "person" ? entry.account.id : null);
   };
-  const people = await namedUsers(known(entries.map(personId)));
+  const people = await namedUsers(known(entries.map(personId)), db);
 
   const { locale, managedObject } = viewer;
   const presentCode = codeAccountPresenter({ locale });

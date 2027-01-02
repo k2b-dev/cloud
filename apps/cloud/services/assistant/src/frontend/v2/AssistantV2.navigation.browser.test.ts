@@ -963,6 +963,71 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  // The page scrolls inside a drawing that fills the pane, and the platform keeps the room for its bar there (#7501):
+  // a padding of their own for it would make the page jump when the bar goes.
+  for (const view of [wide, phone])
+    test(`${view.name}: Gustav's settings keep one room for the bar of unsaved changes, and nothing moves when it goes at the end`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?prefs=personalization", { open: false });
+      try {
+        const input = page.locator(".gp-body--settings").getByRole("textbox", { name: "So nennt dich Gustav", exact: true });
+        await input.waitFor();
+        await input.fill("Mira Solberg");
+        const bar = page.locator('[data-k2-part="UnsavedBar"]');
+        await bar.waitFor();
+        await settled(page);
+        const places = () =>
+          page.evaluate(() => {
+            const body = document.querySelector(".gp-body--settings")!;
+            const drawing = body.closest('[data-k2-part="Canvas"]')!.getBoundingClientRect();
+            return {
+              last: Math.round([...body.querySelectorAll(".gs-sec")].at(-1)!.getBoundingClientRect().bottom),
+              drawing: [drawing.top, drawing.bottom].map(Math.round),
+              body: Math.round(body.getBoundingClientRect().bottom),
+            };
+          });
+        const scroll = async (by: number) => {
+          await page.locator(".gp-body--settings").evaluate((body, by) => body.scrollBy({ top: by, behavior: "instant" }), by);
+          await settled(page);
+        };
+        const top = await places();
+        await scroll(100_000);
+        const end = await places();
+        // the page reaches the bottom behind the bar, and its last part stands above the bar
+        expect({ drawing: end.drawing, body: end.body }).toEqual({ drawing: top.drawing, body: top.drawing[1]! });
+        expect(end.last).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+        // Below the drawing stands the list of what changed. It comes over the page at its end, to its place above the bar.
+        const list = page.locator('[data-k2-part="Pane"]:has(.gp-body--settings) .k2-disc').last();
+        await page.locator(".gp-body--settings").evaluate((body) => {
+          const column = body.closest(".k2-scroll")!;
+          column.scrollTop = column.scrollHeight;
+        });
+        await settled(page);
+        expect((await places()).drawing).toEqual(top.drawing);
+        const line = (await list.boundingBox())!;
+        await shoot(page, `${view.name}-prefs-unsaved-end`);
+        expect(line.y).toBeGreaterThanOrEqual(end.last);
+        // no second room of the page's own between its last part and the list
+        expect(line.y - end.last).toBeLessThanOrEqual(12);
+        expect(line.y + line.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+        await scroll(-200);
+        expect((await places()).drawing).toEqual(top.drawing);
+        expect((await list.boundingBox())!.y).toBeGreaterThanOrEqual(top.drawing[1]!);
+        await shoot(page, `${view.name}-prefs-unsaved-back`);
+        // (twice: a list that draws only the rows in view corrects its height on the way)
+        await scroll(100_000);
+        await scroll(100_000);
+        const before = await places();
+        await bar.getByRole("button", { name: "Verwerfen" }).click();
+        await bar.waitFor({ state: "detached" });
+        await settled(page);
+        expect(await places()).toEqual(before);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [wide, phone])
     test(`${view.name}: older memories load at the list's end, only the rows in view are drawn, and a failed page keeps them and offers a retry`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant", { open: false });

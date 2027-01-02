@@ -206,6 +206,7 @@ suite("Notebooks declared resource event producers", () => {
       notebookId: book.id,
       noteId: entry.id,
       authorUserId: userIds[0]!,
+      actor: { kind: "user" as const, id: userIds[0]! },
       authorDisplayName: "Private author",
       content: "Private comment",
     };

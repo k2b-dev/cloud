@@ -13,15 +13,14 @@ import {
   type Principal,
   type RequestActor,
   resolveDisplayNames,
-  userFromActor,
 } from "@k2b/cloud/server";
-import { accountIdentities, accounts, audit, serviceAccounts } from "@k2b/cloud/services";
+import { accountIdentities, accounts, audit } from "@k2b/cloud/services";
 import type { TransactionSQL } from "bun";
 import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate, TemplatePage } from "../template-contracts";
 import { FilesError, filesService } from ".";
 import type { UserFilesCall } from "./activity";
-import { currentMachine, filesScope, machineActor } from "./machine-access";
+import { actingPerson, currentMachine, filesScope, filesSubject, machineActor, requireShareable } from "./machine-access";
 
 type Row = { id: string; name: string; description: string; filename: string; size: number; updated_at: Date };
 type AdminRow = Row & { access_names: string[] | string | null; access_count: number };
@@ -105,7 +104,7 @@ async function recordAudit(
   id: string,
   metadata: Record<string, unknown> = {},
 ) {
-  const actor = call.actor.kind === "user" ? call.actor.user : call.actor.delegatedUser;
+  const actor = actingPerson(call.actor);
   await audit.record(
     {
       action: `filesv2.template.${action}`,
@@ -280,22 +279,14 @@ export function createTemplateService(files = filesService) {
       await admin(actor);
       await get(id);
       if (!["user", "group", "authenticated", "service_account"].includes(principal.type)) throw new FilesError("forbidden", 403);
-      if (principal.type === "service_account") {
-        const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-        if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-          throw new FilesError("forbidden", 403);
-      }
-      const authorityUser = userFromActor(actor);
+      if (principal.type === "service_account") await requireShareable(principal.serviceAccountId);
+      const authorityUser = actingPerson(actor);
       if (!authorityUser) throw new FilesError("admin_required", 403);
       const accessId = await sql.begin(async (tx) => {
         if (
           !(await lockAccessMutationAuthority(
             {
-              subject: {
-                type: "user",
-                userId: authorityUser.id,
-                ...(actor.kind === "service_account" ? { delegatedByServiceAccountId: actor.serviceAccount.id } : {}),
-              },
+              subject: filesSubject(actor),
               principal,
             },
             tx,
@@ -309,7 +300,7 @@ export function createTemplateService(files = filesService) {
         const [template] = await tx<{ id: string }[]>`SELECT id FROM filesv2.templates WHERE id=${id}::uuid FOR UPDATE`;
         if (!template) throw new FilesError("not_found", 404);
         const result = await createAccess({ principal, permission: "read" }, tx);
-        if (!result.ok) throw new FilesError("invalid_configuration", 400);
+        if (!result.ok) throw new FilesError("grant_refused", 400);
         await tx`INSERT INTO filesv2.template_access(template_id,access_id) VALUES(${id}::uuid,${result.data.id}::uuid)`;
         await recordAudit(tx, call, "grant", id, grantMetadata(result.data.id, principal, "read"));
         return result.data.id;
@@ -319,17 +310,13 @@ export function createTemplateService(files = filesService) {
     async revoke(call: UserFilesCall, id: string, accessId: string) {
       const actor = call.actor;
       await admin(actor);
-      const authorityUser = userFromActor(actor);
+      const authorityUser = actingPerson(actor);
       if (!authorityUser) throw new FilesError("admin_required", 403);
       await sql.begin(async (tx) => {
         if (
           !(await lockAccessMutationAuthority(
             {
-              subject: {
-                type: "user",
-                userId: authorityUser.id,
-                ...(actor.kind === "service_account" ? { delegatedByServiceAccountId: actor.serviceAccount.id } : {}),
-              },
+              subject: filesSubject(actor),
               accessId,
             },
             tx,

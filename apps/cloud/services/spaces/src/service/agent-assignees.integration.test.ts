@@ -168,7 +168,11 @@ suite("Spaces service-account assignees", () => {
       ]);
       const filtered = async (values: Record<string, unknown>) =>
         (
-          await listFiltered({ spaceId: f.spaceId, currentUserId: f.userId, filter: ItemFilterSchema.parse({ type: "task", ...values }) })
+          await listFiltered({
+            spaceId: f.spaceId,
+            viewer: { kind: "user", id: f.userId, locale: "en" },
+            filter: ItemFilterSchema.parse({ type: "task", ...values }),
+          })
         ).items.map((item) => item.id);
       expect(await filtered({ assignedTo: "unassigned" })).toEqual([]);
       expect(await filtered({ assignedTo: "assigned" })).toEqual([itemId]);
@@ -196,9 +200,7 @@ suite("Spaces service-account assignees", () => {
           expect((await get({ id: itemId }))?.assignees).toEqual([]);
           const events = await sql<{ actor_id: string; metadata: unknown }[]>`
             SELECT actor_id, metadata FROM spaces.activity_events WHERE item_id = ${itemId}::uuid AND action = 'task.taken_over'`;
-          expect(events).toEqual(
-            force ? [{ actor_id: f.userId, metadata: expect.objectContaining({ from: f.agent.actor, fromName: f.agent.name }) }] : [],
-          );
+          expect(events).toEqual(force ? [{ actor_id: f.userId, metadata: { itemTitle: "Agent task", from: f.agent.actor } }] : []);
         });
       });
     }
@@ -362,10 +364,10 @@ suite("Spaces service-account assignees", () => {
   }
 
   for (const method of ["update", "setAssignees"] as const) {
-    for (const holder of ["user_delegated", "deleted", "unassigned"] as const) {
-      test(`${method} keeps a claim whose ${holder} holder is not an assignee`, async () => {
+    for (const holder of ["program", "deleted", "unassigned"] as const) {
+      test(`${method} keeps a claim that the new assignees do not end (holder: ${holder})`, async () => {
         await withFixture(async (f) => {
-          const account = await f.account(holder === "user_delegated" ? "user_delegated" : "agent");
+          const account = await f.account(holder === "program" ? "user_delegated" : "agent");
           const itemId = await f.task();
           const claimId = crypto.randomUUID();
           expect(await change({ ...f.context(itemId, account.actor), operation: "claim", claimId })).toMatchObject({ ok: true });
@@ -374,7 +376,8 @@ suite("Spaces service-account assignees", () => {
           } else if (holder === "unassigned") {
             await sql`DELETE FROM spaces.item_assignees WHERE item_id = ${itemId}::uuid`;
           }
-          expect((await get({ id: itemId }))?.assignees).toEqual([]);
+          // A program with all rights of a person assigns this person. Whoever keeps them keeps the claim.
+          expect((await get({ id: itemId }))?.assignees?.map((assignee) => assignee.id)).toEqual(holder === "program" ? [f.userId] : []);
           const result =
             method === "update"
               ? await update({ id: itemId, data: { assigneeIds: [f.userId] }, actor: f.person })

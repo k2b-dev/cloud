@@ -7,6 +7,7 @@ import * as annotations from "./annotations";
 import * as apiKeys from "./api-keys";
 import * as attachments from "./attachments";
 import * as backup from "./backup";
+import * as calloutLooks from "./callout-looks";
 import * as comments from "./comments";
 import * as exporter from "./export";
 import * as favorites from "./favorites";
@@ -50,7 +51,6 @@ export const notebooksService = {
     list: async (config: {
       userId: string | null;
       serviceAccountId?: string | null;
-      boundNotebookId?: string | null;
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<notebooks.Notebook>> => {
@@ -58,7 +58,6 @@ export const notebooksService = {
       const result = await notebooks.list({
         userId: config.userId,
         serviceAccountId: config.serviceAccountId,
-        boundNotebookId: config.boundNotebookId,
         query: config.filter?.query,
         pagination: pageInfo ? { limit: pageInfo.perPage, offset: pageInfo.offset } : undefined,
       });
@@ -163,6 +162,12 @@ export const notebooksService = {
     create: pageTemplates.create,
     update: pageTemplates.update,
     remove: pageTemplates.remove,
+  },
+  /** How the boxes of each kind look in a notebook. */
+  calloutLook: {
+    list: calloutLooks.list,
+    change: calloutLooks.change,
+    reset: calloutLooks.reset,
   },
   template: {
     list: templates.list,

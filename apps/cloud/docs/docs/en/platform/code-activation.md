@@ -5,7 +5,7 @@ section: Platform services
 order: 963
 description: Switch an approved Code version on with its current account rights and a durable version entry.
 tags: [code, identity, permissions]
-updated: 2026-12-11
+updated: 2027-01-01
 ---
 
 # Activate a Code version
@@ -152,23 +152,53 @@ activation directly.
 
 Status contains `id`, `codeId`, `versionId`, `state`, `failure`, `mandateId`,
 `createdAt` and `updatedAt`. Timestamps use ISO 8601 UTC. A failure contains
-`{ target: null, code, reason }`; it describes an activation failure, rather
-than a target's permission decision.
+`{ target, code, reason }`. It says why this activation waits or stopped, and
+nothing about a target's own permissions. For the codes in the table below and
+for `activation_retry`, `reason` is a sentence in English or German, in the
+language of whoever reads it. Any other code keeps the technical text it was
+stored with. `target` is `null`, or the
+place whose events the Code's account cannot read.
 
 | State | What to show or do |
 | --- | --- |
 | `pending`, `preflight`, `applying` | Activation is in progress. Read its status again. |
-| `waiting` | An owner or another dependency is unavailable. Core retries; cancellation remains available. |
+| `waiting` | Switching on takes longer than usual, for example because an owner or another dependency is unavailable. Core retries; cancellation remains available. |
 | `rolling_back` | Core is recording a failed or cancelled attempt. No target shares need compensation. |
 | `failed` | Resolve the reported cause and start a new process. |
 | `cancelled` | The attempt ended without switching versions. |
 | `active` | The version entry and active version committed together. |
 
 Enqueue and cancellation resolve current Code access before recording intent.
-The worker resolves access again for its run and checks owner authority and
-approval before switching.
-Credential expiration or revocation stops the attempt. Core stores only
-revocation coordinates and scopes, never the original cookie or bearer token.
+An activation can wait, for example while an application restarts. When it goes
+on, the worker checks the person who started it again: their sign-in is still
+valid, their account is active, they manage the owner of the Code or are a
+Cloud administrator, and they may still change the Code. In the transaction that switches the version it checks
+the sign-in, the account and the shares once more. An activation that had to
+wait too long asks again before it switches anything on. A lost connection or a
+restart of Core does not stop an activation; it goes on by itself.
+
+If one of these checks fails, Core switches nothing on and stops the attempt.
+Anyone who may activate the Code can then start a new one, which runs with
+their own rights. An activation never continues with the rights of another
+person.
+
+| `failure.code` | Why it stopped |
+| --- | --- |
+| `person_inactive` | The account of the person who started it is locked, has expired or was deleted. |
+| `authority_revoked` | The sign-in of that person ended, for example because they signed out. |
+| `authority_changed` | That person became a Cloud administrator in the meantime and has to confirm with these rights. |
+| `not_owner_manager` | That person does not manage the resource or application that owns the Code. |
+| `access_lost` | That person may no longer change the Code. |
+| `running_version_changed` | Another version was switched on, or the Code was paused, after the person looked at it. |
+| `mandate_inactive` | The mandate under which this version ran is paused or has ended. Submit it as a new version. |
+| `FORBIDDEN` with a `target` | The Code's account cannot read that place, whose events start the Code. |
+| `event_app_removed` | The application whose events start the Code was removed from the application list. |
+| `code_approval_required`, `code_approval_revoked`, `code_policy_never` | The version has no approval, lost it, or the policy does not allow it. |
+| `code_unavailable` | The Code is being deleted. |
+| `cancelled` | Someone cancelled the activation or revoked the version. |
+
+Core stores only revocation coordinates and scopes, never the original cookie
+or bearer token.
 A failure or cancellation leaves the previous version and ordinary target
 shares intact. An unresolved response stays visible and can be recovered by
 reading the same process ID.

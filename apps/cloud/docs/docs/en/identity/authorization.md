@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Resource authorization
@@ -26,8 +26,9 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-The OpenAI-compatible API accepts only personal keys for AI models. A program without a
-person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) decides for
+itself which key opens it. A service account with rights of its own uses the AI models of its
+person there after the person added it. Nowhere else does this account count as the person.
 
 ## Permission levels
 
@@ -83,7 +84,7 @@ type Principal =
 | --- | --- |
 | User | One user |
 | Group | Direct and nested members |
-| Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own |
+| Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own. Never the account with which an application signs in |
 | Authenticated | Any signed-in person, including guests |
 | Public | Every caller, including anonymous requests; for accounts of an object and of Code only up to `read` |
 
@@ -123,9 +124,16 @@ and on the record of the person.
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find
-their own keys here either; those stand under **My account → API keys**. Only
+their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
 `service_account_kinds=user_delegated`.
+
+Nothing can be shared with the
+[account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+so the search leaves it out as well, for every filter and in the total. Only
+administrators get these accounts, when they ask for them with
+`sign_in_accounts_of_apps=true`. The audit log does so. Do not send this parameter from a
+search for somebody to share with.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -139,8 +147,9 @@ queries retain disabled members so a group manager can remove them.
 | Query parameter | Values | Default |
 | --- | --- | --- |
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
-| `service_account_owner` | `organization` | Every owner |
+| `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
+| `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
@@ -150,6 +159,13 @@ ineligible matches cannot displace eligible accounts. The shared `EntitySearch`
 component from `@k2b/cloud/account/ui` forwards `serviceAccountKinds` and
 `serviceAccountStatus` when `includeServiceAccounts` is enabled. Omit these
 filters when listing direct members that may need removal after being disabled.
+
+To offer a person their own accounts before they type, request
+`kinds=service_account&service_account_owner=me&service_account_status=active` without
+`search`. `per_page` limits the answer, and `exclude_service_account_ids` leaves out the
+accounts that are on the list already. A guest gets their own accounts too. A program that
+acts with all rights of a person gets what the person gets, and an account of the
+organization gets nothing.
 
 A group result contains the group's identity, not its members. A guest who
 shares a group with another user cannot discover that user through entity
@@ -280,8 +296,8 @@ For a service account of the organization it includes:
 
 An account of an object, such as an API key of a Space, and a Code account match
 direct grants, and public grants up to `read`. They have no group membership. The
-account that an application keeps for itself gets the full level of a public
-grant. An account of a person with rights of its own does the same as Code, but a
+[account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+matches only public grants, with their full level. An account of a person with rights of its own does the same as Code, but a
 direct grant counts only while its basis does. The table in
 [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
 lists every account.
@@ -375,8 +391,9 @@ A user ID alone cannot establish authority.
 
 A resource-bound service account must pass three checks:
 
-1. its `appId`, `resourceType`, and `resourceId` match the requested resource;
-2. its service-account principal has a matching access grant;
+1. the `binding` of your grant rule admits it, for example because its `owner.ref` names the
+   requested resource, by type and ID. Spaces admits it at every Space;
+2. a grant matches it, one to exactly this account or a public one;
 3. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.
 
@@ -391,7 +408,7 @@ effective: read
 
 Scopes never grant access.
 
-Define `binding(authority, id)` on the grant rule. A resource-bound account
+Define [`binding(authority, id)`](/en/docs/identity/permission-context#define-a-resource-rule) on the grant rule. A resource-bound account
 fails closed without it. The context applies the credential ceiling to the
 result, including any floor.
 
@@ -400,12 +417,21 @@ resource-bound accounts are capped by their credential scopes, if the credential
 has any. An empty list allows them nothing. Code invocations use their verified
 mandate, exact account grants and public grants up to `read`; Code accounts have
 no credentials.
-Accounts of the organization and of Code have no resource binding; resource-bound
-accounts must match the application, resource type and exact resource ID.
+Accounts of the organization and of Code have no resource binding. For the account of an
+object, your application decides with `binding`: it can keep the account at its own object,
+then application, resource type and exact resource ID must match. Or it admits the account at all
+objects with `binding: () => true`, and the grants to exactly this account count. Venue does so: an
+account belongs to one venue, and can also use another venue that somebody shares with it. A public
+grant gives the account of an object only `read`, also when it allows `write` or `admin`.
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+needs the `binding` too. If that admits it, a public grant gives it the level of the grant. A grant to
+this account gives it nothing.
 Use the context's `app` option for application-qualified scopes.
 
-Collection and search endpoints must restrict a resource-bound credential's
-query to its bound resource or reject it. An account of the organization lists
+If your application keeps such accounts at their own object, collection and search
+endpoints must restrict their query to that object or reject it. Otherwise they list what the
+grants of the account cover. An account of the organization lists
 exactly what its grants cover, like a user; never reject it only because it is
 not user-backed. Authentication alone must not expose every item.
 
@@ -475,9 +501,9 @@ Do not treat a successful page login as resource authorization.
 Lists, search and discovery still apply resource permission predicates inside
 their SQL queries and counts. Do not fetch unauthorized rows and filter them in
 memory, or resolve permissions per row. Preserve the caller's subject, credential
-ceiling, exact resource binding and the application's permission precedence
-together in the query. A resource-bound credential must be restricted to its
-bound resource or rejected before a collection query.
+ceiling, the application's rule for accounts of an object and its permission precedence
+together in the query. If your application keeps an account at its own object, restrict
+the query to that object or reject it before a collection query.
 
 Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
@@ -543,10 +569,14 @@ if (created.ok) {
 
 | Helper | Result |
 | --- | --- |
-| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it, and `object` to give `admin` to a [service account of this object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object) |
-| `renewAccess()` | Give an entry at rest a new basis |
+| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` and `requestedBy` so that the owner of an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can add it, and `object` to give `admin` to a [service account of this object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object) |
+| `renewAccess()` | Give an entry at rest a new basis, for the owner of the account |
 | `updateAccess()` | Change its permission; pass `object` as for `createAccess()` |
 | `deleteAccess()` | Delete the entry |
+
+The first three refuse every level except `none` for the
+[account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+with the code `ACCOUNT_ONLY_SIGNS_APP_IN`.
 
 If linking a new entry fails, remove it again. Protect grant mutations with
 `admin` permission on the resource.
@@ -673,7 +703,8 @@ const namedRecipient = sql`a.service_account_id = account.id
 
 Join only that resource's grants, require the operation's permission level,
 and keep active-state and resource-binding checks on candidates. The direct
-branch can include a resource-bound account only when its binding matches.
+branch can include a resource-bound account only when the `binding` of your application
+admits it.
 User-delegated accounts are not independent recipients. Never expand public
 or authenticated grants into assignable accounts. Spaces uses these
 named-recipient rules for both people and machines; credential scopes still
@@ -707,7 +738,9 @@ chat. It holds the chosen principals as chips, each removable by its name, with 
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
 `allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
-`takenReason`, `findServiceAccount`): it waits 200 ms after typing and aborts an older search. Each match shows its
+`takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
+accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
+handle. The search waits 200 ms after typing and aborts an older search. Each match shows its
 face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
 dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
 picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:
@@ -845,10 +878,13 @@ shows the members as one stack of faces with "+n" and the same line as v1.
 and lists the grants in full, one row each: the face, the name, what it is
 ("Person", "Group", "Service account · code-werkstatt-7f3a") and its strongest
 level. Use it where a settings page shows who has access as a list: its rows
-stand flush with the column around them, with small faces (`List flush`). Like the
-summary, it leaves out API keys and denials. In the v2 dialog, summary and
-list, people and accounts of the organization show their avatar; groups, Code's accounts, API keys
-and the audiences show a mark in their kind's colour.
+stand flush with the column around them, with small faces (`List flush`). An entry
+that gives no access now says so and shows no level. Like the summary, the list leaves
+out denials and service accounts of objects; the accounts of Code stay in it. Pass
+`objectAccounts` to list the accounts of objects too, and leave out of `entries` those
+that your page shows in its own section. In the v2 dialog, summary and list, people and
+accounts of the organization show their avatar; groups, Code's accounts, API keys and
+the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
 **Code accounts**, **API keys**, **General**, and inherited access. One add

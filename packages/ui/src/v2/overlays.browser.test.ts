@@ -392,6 +392,38 @@ for (const [change, touch, slowSheet] of [
     );
   });
 
+// A sheet whose content changes as it closes is gone at once, so the next press reaches what stood under it: the page, or
+// the sheet below. While a sheet slides out it still covers them, and a press there is lost (#7405).
+for (const touch of [false, true])
+  for (const below of ["page", "sheet"] as const)
+    test(`sheet${touch ? " on a touch screen" : ""}: a press right after it closes with a change reaches the ${below} under it`, async () => {
+      await withPage(
+        async (page) => {
+          if (below === "sheet") await page.locator(".k2-dialog").waitFor();
+          await settled(page);
+          // from a script: the sheet that is open already covers the page
+          await page.getByRole("button", { name: "Abbrechen", includeHidden: true }).evaluate((button: HTMLElement) => button.click());
+          const closing = page.getByRole("dialog", { name: "Auftrag verwerfen?" });
+          await closing.waitFor();
+          await settled(page);
+          const next = await box(
+            page.getByRole("button", { name: below === "page" ? "Abbrechen" : "Anlegen", exact: true, includeHidden: true }),
+          );
+          await closing.getByRole("button", { name: "Verwerfen" }).evaluate(async (button: HTMLElement) => {
+            button.click();
+            window.__k2Shorten?.();
+            for (let frame = 0; frame < 4; frame++) await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+          });
+          const [x, y] = [next.x + next.width / 2, next.y + next.height / 2];
+          await (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+          // open again, not still on its way out
+          if (below === "page") await page.locator(".k2-dialog[data-open]").waitFor();
+          else await page.getByRole("button", { name: "Fertig" }).waitFor();
+        },
+        { width: 390, long: true, touch, opened: below === "sheet" },
+      );
+    });
+
 // A script that scrolls something in a resting sheet into view (a day of a calendar) never moves or closes the sheet,
 // also where the sheet's host scrolls on a touch screen (#4167). Only a person's touch moves it.
 for (const touch of [false, true])

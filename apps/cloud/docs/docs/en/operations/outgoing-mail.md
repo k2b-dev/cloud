@@ -5,7 +5,7 @@ section: Operations
 order: 945
 description: Configure senders, inspect the send log, and control outgoing mail retention.
 tags: [mail, smtp, administration, upgrades]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Outgoing mail operations
@@ -371,7 +371,11 @@ rows by the next 30-second recovery scan, immediate rows before their next attem
 ## Control application access
 
 The application list shows whether each registered application declares
-`mail:send`, along with stored policies for applications that are offline.
+`mail:send`, along with stored policies for applications that are offline. In
+**Administration → Outgoing mail → Apps**, open an application and answer
+**Which senders may this app use?** with **Default profile**, **Selected
+profiles** or **No sending**. The answer also applies to mail that still waits:
+Cloud checks it again before each attempt.
 
 ```bash
 cld admin outgoing-mail apps list --json
@@ -513,7 +517,7 @@ cld admin outgoing-mail log cancel --batch <batchId> --yes
 `list` accepts `--app`, `--profile`, comma-separated `--status`, ISO `--since`,
 `--ref scope[:id]`, recipient substring `--recipient`, `--cursor`, and `--limit`
 (1–100). Continue with the returned `nextCursor`. Metadata includes recipient
-addresses, subject, actor snapshot, attachment names, sizes and checksums,
+addresses, subject, who sent the message, attachment names, sizes and checksums,
 attempt count, delivery errors, and the SMTP response line. Metadata reads
 never return text, HTML, or custom headers. Treat send-log access as sensitive.
 
@@ -786,6 +790,11 @@ the message. Each enqueue call writes one `outgoing_mail.send` entry for the
 batch with profiles, actors, message count and IDs; acceptance and its audit
 commit together. Denied calls also audit once without content. Batch
 cancellations use `outgoing_mail.batch.cancel`.
+
+The send log and the audit log store the IDs of whoever sent a message, never a
+name. **Sent on behalf of** shows them as every
+[history of Cloud](/en/docs/identity/service-accounts#show-who-acted-in-a-history) does,
+such as "Anna via Backup script". A deleted service account keeps its name there.
 
 Passwords are encrypted at rest using `APP_SECRET`, never returned by the API,
 CLI, or `mail.profiles()`. SMTP credentials are decrypted only on the platform

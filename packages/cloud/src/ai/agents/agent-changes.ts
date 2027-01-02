@@ -91,7 +91,7 @@ export const lockManagedAgent = async (
   tx: SQL,
   caller: AgentCaller,
   shortId: string,
-  touched: { principal?: Principal; accessId?: SQLQuery; endsServiceAccount?: boolean } = {},
+  touched: { principal?: Principal; accessId?: SQLQuery; deletesAccount?: boolean } = {},
 ): Promise<Agent> => {
   const agent = await readAgent(tx, shortId, tx`FOR NO KEY UPDATE`);
   if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, holdsRows: true, ...touched }, tx)))

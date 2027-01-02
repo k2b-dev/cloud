@@ -528,7 +528,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
         "annotation.reject": {
           title: "Vorschlag ablehnen oder wieder öffnen",
           description:
-            "Mit Schreibzugriff den Hauptvorschlag oder eine Antwort über replyId ablehnen oder mit rejected false wieder öffnen. Text und Kommentarstatus bleiben gleich.",
+            "Mit Schreibzugriff den Hauptvorschlag oder eine Antwort über replyId ablehnen oder mit rejected false wieder öffnen; ein Dienstkonto, dem eine Person eigene Rechte gab, öffnet nur wieder, was es selbst abgelehnt hat. Text und Kommentarstatus bleiben gleich.",
           input: {
             noteId: "Öffentliche notebooks.note-ID aus note.read, note.search oder dem Notizbuchbaum.",
             annotationId: "Kommentar-ID aus annotation.list oder annotation.create.",
@@ -565,7 +565,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
         "annotation.undo-accept": {
           title: "Übernommenen Vorschlag rückgängig machen",
           description:
-            "Nur unveränderten eingesetzten Text zurücksetzen. Benötigt Schreibzugriff und eine entsperrte Notiz. Dieselbe operationId bei Wiederholung verwenden.",
+            "Nur unveränderten eingesetzten Text zurücksetzen. Benötigt Schreibzugriff und eine entsperrte Notiz; ein Dienstkonto, dem eine Person eigene Rechte gab, nimmt nur zurück, was es selbst übernommen hat. Dieselbe operationId bei Wiederholung verwenden.",
           input: {
             noteId: "Öffentliche notebooks.note-ID aus note.read, note.search oder dem Notizbuchbaum.",
             annotationId: "Kommentar-ID aus annotation.list oder annotation.create.",

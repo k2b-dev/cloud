@@ -200,8 +200,19 @@ resolved `RequestAuthority` argument (or `authority` list option) for app-entry
 checks; missing authority denies Skills whose app declares an access rule. Accounts of the organization
 use their own grants; their credential's `read`, `write`, or `admin` scope caps
 the granted permission. Creating a Skill needs `write` or `admin`.
-Scopes alone grant no resource access. Resource-bound credentials cannot access
-user-owned Skills. They can read an app Skill of their own app or of
+Scopes alone grant no resource access.
+
+A Skill can also be shared with the account of an object and with an account of a
+person that has rights of its own. Both get the shared level, at most `write`, and
+their credential scopes cap that level. The account of an object only reads an app
+Skill, whatever level is shared. Neither of the two accounts manages or creates a
+Skill.
+
+The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+uses only the Skills that apps bring along. No Skill can be shared with it. The Code of
+an app is a different account, and a Skill can be shared with it.
+
+The account of an object can read an app Skill of its own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.
 The Skill grant can name the account of the key, or be the audience of an app that
 is open to every signed-in caller. A key with an app-prefixed scope reaches only
@@ -222,12 +233,33 @@ its grants. It returns `null` when the person may not read the Skill. Call both 
 requires a signed-in person, as the Skill routes do.
 
 User, group, authenticated-audience, and admin grants of the organization's service accounts
-can keep a resource manageable when another admin grant is removed. Delegated
-and resource-bound account grants cannot replace the last manager.
+can keep a resource manageable when another admin grant is removed. Grants of every
+other service account cannot replace the last manager.
+
+### Share a Skill with a service account of a person
+
+A person who manages a Skill can share it with their own account that has rights
+of its own. The grant rests on the entry through which this person manages the
+Skill. This has these effects:
+
+- When the person no longer manages the Skill through this entry, the grant gives
+  nothing. The list of grants then returns `atRest: true` for it.
+- When the person manages the Skill through the same entry again, the grant works again.
+- When the person manages the Skill in another way, for example through a group,
+  they add the account again. The existing grant then rests on the new entry.
+- When the entry on which the grant rests is deleted, the grant is deleted with it.
+  The person adds the account again when they manage the Skill again.
+- Only the person who owns the account can add it or make its grant count again.
+  Everybody else who manages the Skill can change the level of the grant or remove it.
+
+Being an administrator of Cloud is not enough. Under **Administration > AI Skills**, Cloud then refuses the grant with
+`403` and the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`. Such an account does not read
+the Skills that apps bring along until somebody shares them with it.
 
 If the sole Skill administrator is removed outside the Skill service, a
 platform administrator can restore access under **Administration > AI Skills**. The
-same recovery surface can grant access to or permanently delete any Skill.
+same recovery surface can grant access to or permanently delete any Skill. The
+rules above for service accounts apply there too.
 
 `SKILL.md` is the portable source of truth. It starts with YAML frontmatter
 containing a lowercase, hyphenated `name` and a `description`, followed by the
@@ -260,6 +292,11 @@ Use `--user`, `--group`, `--service-account`, or `--authenticated` to choose
 one recipient. Names require directory access; use the recipient's UUID when
 that access is unavailable. `access search-principals <query>` uses the same
 directory policy. `set` creates or updates a direct grant. Revoking needs `--yes`.
+
+If you own a service account whose grant on a Skill is at rest, `grant` and `set` make
+the grant count again at the level you name, also `set --access-id`. You have to manage
+the Skill. If somebody else uses `set --access-id`, only the level changes, and the grant
+stays at rest.
 
 Skill HTTP management, including these CLI writes, requires a user-backed actor
 and Core app access. The list and read routes broker access through the Skill's

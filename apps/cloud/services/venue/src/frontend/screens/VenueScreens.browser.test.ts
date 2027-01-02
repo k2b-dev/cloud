@@ -2,16 +2,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { ALREADY_SIGNED_UP, FREE_SIGNUP_DISABLED, SHIFT_ENDED, SHIFT_FULL } from "../../contracts";
 import {
   emptyDashboard,
   FIXTURE_NOW,
   fixtureDashboard,
   fixturePreview,
+  fixtureServiceAccounts,
   fixtureSettings,
   fixtureVenues,
   lunch,
@@ -68,17 +72,11 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 // Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
 let shell: Awaited<ReturnType<typeof renderVenueShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderVenueShell();
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // A Cloud page loads the v1 sheet and then v2.css; the calendar (a rich v1 component) needs the first.
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const styles = [
@@ -112,14 +110,15 @@ const pageTitle = (address: string): Crumb[] => {
   crumbs.push({ title: venue.name, href: `/app/venue/${venue.id}` });
   return view === "settings" ? [...crumbs, { title: "Standorteinstellungen" }] : crumbs;
 };
-const page = async (variant: string, permission: string, address: string) => {
+const page = async (variant: string, permission: string, address: string, locale: string) => {
+  const facts = `data-variant="${variant}" data-permission="${permission}" data-locale="${locale}"`;
   if (shell)
     return (await shell.page(address, pageTitle(address)))
-      .replace("<html", `<html data-variant="${variant}" data-permission="${permission}"`)
+      .replace("<html", `<html ${facts}`)
       .replace("</head>", `${head()}</head>`)
       .replace("</body>", '<script src="/harness.js"></script></body>');
   return (
-    `<!doctype html><html lang="de" class="light" data-variant="${variant}" data-permission="${permission}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${locale}" class="light" ${facts}><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
     `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
@@ -150,12 +149,15 @@ const phone: View = { width: 390, height: 844, touch: true };
 // large screens are a target of their own: the brief plans their room, the layout rules hold there too
 const wide: View = { width: 1920, height: 1080, touch: false };
 
+// the picture of an agent, as the avatar route serves it
+const robot = renderAvatarSvg(robotAvatarFromSeed("venue-agent"));
 type Call = { method: string; path: string; body: unknown };
 const answer = async (route: Route, calls: Call[]) => {
   const request = route.request();
   const url = new URL(request.url());
   const call: Call = { method: request.method(), path: url.pathname, body: request.postData() ? JSON.parse(request.postData()!) : null };
   calls.push(call);
+  if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(call.path)) return route.fulfill({ contentType: "image/svg+xml", body: robot });
   if (call.method === "POST" && call.path === "/api/venue/venues") return route.fulfill({ status: 201, json: { id: "New001" } });
   if (call.method === "POST" && call.path.startsWith("/api/venue/templates/"))
     return route.fulfill({ status: 201, json: { id: "New002" } });
@@ -165,6 +167,11 @@ const answer = async (route: Route, calls: Call[]) => {
   if (call.method === "POST" && /\/(free-)?signup$/.test(call.path)) return route.fulfill({ status: 201, json: {} });
   if (call.method === "DELETE") return route.fulfill({ json: { message: "Shift cancelled" } });
   if (call.path.endsWith("/settings-context")) return route.fulfill({ json: fixtureSettings() });
+  // The section asks Cloud where Venue answers for its accounts, and then Venue.
+  if (call.path === "/api/resources/types/venue.venue/service-accounts")
+    return route.fulfill({ json: { path: "/api/venue/_cloud/service-accounts/venue", levels: ["read", "write", "admin"] } });
+  if (call.method === "GET" && call.path === "/api/venue/_cloud/service-accounts/venue/Cafe01")
+    return route.fulfill({ json: fixtureServiceAccounts() });
   if (call.path.endsWith("/public-preview")) return route.fulfill({ json: fixturePreview() });
   if (call.method === "PATCH" && call.path === "/api/venue/venues/Cafe01") return route.fulfill({ json: {} });
   if (call.method === "PATCH" && call.path.includes("/templates/")) return route.fulfill({ json: {} });
@@ -178,7 +185,7 @@ const answer = async (route: Route, calls: Call[]) => {
 
 /** The data the API answers with: the page's variant decides, as the harness does for the first picture. */
 let variant = "normal";
-const open = async (view: View, address: string, options: { variant?: string; permission?: string } = {}) => {
+const open = async (view: View, address: string, options: { variant?: string; permission?: string; locale?: string } = {}) => {
   variant = options.variant ?? "normal";
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -198,8 +205,8 @@ const open = async (view: View, address: string, options: { variant?: string; pe
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/")) return answer(route, calls);
@@ -207,7 +214,7 @@ const open = async (view: View, address: string, options: { variant?: string; pe
     if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: await page(options.variant ?? "normal", options.permission ?? "admin", `${url.pathname}${url.search}`),
+      body: await page(options.variant ?? "normal", options.permission ?? "admin", `${url.pathname}${url.search}`, options.locale ?? "de"),
     });
   });
   await tab.goto(`${origin}${address}`);
@@ -1248,7 +1255,7 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("access that nobody has yet says so once, and lists people with faces and groups with their symbol", async () => {
+  test("access that nobody has yet says so once, and lists each principal once with what it is and its level", async () => {
     const alone = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "alone" });
     try {
       await alone.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
@@ -1256,19 +1263,137 @@ describe("Venue on v2", () => {
     } finally {
       await alone.context.close();
     }
+    // an entry that denies access gives nobody any; the button above the list leads to it
+    const denied = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "denied" });
+    try {
+      await denied.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
+      await denied.tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
+      const entry = denied.tab.getByRole("dialog").locator('[data-k2-part="Row"]', { hasText: "Kim Muster" });
+      await entry.getByText("Kein Zugriff").waitFor({ state: "visible" });
+      expect(denied.errors).toEqual([]);
+    } finally {
+      await denied.context.close();
+    }
     const team = await open(desktop, "/app/venue/Cafe01/settings/access");
     try {
       expect(await team.tab.getByText("Noch niemand hat Zugriff.").count()).toBe(0);
-      expect(await team.tab.locator('[data-k2-part="Avatar"]').count()).toBeGreaterThanOrEqual(3);
-      expect(
-        await team.tab
-          .locator('[data-k2-part="Mark"]')
-          .filter({ has: team.tab.locator(".ti-users-group") })
-          .count(),
-      ).toBe(1);
+      const list = team.tab.getByRole("list", { name: "Personen und Gruppen" });
+      const rows = await list.locator('[data-k2-part="Row"]').evaluateAll((all) =>
+        all.map((row) => ({
+          face: row.querySelector('[data-k2-part="Avatar"]') ? "avatar" : row.querySelector('[data-k2-part="Mark"]') ? "mark" : null,
+          // without the initials of a face
+          words: [...row.querySelectorAll(".k2-row-title, .k2-row-l2, .k2-row-end")].map((part) => part.textContent?.trim()),
+        })),
+      );
+      expect(rows).toEqual([
+        { face: "avatar", words: ["Kim Muster", "Person", "Admin"] },
+        { face: "avatar", words: ["Sam Beispiel", "Person", "Mitarbeit"] },
+        { face: "avatar", words: ["Alex Probe", "Person", "Mitarbeit"] },
+        { face: "mark", words: ["Café-Team", "Gruppe", "Lesen"] },
+        { face: "avatar", words: ["Schichtplan-Agent", "Dienstkonto", "Mitarbeit"] },
+        { face: "mark", words: ["Alle angemeldeten Personen", "Lesen"] },
+        { face: "avatar", words: ["Wandanzeige", expect.stringMatching(/^Ruht: /)] },
+      ]);
+      // the rows start on the text edge, under the heading
+      const left = (part: string) =>
+        team.tab
+          .locator(part)
+          .first()
+          .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+      expect(await left('[data-k2-part="Section"] .k2-row-lead')).toBe(await left('[data-k2-part="Section"] h2'));
+      // the number above the list says as many, and opening the page asked for no data
+      expect(await team.tab.getByRole("region", { name: "Personen und Gruppen" }).locator(".k2-sh-count").textContent()).toBe("7");
+      // the section of the service accounts reads its own list
+      expect(team.calls.filter((call) => !call.path.endsWith("/avatar") && !call.path.includes("/service-accounts"))).toEqual([]);
+      expect(team.errors).toEqual([]);
     } finally {
       await team.context.close();
     }
+  }, 60_000);
+
+  test("the service accounts of a venue have their own section", async () => {
+    for (const [name, view] of [
+      ["1440", desktop],
+      ["390", phone],
+    ] as const) {
+      const { context, tab, errors } = await open(view, "/app/venue/Cafe01/settings/access");
+      try {
+        await tab.getByRole("heading", { name: "Dienstkonten" }).waitFor();
+        for (const account of ["Kasse", "Anzeige im Eingang", "Sicherung"]) await tab.getByText(account, { exact: true }).waitFor();
+        expect(await tab.getByText("API-Schlüssel", { exact: true }).count()).toBe(0);
+        // The account of a person who does not manage the venue any more stands among the people and has no effect.
+        expect(await tab.getByText(/^Ruht: Dieser Eintrag gibt gerade keinen Zugriff/).count()).toBe(1);
+        await settled(tab);
+        await shoot(tab, `access-${name}`);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+  }, 60_000);
+
+  test("a new service account and the deletion of a venue say what a program can do here, and what stops", async () => {
+    const words = {
+      de: {
+        add: /Dienstkonto/,
+        levels: [
+          ["Ansehen", "Liest Schichtplan, Öffnungsstatus und öffentliche Inhalte."],
+          // Only "Manage" changes anything, so the sentence of the platform would promise too much.
+          ["Bearbeiten", "Liest auch Feedback und Entwürfe."],
+          ["Verwalten", "Ändert auch Schichtplan, öffentliche Inhalte, Einstellungen und Zugriff und kann den Standort löschen."],
+        ],
+        delete: "Standort löschen",
+        ends: "Auch die Dienstkonten des Standorts enden, und jedes Programm mit einem ihrer API-Schlüssel funktioniert nicht mehr.",
+      },
+      en: {
+        add: /service account/i,
+        levels: [
+          ["View", "Reads the schedule, the opening status and public content."],
+          ["Edit", "Also reads feedback and drafts."],
+          ["Manage", "Also changes schedules, public content, settings and access, and can delete the venue."],
+        ],
+        delete: "Delete venue",
+        ends: "Its service accounts end too, and every program that uses one of their API keys stops working.",
+      },
+    } as const;
+    for (const locale of ["de", "en"] as const)
+      for (const [name, view] of [
+        [`${locale}-1440`, desktop],
+        [`${locale}-390`, phone],
+      ] as const) {
+        const said = words[locale];
+        const access = await open(view, "/app/venue/Cafe01/settings/access", { locale });
+        try {
+          const { tab } = access;
+          await tab.getByRole("button", { name: said.add }).first().click();
+          const dialog = tab.getByRole("dialog");
+          await dialog.getByText(said.levels[0][1]).waitFor();
+          const levels = await dialog
+            .getByRole("radio")
+            .evaluateAll((radios) =>
+              radios.map((radio) => [
+                radio.getAttribute("aria-label"),
+                document.getElementById(radio.getAttribute("aria-describedby")?.split(" ")[0] ?? "")?.textContent,
+              ]),
+            );
+          expect(levels).toEqual(said.levels.map((level) => [...level]));
+          await settled(tab);
+          await shoot(tab, `new-account-${name}`);
+        } finally {
+          await access.context.close();
+        }
+        expect(access.errors).toEqual([]);
+        const danger = await open(view, "/app/venue/Cafe01/settings/danger", { locale });
+        try {
+          await danger.tab.getByRole("button", { name: said.delete }).first().click();
+          await danger.tab.getByRole("dialog").getByText(said.ends).waitFor();
+          await settled(danger.tab);
+          await shoot(danger.tab, `delete-${name}`);
+        } finally {
+          await danger.context.close();
+        }
+        expect(danger.errors).toEqual([]);
+      }
   }, 60_000);
 
   test("settings save the general fields once and read the settings again", async () => {

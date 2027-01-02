@@ -36,7 +36,7 @@ export default ssr<AuthContext>(async (c) => {
       settings: parseSpaceSettings(cookie, spaceShortId),
       includeWormholeDestinations: settingsTabOf(c.req.query("tab")) === "integrations",
     }),
-    loadSpacesSidebar({ userId: user.id, cookieHeader: cookie, dateConfig, openSpaceId: spaceShortId }),
+    loadSpacesSidebar({ reader: { kind: "user", id: user.id }, cookieHeader: cookie, dateConfig, openSpaceId: spaceShortId }),
   ]);
   if (!context.ok) return ssr.error(c, context.error.status === 403 ? 403 : 404, back);
   const tabs = visibleTabs(context.data.permission);

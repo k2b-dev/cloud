@@ -1,24 +1,29 @@
 import { cloudMcpResourceUri, publicCloudOrigin } from "@k2b/cloud/api";
-import { apiKeyAnswer } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { describeBrowser } from "@k2b/cloud/server/request-context";
-import { appApproval, audit, coreSettings, pwaDevices, serviceAccountCredentials, webauthn } from "@k2b/cloud/services";
+import { appApproval, audit, coreSettings, pwaDevices, webauthn } from "@k2b/cloud/services";
+import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
 import { approvalAvailability } from "../app-approval/availability";
-import { accountUserView } from "./account-view";
+import { hasApprovalDevices } from "./account-conditions";
 import { accountEvent } from "./activity-labels";
 import { activityHref } from "./activity-query";
 import { pwaAvailable } from "./app-availability";
 import { accountMessages } from "./messages";
+import { toServiceAccounts } from "./old-addresses";
 import SecurityScreen from "./SecurityScreen.island";
 
-/** The address selects the account's sign-in settings or its personal API keys before SSR. */
+/** From here on the page says that the key of a service account ends soon. */
+const KEY_ENDS_SOON_MS = 30 * 86_400_000;
+
 export default ssr<AuthContext>(async (c) => {
   // An old link with the activity's range opens the activity with every parameter.
   const url = new URL(c.req.url);
   if (url.searchParams.has("activityDays")) return c.redirect(activityHref("sign-ins", url.searchParams), 302);
+  // The personal API keys stood here, and somebody who confirms their identity may still come back to them.
+  if (url.searchParams.get("view") === "keys" || url.searchParams.get("create") === "api-key") return toServiceAccounts(c);
   // The page shows pairing links of the mobile app: it is never framed and sends no referrer, as /me/app did.
   c.header("Content-Security-Policy", "frame-ancestors 'none'");
   c.header("Referrer-Policy", "no-referrer");
@@ -26,36 +31,6 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = accountMessages.resolve([locale]);
   const timeZone = getDateConfig(c).timeZone ?? "UTC";
-  // A return from confirming identity may still carry the previous address, without view=keys.
-  if (url.searchParams.get("view") !== "keys" && url.searchParams.get("create") === "api-key") {
-    url.searchParams.set("view", "keys");
-    return c.redirect(url.pathname + url.search, 302);
-  }
-  if (url.searchParams.get("view") === "keys") {
-    const [keys, rawAppUrl, openAiApiEnabled] = await Promise.all([
-      serviceAccountCredentials.listForDelegatedUser({ userId: user.id }),
-      coreSettings.get<string>("app.url"),
-      coreSettings.get<boolean>("ai.openai_api_enabled"),
-    ]);
-    const cloudUrl = publicCloudOrigin(rawAppUrl);
-    const now = new Date();
-    return () => (
-      <Layout c={c} fullWidth ui="v2" title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.apiKeys }]}>
-        <SecurityScreen
-          user={accountUserView(user, t, now)}
-          view="keys"
-          now={now.toISOString()}
-          apiKeys={{
-            keys: keys.map((key) => apiKeyAnswer(key, "owner")),
-            openAiBaseUrl: openAiApiEnabled ? `${cloudUrl}/api/ai/openai/v1` : null,
-            mcpEndpoint: cloudMcpResourceUri(rawAppUrl),
-            cloudUrl,
-            timeZone,
-          }}
-        />
-      </Layout>
-    );
-  }
   const isAdmin = user.roles.includes("admin");
   const token = auth.session.getToken(c);
   const session = token ? await auth.session.authenticateRequest(c, token) : null;
@@ -64,19 +39,21 @@ export default ssr<AuthContext>(async (c) => {
   const appToken = phonesAvailable ? auth.session.getAppToken(c) : undefined;
   const appSession = appToken ? await auth.session.authenticateRequest(c, appToken) : null;
   const currentDeviceId = appSession?.data.kind === "app" && appSession.user.id === user.id ? appSession.data.deviceId : undefined;
-  const [approvalConfig, devices, freeIpaEnabledRaw, passkeys, phones, apiKeys, rawAppName, activityPage] = await Promise.all([
-    appApproval.config(false).catch(() => null),
-    session
-      ? appApproval.listDevices({ userId: session.user.id, sid: session.data.sid, admin: isAdmin }).catch(() => null)
-      : Promise.resolve(undefined),
-    coreSettings.get<boolean>("freeipa.enable"),
-    webauthn.listForUser({ userId: user.id }),
-    phonesAvailable ? pwaDevices.list({ userId: user.id }, currentDeviceId) : Promise.resolve(null),
-    serviceAccountCredentials.listForDelegatedUser({ userId: user.id }),
-    coreSettings.get<string>("app.name"),
-    // Match the history's first page so each recent sign-in links to a selectable entry.
-    audit.listSelfServiceActivity({ userId: user.id, days: 30, pagination: { page: 1, perPage: 25 } }),
-  ]);
+  const [approvalConfig, devices, freeIpaEnabledRaw, passkeys, phones, serviceAccounts, rawAppName, rawAppUrl, activityPage] =
+    await Promise.all([
+      appApproval.config(false).catch(() => null),
+      session
+        ? appApproval.listDevices({ userId: session.user.id, sid: session.data.sid, admin: isAdmin }).catch(() => null)
+        : Promise.resolve(undefined),
+      coreSettings.get<boolean>("freeipa.enable"),
+      webauthn.listForUser({ userId: user.id }),
+      phonesAvailable ? pwaDevices.list({ userId: user.id }, currentDeviceId) : Promise.resolve(null),
+      personServiceAccounts.overview({ userId: user.id, soon: new Date(Date.now() + KEY_ENDS_SOON_MS) }),
+      coreSettings.get<string>("app.name"),
+      coreSettings.get<string>("app.url"),
+      // Match the history's first page so each recent sign-in links to a selectable entry.
+      audit.listSelfServiceActivity({ userId: user.id, days: 30, pagination: { page: 1, perPage: 25 } }),
+    ]);
   const now = new Date();
   // relative to the time of this answer, so the server and the first paint agree
   const recent = activityPage.items
@@ -96,7 +73,6 @@ export default ssr<AuthContext>(async (c) => {
       title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.securityAndDevices }]}
     >
       <SecurityScreen
-        user={accountUserView(user, t, now)}
         browser={describeBrowser(c.req.raw.headers)}
         sshKeyCount={user.ipa?.sshPublicKeys.length}
         disabledAppSignIn={
@@ -110,7 +86,7 @@ export default ssr<AuthContext>(async (c) => {
         freeIpaEnabled={Boolean(freeIpaEnabledRaw)}
         passkeys={passkeys}
         devices={
-          isAdmin || availability === "configured"
+          hasApprovalDevices(user, availability)
             ? {
                 initial: devices,
                 availability,
@@ -125,7 +101,9 @@ export default ssr<AuthContext>(async (c) => {
         phones={
           phones ? { devices: phones, dateConfig: getDateConfig(c), summary: t.pwaDescription({ cloud: rawAppName || "Cloud" }) } : null
         }
-        apiKeys={{ keys: apiKeys.map(({ state, expiresAt }) => ({ state, expiresAt })), timeZone }}
+        serviceAccounts={{ count: serviceAccounts.total, expiring: serviceAccounts.keyEndsSoon }}
+        connect={{ mcpEndpoint: cloudMcpResourceUri(rawAppUrl), cloudUrl: publicCloudOrigin(rawAppUrl) }}
+        timeZone={timeZone}
         now={now.toISOString()}
         recent={recent}
         password={

@@ -547,13 +547,16 @@ suite("reversible mailbox lifecycle", () => {
     // The owner app refreshes the snapshot in the same rename transaction, without moving grants.
     const [codeAccount] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,title)
       VALUES(${`code:mail.mailbox:${publicMailbox!.short_id}`},'code','Old snapshot') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+      VALUES('c_mailboxtitle','resource','mail.mailbox',${publicMailbox!.short_id},'Code',${codeAccount!.id}::uuid)`;
     let renamed: Awaited<ReturnType<typeof updateMailbox>>;
     try {
       renamed = await updateMailbox({ context: ownerContext, mailboxId, name: `  Sales North ${suffix}  ` });
       const [snapshot] = await sql`SELECT title FROM auth.service_accounts WHERE id=${codeAccount!.id}::uuid`;
       expect(snapshot!.title).toBe(`Sales North ${suffix}`);
     } finally {
-      await sql`DELETE FROM auth.service_accounts WHERE id=${codeAccount!.id}::uuid`;
+      // Its account goes with the Code.
+      await sql`DELETE FROM code.codes WHERE id='c_mailboxtitle'`;
     }
     expect(renamed.ok).toBe(true);
     if (!renamed.ok) return;

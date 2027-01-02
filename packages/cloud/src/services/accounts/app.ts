@@ -559,6 +559,8 @@ export const accountsAppService = {
         const filtered = query ? userGroups.filter((groupName) => groupName.toLowerCase().includes(query)) : userGroups;
         return paginateItems(filtered, config.pagination);
       },
+      /** All of them in one read, each with its label, so a page can name and order them in the reader's language. */
+      named: async (config: { userId: string }) => users.getNamedGroups({ id: config.userId }),
     },
     groupId: {
       list: async (config: { userId: string; recursive?: boolean }): Promise<string[]> =>
@@ -1482,9 +1484,11 @@ export const accountsAppService = {
       groupIds?: string[];
       serviceAccountIds?: string[];
       serviceAccountKinds?: ServiceAccountKind[];
-      /** Only service accounts that the organization owns. */
-      serviceAccountOwner?: "organization";
+      /** Only service accounts that the organization owns, or only the actor's own with rights of their own. */
+      serviceAccountOwner?: "organization" | "me";
       serviceAccountStatus?: ServiceAccountStatus;
+      /** Also the accounts with which apps sign in, for a page that only looks accounts up. Only an administrator gets them. */
+      signInAccountsOfApps?: boolean;
       excludeUserIds?: string[];
       excludeGroupIds?: string[];
       excludeServiceAccountIds?: string[];
@@ -1512,6 +1516,7 @@ export const accountsAppService = {
           ? {
               type: "directory",
               personalAccounts: isAdminActor(config.actor) && config.serviceAccountKinds?.includes("user_delegated") === true,
+              signInAccountsOfApps: isAdminActor(config.actor) && config.signInAccountsOfApps === true,
             }
           : { type: "self_and_effective_groups", userId: config.actor.userId },
         ownAccountsOf: config.actor.userId,

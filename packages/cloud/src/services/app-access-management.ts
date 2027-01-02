@@ -10,10 +10,12 @@ import { isUnlimitedApiKey } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
   type AccessEntry,
+  accessAtRest,
   buildAccessPrincipalCondition,
   createAccess,
   lockAccessMutationAuthority,
   type Principal,
+  renewAccess,
   updateAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
@@ -92,15 +94,17 @@ const listEntries = async (appId: string, db: SQL = sql): Promise<AccessEntry[]>
       authenticated_only: boolean;
       permission: "read" | "admin";
       created_at: Date;
+      at_rest: boolean;
     }[]
   >`
-    SELECT a.* FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
+    SELECT a.*, ${accessAtRest()} AS at_rest FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
     WHERE j.app_id = ${appId} ORDER BY a.created_at, a.id
   `;
   return rows.map((row) => ({
     id: row.id,
     permission: row.permission,
     createdAt: row.created_at.toISOString(),
+    ...(row.at_rest ? { atRest: true as const } : {}),
     principal: row.user_id
       ? { type: "user", userId: row.user_id }
       : row.group_id
@@ -470,6 +474,8 @@ export const changeAppAccess = async (params: {
       await record("app.access.granted", null, seed);
     }
     let changedId: string | undefined;
+    /** The entry at rest that a new grant for the same account makes count again. */
+    let resting: AccessEntry | undefined;
     if (change.action === "grant") {
       if (change.principal.type === "public" || (change.principal.type === "authenticated" && change.permission !== "read"))
         throw new AppAccessManagementError(
@@ -477,12 +483,23 @@ export const changeAppAccess = async (params: {
           "Grant Use to signed-in identities; public app access and audience managers are not supported.",
           400,
         );
-      if (entries.some((entry) => samePrincipal(entry.principal, change.principal)))
-        throw new AppAccessManagementError("CONFLICT", "This principal already has access.", 409);
-      const created = await createAccess(change, db);
-      if (!created.ok) throw new AppAccessManagementError(created.error.code, created.error.message, 400);
-      changedId = created.data.id;
-      await db`INSERT INTO auth.app_access (app_id, access_id) VALUES (${app.id}, ${changedId}::uuid)`;
+      resting = entries.find((entry) => samePrincipal(entry.principal, change.principal));
+      if (resting && !resting.atRest) throw new AppAccessManagementError("CONFLICT", "This principal already has access.", 409);
+      // The entry of a person's account with rights of its own rests on the entry through which that person manages this list.
+      const ownAccount = {
+        resourceAccess: { own: sql`SELECT access_id FROM auth.app_access WHERE app_id = ${app.id}`, inherited: null },
+        requestedBy: authority.accessSubject,
+      };
+      if (resting) {
+        const renewed = await renewAccess({ id: resting.id, permission: change.permission, ...ownAccount }, db);
+        if (!renewed.ok) throw new AppAccessManagementError(renewed.error.code, renewed.error.message, 400);
+        changedId = resting.id;
+      } else {
+        const created = await createAccess({ ...change, ...ownAccount }, db);
+        if (!created.ok) throw new AppAccessManagementError(created.error.code, created.error.message, 400);
+        changedId = created.data.id;
+        await db`INSERT INTO auth.app_access (app_id, access_id) VALUES (${app.id}, ${changedId}::uuid)`;
+      }
     } else {
       const accessId =
         change.accessId === "inherited-authenticated"
@@ -509,7 +526,7 @@ export const changeAppAccess = async (params: {
       throw new AppAccessManagementError("LAST_MANAGER", "At least one person must manage access. Add another manager first.", 409);
     await db`UPDATE auth.app_access_state SET configured_at = COALESCE(configured_at, now()) WHERE app_id = ${app.id}`;
     const after = changedId ? (await listEntries(app.id, db)).find((entry) => entry.id === changedId) : undefined;
-    if (change.action === "grant") await record("app.access.granted", null, after ?? null);
+    if (change.action === "grant") await record("app.access.granted", resting ?? null, after ?? null);
     await publishAppAccessChanged(db, app.id);
     return after;
   });

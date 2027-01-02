@@ -979,6 +979,7 @@ test.each(["retry", "details", "concise"])("/retry %s posts to the last stored u
     method: "POST",
     body: {
       mode,
+      newestMessageId: "answer",
       model: { id: "model" },
       client: { kind: "cli", cwd: process.cwd(), localTools: "ask" },
       clientToolIds: expect.arrayContaining(["local_bash", "local_list"]),

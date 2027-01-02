@@ -4,6 +4,7 @@ import * as syncModule from "@k2b/sync";
 import { initializeTestPlatform, natsServers, natsSuite, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { env } from "../config/env";
 import * as logging from "../services/logging";
+import * as quiesce from "../services/runtime-quiesce";
 import * as nats from "./nats-connection";
 import { getProcessSync, lazySync, startProcessSync, waitForNats } from "./process-sync";
 
@@ -114,7 +115,7 @@ suite("process Sync lifecycle", () => {
       await runtime.stop();
       expect(errors).toContainEqual({
         message: "Sync drain exceeded its shutdown budget",
-        metadata: { application: "test-app", completed: 0, aborted: 0, timedOut: true },
+        metadata: { application: "test-app", completed: 0, aborted: 0, timedOut: true, workers: [] },
       });
       expect(() => getProcessSync()).toThrow("not available");
     } finally {
@@ -126,6 +127,66 @@ suite("process Sync lifecycle", () => {
       }
     }
   });
+
+  test("names the worker that outlives the drain, also when the drain never ends, and stops anyway", async () => {
+    await isolate();
+    const errors: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
+    const report = spyOn(logging, "logger").mockImplementation(() => ({
+      debug() {},
+      info() {},
+      warn() {},
+      error: (message, metadata) => {
+        errors.push({ message, metadata });
+      },
+    }));
+    const limit = quiesce.withDeadline;
+    // Only the drain of the whole process gets this short limit.
+    const deadline = spyOn(quiesce, "withDeadline").mockImplementation((work, _timeoutMs, message) => limit(work, 50, message));
+    const begun = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let runtime: Awaited<ReturnType<typeof startProcessSync>> | undefined;
+    let draining: { mockRestore(): void } | undefined;
+    try {
+      runtime = await startProcessSync({ application: "test-app" });
+      const job = runtime.sync.job<string>({ id: "stuck" });
+      await job.process({}, async () => {
+        begun.resolve();
+        await release.promise;
+      });
+      await job.submit({ key: "one", input: "one" });
+      await begun.promise;
+      draining = spyOn(runtime.sync, "drain").mockImplementation(() => new Promise(() => {}));
+      await runtime.stop();
+      expect(errors.map((error) => error.message)).toEqual([
+        "Sync drain did not end; the process stops without it",
+        "Sync drain exceeded its shutdown budget",
+      ]);
+      expect(errors[1]?.metadata).toEqual({ application: "test-app", timedOut: true, workers: ["job stuck"] });
+      expect(() => getProcessSync()).toThrow("not available");
+    } finally {
+      release.resolve();
+      await runtime?.stop();
+      draining?.mockRestore();
+      deadline.mockRestore();
+      report.mockRestore();
+    }
+  });
+
+  for (const mode of ["drain", "stop"]) {
+    test(`a process whose handler never ends still ends by itself after its stop (the owner calls ${mode})`, async () => {
+      await isolate();
+      const child = Bun.spawn([process.execPath, "--no-env-file", `${import.meta.dir}/process-sync-exit.test-fixture.ts`, mode], {
+        env: process.env,
+        stdout: "pipe",
+        stderr: "pipe",
+        // Far beyond the second and a half that the stop takes: only a process that hangs is killed.
+        timeout: 20_000,
+      });
+      const [, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect(stdout, stderr).toContain("stopped");
+      expect({ code: child.exitCode, signal: child.signalCode }).toEqual({ code: 0, signal: null });
+    }, 30_000);
+  }
 
   test("reports startup subject-index overflow without logging unrelated handler errors", async () => {
     await isolate();
