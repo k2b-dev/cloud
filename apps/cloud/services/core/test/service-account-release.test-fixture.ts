@@ -127,8 +127,11 @@ export const toReleaseSchema = async () => {
     ALTER TABLE ai.memory_workflow_evidence DROP COLUMN agent_id;
     CREATE UNIQUE INDEX idx_ai_memories_user_content_active ON ai.memories(user_id, lower(content))
       WHERE deleted_at IS NULL AND superseded_by_id IS NULL`.simple();
-  // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
-  await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
+  // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them. CASCADE
+  // takes the triggers at grants and at the members of groups, which tell who has got or lost an agent.
+  await sql`DROP FUNCTION ai.live_agent_grant_changed(), ai.live_agent_group_changed() CASCADE;
+    DROP FUNCTION ai.enqueue_agent_access_changed(uuid);
+    DROP TRIGGER chat_agent_kept ON ai.conversations;
     DROP TRIGGER chat_fits_agent ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;
     ALTER TABLE ai.turns DROP COLUMN job_id;
