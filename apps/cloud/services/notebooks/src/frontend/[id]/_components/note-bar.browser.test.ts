@@ -68,7 +68,7 @@ const open = async (width: number, page: NotePage = note, options: { held?: bool
   const errors = pageErrors(tab);
   if (options.clock) {
     // The test can stop the page's timers, and it sees every connection the page opens.
-    await tab.clock.install();
+    await tab.clock.install({ time: NOW });
     await tab.addInitScript(() => {
       const sockets: WebSocket[] = [];
       const Native = WebSocket;
@@ -399,7 +399,8 @@ for (const width of [1440, 390, 320])
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       // The page tries again by itself after a while. From here its timers stand still, so it starts no try of its own,
       // and a try that is under way ends while the server still refuses it. Only the press can bring the words there.
-      await tab.clock.pauseAt(Date.now() + 60_000);
+      // an hour after the page's clock began, which this test never reaches by itself
+      await tab.clock.pauseAt(Date.parse(NOW) + 3_600_000);
       await tab.waitForFunction(() => (window as unknown as { sockets: WebSocket[] }).sockets.every((one) => one.readyState === 3));
       expect(site.text()).not.toContain("More.");
       site.connect(true);
@@ -421,18 +422,27 @@ for (const [width, code] of [
   test(`${width}, ${code}: when the server takes no more, the bar says since when nothing is saved`, async () => {
     const { tab, close } = await open(width, { ...note, locale: "de" });
     try {
-      // one instant for every save: the first and the last one the page hears of cannot fall into two minutes
-      await tab.clock.setFixedTime(NOW);
       const saved = lastSaved(tab);
+      // the bar names the last save the page heard of, which can be a minute later than the first
+      await tab.evaluate(
+        (type) =>
+          window.addEventListener(type, (event) => {
+            const at = (event as CustomEvent<SyncStateEventDetail>).detail.lastSavedAt;
+            if (at) Object.assign(window, { savedAt: at });
+          }),
+        SYNC_STATE_EVENT,
+      );
       await tab.locator(".cm-line", { hasText: "The stage stands" }).click();
       await tab.keyboard.press("End");
       await tab.keyboard.type(" Yes.");
       while (!site.text().includes("pier. Yes.")) await Bun.sleep(20);
-      const time = new Date(await saved).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+      await saved;
       site.refuse(code);
       await tab.keyboard.type(" More.");
       const state = tab.locator("[data-sync-ended] .nb-stop-state");
       await state.waitFor();
+      const savedAt = await tab.evaluate(() => (window as unknown as { savedAt: string }).savedAt);
+      const time = new Date(savedAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
       expect(await state.textContent()).toBe(`Nicht gespeichert · zuletzt gespeichert ${time}`);
       // the bar measures itself after it came: then the time stands whole in it
       await tab.waitForFunction(() => {
