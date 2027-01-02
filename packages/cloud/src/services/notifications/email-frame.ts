@@ -1,4 +1,5 @@
 import sanitizeHtml from "sanitize-html";
+import { emailFooterWords } from "../../shared/email-footer";
 import { EMAIL_HTML_SANITIZE_OPTIONS } from "../../shared/email-html";
 import * as settings from "../settings";
 import { coreSettings } from "../settings/api";
@@ -26,18 +27,25 @@ const frameHtmlOptions = {
   },
 } satisfies sanitizeHtml.IOptions;
 
-export const prepareNotificationEmail = async (opts: { content?: string; rawHtml?: string }): Promise<{ html: string; text: string }> => {
+export const prepareNotificationEmail = async (opts: {
+  content?: string;
+  rawHtml?: string;
+  /** The language of the subject. Without it, the default language of Cloud applies. */
+  locale?: string;
+}): Promise<{ html: string; text: string }> => {
   const rawAppUrl = await settings.get<string>("app.url");
   const appUrl = rawAppUrl.startsWith("http") ? rawAppUrl : `https://${rawAppUrl}`;
   const appName = await settings.get<string>("app.name");
   const body = opts.rawHtml ? sanitizeHtml(opts.rawHtml, frameHtmlOptions) : opts.content ? `<p>${sanitizeContent(opts.content)}</p>` : "";
-  return { html: await buildHtml(appUrl, appName, body), text: opts.content ? sanitizeContent(opts.content) : htmlText(body) };
+  const locale = opts.locale ?? (await settings.get<string>("app.locale"));
+  return { html: await buildHtml(appUrl, appName, body, locale), text: opts.content ? sanitizeContent(opts.content) : htmlText(body) };
 };
 
 /**
  * Builds the default HTML mail template wrapper when no raw HTML was provided.
  */
-const buildHtml = async (appUrl: string, appName: string, content: string) => {
+const buildHtml = async (appUrl: string, appName: string, content: string, locale: string) => {
+  const footer = emailFooterWords(locale);
   const logoUri = await coreSettings.get<string>("app.logo");
   return `
 <!DOCTYPE html>
@@ -77,14 +85,14 @@ const buildHtml = async (appUrl: string, appName: string, content: string) => {
         <!-- Footer -->
         <tr><td style="background:#fafafa;padding:16px 24px;border-radius:0 0 12px 12px;border:1px solid #e4e4e7;border-top:none;">
           <p style="margin:0 0 8px;font-size:11px;color:#71717a;text-align:center;">
-            <a href="${appUrl}/impressum" style="color:#71717a;text-decoration:underline;">Imprint</a>
+            <a href="${appUrl}/impressum" style="color:#71717a;text-decoration:underline;">${footer.imprint}</a>
             &nbsp;&middot;&nbsp;
-            <a href="${appUrl}/legal/terms" style="color:#71717a;text-decoration:underline;">Terms</a>
+            <a href="${appUrl}/legal/terms" style="color:#71717a;text-decoration:underline;">${footer.terms}</a>
             &nbsp;&middot;&nbsp;
-            <a href="${appUrl}/legal/privacy" style="color:#71717a;text-decoration:underline;">Privacy</a>
+            <a href="${appUrl}/legal/privacy" style="color:#71717a;text-decoration:underline;">${footer.privacy}</a>
           </p>
           <p style="margin:0;font-size:11px;color:#a1a1aa;text-align:center;">
-            This message was sent automatically. Please do not reply to this email.
+            ${footer.automatic}
           </p>
         </td></tr>
 

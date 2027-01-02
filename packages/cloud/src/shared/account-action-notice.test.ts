@@ -37,6 +37,22 @@ describe("optional account action notices", () => {
       "\\!\\[image\\]\\(https://example.test/image\\)",
     );
   });
+  test("a part that one account does not have leaves a gap", () => {
+    const template = "{% assign parts = name | split: ' ' %}{{ uid }}: {{ parts[1] }}";
+    expect(validateSettingValue(SETTINGS_MAP.get("user.action_notice")!, template).ok).toBe(true);
+    expect(renderAccountActionNotice(template, { action: "user.create", uid: "ada", name: "Ada Fixture" })).toBe("ada: Fixture");
+    expect(renderAccountActionNotice(template, { action: "user.create", uid: "ada", name: "ada" })).toBe("ada:");
+  });
+  test("a part of a field follows the same rule as in the other templates", () => {
+    const def = SETTINGS_MAP.get("user.action_notice")!;
+    for (const template of ["{{ uid[0] }}", "{{ uid.0 }}", '{{ uid["0"] }}']) {
+      expect(validateSettingValue(def, template).ok).toBe(true);
+      expect(renderAccountActionNotice(template, { action: "user.create", uid: "ada" })).toBe("a");
+    }
+    expect(() => renderAccountActionNotice("{{ uid.first }}", { action: "user.create", uid: "ada" })).toThrow(
+      "This template does not know {{ uid.first }}.",
+    );
+  });
   test("unknown variables, external includes and oversized templates fail", () => {
     expect(() => renderAccountActionNotice("{{ password }}", ACCOUNT_ACTION_NOTICE_SAMPLE)).toThrow();
     expect(() => renderAccountActionNotice('{% include "secret" %}', ACCOUNT_ACTION_NOTICE_SAMPLE)).toThrow();

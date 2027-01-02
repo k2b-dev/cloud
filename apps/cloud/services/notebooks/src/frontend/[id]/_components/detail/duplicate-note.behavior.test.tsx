@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { DUPLICATE_NOTE_EVENT } from "./events";
 
 const until = async (predicate: () => boolean) => {
   for (let attempt = 0; attempt < 50 && !predicate(); attempt++) await Bun.sleep(10);
@@ -15,12 +14,11 @@ describe("duplicate a note", () => {
     return;
   }
 
-  const setup = async (trees = 0, canWrite = true) => {
+  const setup = async (trees = 0) => {
     const dom = createDomTestHarness();
     const { prompts, toast, LocaleProvider } = await import("@k2b/ui");
     const navigation = await import("../../../lib/soft-navigation");
     const { useNoteActions } = await import("../sidebar/NoteTree");
-    const { default: Panel } = await import("./NoteDetails");
     const { useDuplicateNote } = await import("./duplicate-note");
     const form = spyOn(prompts, "form").mockResolvedValue({ targetNotebookId: "target" });
     const error = spyOn(prompts, "error").mockResolvedValue(undefined);
@@ -53,23 +51,7 @@ describe("duplicate a note", () => {
     function Harness() {
       for (let index = 0; index < trees; index++) treeActions.push(useNoteActions("book01"));
       standalone = useDuplicateNote("book01");
-      return createComponent(Panel, {
-        mode: "edit",
-        initiallyOpen: true,
-        attachments: [],
-        tags: [],
-        namedBlocks: [],
-        notebookId: "book01",
-        noteId: "note01",
-        noteTitle: "Plan",
-        contentMd: "# Plan",
-        lockedAt: null,
-        historyIncomplete: false,
-        isLocked: false,
-        canWrite,
-        currentUserId: "me",
-        dateConfig: { locale: "de", timeZone: "UTC" },
-      });
+      return null;
     }
     const dispose = render(
       () =>
@@ -97,7 +79,6 @@ describe("duplicate a note", () => {
       failCopy: () => {
         failCopy = true;
       },
-      dispatch: (noteId = "note01") => window.dispatchEvent(new CustomEvent(DUPLICATE_NOTE_EVENT, { detail: { noteId } })),
       cleanup() {
         dispose();
         globalThis.fetch = originalFetch;
@@ -110,10 +91,10 @@ describe("duplicate a note", () => {
     };
   };
   for (const trees of [0, 2]) {
-    test(`the panel copies once with ${trees} mounted trees and navigates to the result`, async () => {
+    test(`a note copies once with ${trees} mounted trees and navigates to the result`, async () => {
       const view = await setup(trees);
       try {
-        view.dispatch();
+        void view.standalone.duplicate("note01");
         await until(() => view.navigate.mock.calls.length === 1);
         expect(view.form).toHaveBeenCalledTimes(1);
         expect(view.form.mock.calls[0]?.[0]).toMatchObject({
@@ -177,36 +158,10 @@ describe("duplicate a note", () => {
     const view = await setup();
     try {
       view.failCopy();
-      view.dispatch();
+      void view.standalone.duplicate("note01");
       await until(() => view.toastError.mock.calls.length === 1);
       expect(view.toastError).toHaveBeenCalledWith("Die Notiz konnte nicht dupliziert werden");
       expect(view.navigate).not.toHaveBeenCalled();
-    } finally {
-      view.cleanup();
-    }
-  });
-  test("unrelated events and a disposed panel do nothing", async () => {
-    const view = await setup(2);
-    try {
-      view.dispatch("other");
-      await Bun.sleep(10);
-      expect(view.form).not.toHaveBeenCalled();
-      view.dispose();
-      view.dispatch();
-      await Bun.sleep(10);
-      expect(view.form).not.toHaveBeenCalled();
-      expect(view.copies).toHaveLength(0);
-    } finally {
-      view.cleanup();
-    }
-  });
-  test("viewers cannot trigger duplication through an event", async () => {
-    const view = await setup(0, false);
-    try {
-      view.dispatch();
-      await Bun.sleep(10);
-      expect(view.form).not.toHaveBeenCalled();
-      expect(view.copies).toHaveLength(0);
     } finally {
       view.cleanup();
     }

@@ -214,7 +214,7 @@ Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|int
 
 Select at least three recent runs, slow and failed ones included, not only green
 runs. WebKit runs in full only in the nightly runs, unit and integration only in
-the merge queue, so name three runs of each; each run counts for what it measured.
+the merge queue of main, so name three runs of each; each run counts for what it measured.
 Without --mode, a mode that fewer than ${neededRuns} of the runs measured keeps its
 weights, as --check leaves it out.
 Requires gh or gh-agent to be signed in. Writes scripts/test-weights.json with the

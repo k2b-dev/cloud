@@ -60,6 +60,7 @@ export * from "./avatar-art";
 export * from "./branding";
 export { codePersonName, type SecretPerson, secretSetter } from "./code-people";
 export { workflowEffectKey } from "./effect-key";
+export { emailFooterWords } from "./email-footer";
 export * from "./email-html";
 export * from "./format";
 export { type HistoryActorNames, historyActorLabel } from "./history-actor";
@@ -76,6 +77,8 @@ export * from "./network-address";
 export { type PreviewSourceKind, type PreviewVariant, previewSourceKind } from "./previews";
 export { principalLabel } from "./principal-label";
 export * from "./redirect";
+export type { TemplateProblem } from "./template-placeholders";
+export { fillTemplate, nestTemplateValues, templateProblem, templateProblemMessage } from "./template-placeholders";
 export type { LiquidTemplateErrorReason, LiquidTemplateFilter, LiquidTemplateOptions } from "./template-rendering";
 export {
   escapeTemplateOutput,
