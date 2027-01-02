@@ -43,13 +43,14 @@ export const createTemplateEditorPanesLayout = (): TemplateEditorLayout => ({
   },
 });
 
+/** The link goes to the first address the template knows, or to none. */
+const linkTag = (variables: readonly TemplateVariable[]) => {
+  const address = variables.find((variable) => variable.kind === "url");
+  return { name: "a", snippet: `<a href="${address ? `{{ ${address.name} }}` : ""}">Link</a>`, hint: "link" };
+};
+
 const HTML_TAGS = [
   { name: "p", snippet: "<p></p>", hint: "paragraph" },
-  {
-    name: "a",
-    snippet: '<a href="{{ LOGIN_URL }}">Link</a>',
-    hint: "link",
-  },
   { name: "strong", snippet: "<strong></strong>", hint: "bold" },
   { name: "em", snippet: "<em></em>", hint: "emphasis" },
   { name: "br", snippet: "<br>", hint: "line break" },
@@ -110,7 +111,9 @@ const templateCompletions = (variables: readonly TemplateVariable[]): Completion
     allowAfterWord: true,
     suggest: (query) => {
       const normalized = query.toLowerCase();
-      return HTML_TAGS.filter((tag) => tag.name.startsWith(normalized)).map((tag) => suggestion(tag.snippet, tag.hint, tag.name));
+      return [HTML_TAGS[0], linkTag(variables), ...HTML_TAGS.slice(1)]
+        .filter((tag) => tag.name.startsWith(normalized))
+        .map((tag) => suggestion(tag.snippet, tag.hint, tag.name));
     },
   },
 ];

@@ -61,7 +61,7 @@ const rawEntries = (state: string, locale: "de" | "en"): SettingFieldDef[] => {
         stored: !fresh,
         updatedAt: "2026-11-24T09:12:00.000Z",
         updatedBy: worst ? LONG_NAME : fresh ? null : ADA,
-        templateVars: ["user.displayName", "user.uid", "user.mail", "appId", "now", "today", "time"],
+        templateVars: ["user.displayName", "user.uid", "user.mail", "chatId", "appId", "now", "today", "time", "locale", "timeZone"],
         placeholder: "Keep answers concise. The current user is {{ user.displayName }} and today is {{ today }}.",
       },
     ),
