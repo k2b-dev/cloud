@@ -310,7 +310,8 @@ Either one stops the conversion, and the next start begins it from the start.
    ```
 
    Core names each step before, but only this line is the end of this conversion. Core saves
-   everything at once after the last step.
+   everything at once after the last step. The line comes only once: if an earlier start already
+   showed it and then stopped at the chats, go on with the next point.
 2. Wait for the line that begins with `✓ agents: chats`. With it, [the chats](#chats-become-threads-of-gustav)
    are converted and saved, too.
 3. Close the log with `Ctrl+C`. Core goes on running and needs a moment until it is ready. Wait
@@ -821,7 +822,9 @@ If it returns no row, you have nothing to do. Otherwise:
    ```
 
 If you forget it, Core does not start, and its log says how many such chats there are. All chats are
-as before. Stop Core, delete these chats, and start it again.
+as before, and the accounts and keys are already converted. Stop Core, delete these chats, and start
+it again. This start does not convert the accounts again, so wait only for the line that begins with
+`✓ agents: chats`.
 
 ### Plan the time for the chats
 
