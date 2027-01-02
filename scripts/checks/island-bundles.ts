@@ -20,7 +20,11 @@ const budgets = [
   // load on demand and keep its picture (`onDemandView`), and a file shared with the phone brings the page's half of it there.
   // Each limit is the size measured 2026-12-30 on the test VM (#7431) plus 24 KiB.
   // 2,331,144 B: the phone; the files it shares hold only what it uses.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2301 },
+  // Measured 2027-01-02 with both lines together: 2,358,843 B. The line of the agents adds what cannot load on demand: the
+  // phone keeps an unsaved text and shows both texts, also when the network has just come back (#7322), a message that was
+  // not sent stays with the files that it lost, and its words stay until the server has them, also in two windows and with
+  // a full storage. Four more KiB, 1,477 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2305 },
   // 2,875,538 B: the page, without the three views.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 2833 },
   // 2,863,470 B: the panel, without the list of Code.
