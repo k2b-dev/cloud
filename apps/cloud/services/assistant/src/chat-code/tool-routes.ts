@@ -40,18 +40,17 @@ export function registerCodeTool<S extends z.ZodType>(
       const input = schema.parse(envelope.input);
       const actor = c.get("actor");
       if (actor.kind !== "user") return c.json({ ok: false, error: { code: "ACCESS_DENIED", message: "A user is required." } }, 403);
-      const conversation = await requireToolChat(envelope.conversationId, { actor, accessSubject: c.get("accessSubject") }, name).catch(
-        (error: unknown) => {
-          if (error instanceof ArtifactError && error.code === "ACCESS_DENIED") return null;
-          throw error;
-        },
-      );
+      const identity = { authority: appAccessAuthority(c), actor, accessSubject: c.get("accessSubject") };
+      // `read` for every tool: a tool that runs Code asks for the running turn of this chat as well, and one that writes a
+      // file asks for `use` at the chat it writes to.
+      const conversation = await requireToolChat(envelope.conversationId, identity, name, "read").catch((error: unknown) => {
+        if (error instanceof ArtifactError && error.code === "ACCESS_DENIED") return null;
+        throw error;
+      });
       if (!conversation) return c.json({ ok: false, error: { code: "ACCESS_DENIED", message: "Conversation access denied." } }, 403);
       return Response.json(
         await run(input, {
-          authority: appAccessAuthority(c),
-          actor,
-          accessSubject: c.get("accessSubject"),
+          ...identity,
           conversationId: conversation.id,
           locale: getLocale(c),
           timeZone: getTimeZone(c),

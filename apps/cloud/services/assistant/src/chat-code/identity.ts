@@ -1,7 +1,9 @@
-import type { AccessSubject, AuthContext, RequestCredentialKind } from "@k2b/cloud/server";
+import type { AccessSubject, AuthContext, RequestAuthority, RequestCredentialKind } from "@k2b/cloud/server";
 import { userFromActor } from "@k2b/cloud/server";
 
 export type ArtifactIdentity = {
+  /** The request itself, resolved by the middleware. It keeps the limits of the sign-in and how the person acts. */
+  authority: RequestAuthority | null;
   credentialKind?: RequestCredentialKind;
   client?: string | null;
   actor: AuthContext["Variables"]["actor"];
@@ -18,6 +20,7 @@ export class ArtifactError extends Error {
     readonly code:
       | "NOT_FOUND"
       | "ACCESS_DENIED"
+      | "ONLY_IN_PERSON"
       | "CONFLICT"
       | "STORAGE_FULL"
       | "INVALID_INPUT"
@@ -35,4 +38,12 @@ export function user(identity: ArtifactIdentity) {
   if (!actor || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== actor.id)
     throw new ArtifactError("ACCESS_DENIED");
   return actor;
+}
+
+/** Who asks for a chat: this request of the person. Without the request nobody asks, also when the person is known. */
+export function asker(identity: ArtifactIdentity): RequestAuthority {
+  const { id } = user(identity);
+  const { authority } = identity;
+  if (authority?.accessSubject.type !== "user" || authority.accessSubject.userId !== id) throw new ArtifactError("ACCESS_DENIED");
+  return authority;
 }

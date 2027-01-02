@@ -65,12 +65,13 @@ const source = (patch: Partial<AiConversationSource>): AiConversationSource => (
   ...patch,
 });
 
+const owner = { ...testIdentity("owner"), locale: "de" };
 const fixture = (options: { messages?: AiStoredMessage[]; sources?: AiConversationSource[] } = {}) => {
   const calls: { method: string; input: unknown }[] = [];
   const store: Pick<AiConversationService, "getConversationByShortId" | "listMessagesPage" | "listConversationSources"> = {
     getConversationByShortId: async (input) => {
       calls.push({ method: "chat", input });
-      return input.shortId === chat.shortId && input.ownerUserId === chat.createdByUserId ? chat : null;
+      return input.shortId === chat.shortId && input.asker === owner.authority ? chat : null;
     },
     listMessagesPage: async (input) => {
       calls.push({ method: "messages", input });
@@ -103,7 +104,6 @@ const fixture = (options: { messages?: AiStoredMessage[]; sources?: AiConversati
   };
   return { calls, store };
 };
-const owner = { ...testIdentity("owner"), locale: "de" };
 
 test("the chat reader shows the person's own chat, Gustav's latest answer, and what it delivered", async () => {
   const { calls, store } = fixture();
@@ -151,7 +151,7 @@ test("the chat reader shows the person's own chat, Gustav's latest answer, and w
   });
 });
 
-test("another person's chat, an unknown chat, and a service account read as not found or forbidden, without content", async () => {
+test("another person's chat, an unknown chat, a service account, and a call without its request read nothing", async () => {
   const { calls, store } = fixture();
   for (const [id, context] of [
     [chat.shortId, { ...testIdentity("someone-else"), locale: "en" }],
@@ -163,9 +163,12 @@ test("another person's chat, an unknown chat, and a service account read as not 
     expect(result.error.code).toBe("NOT_FOUND");
   }
   const agent = { ...owner, accessSubject: { type: "service_account" as const, serviceAccountId: "agent" } };
-  const refused = await readAssistantChat({ id: chat.shortId }, agent, store, "UTC");
-  expect(refused.ok).toBeFalse();
-  // Only the owner lookup ran; no messages or sources of a chat the caller may not read.
+  // The person alone is not enough: their request says whether they act themselves.
+  for (const context of [agent, { ...owner, authority: undefined }]) {
+    const refused = await readAssistantChat({ id: chat.shortId }, context, store, "UTC");
+    expect(refused).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+  }
+  // Only the chat was asked for; no messages or sources of a chat the caller may not read.
   expect(calls.map((call) => call.method)).toEqual(["chat", "chat"]);
 });
 

@@ -44,7 +44,7 @@ function setup() {
     scopes: ["read"],
   });
   spies.push(verify);
-  const chat = spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(conversation);
+  const chat = spyOn(ai.aiConversations, "getConversationToUse").mockResolvedValue({ ok: true, conversation });
   const read = spyOn(ai, "readWebPageForPerson").mockResolvedValue({ status: "confirm", url: "https://example.com/page" });
   const configured = spyOn(ai, "isCloudAiFirecrawlConfigured").mockResolvedValue(true);
   spies.push(chat, read, configured);
@@ -68,12 +68,15 @@ test("availability GET is authenticated and does not load a chat or fetch a page
   expect(read).not.toHaveBeenCalled();
 });
 
-test("read-only POST resolves the person's chat before passing its internal ID and exact request to the platform", async () => {
+test("POST of a read-only credential asks to use the chat before passing its internal ID and exact request to the platform", async () => {
   const { chat, read } = setup();
   const response = await request({ url: "https://example.com/page?exact=1", confirmed: true });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: "confirm", url: "https://example.com/page" });
-  expect(chat).toHaveBeenCalledWith({ shortId: conversation.shortId, ownerUserId: identity.user.id });
+  expect(chat).toHaveBeenCalledWith({
+    shortId: conversation.shortId,
+    asker: expect.objectContaining({ credentialKind: "oauth", accessSubject: identity.accessSubject }),
+  });
   expect(read).toHaveBeenCalledWith({
     actor: { ...identity.actor, oauthScopes: ["read"] },
     conversationId: conversation.id,
@@ -86,8 +89,17 @@ test("read-only POST resolves the person's chat before passing its internal ID a
 
 test("a missing or someone else's chat returns 404 and never reaches the reader", async () => {
   const { chat, read } = setup();
-  chat.mockResolvedValue(null);
+  chat.mockResolvedValue({ ok: false, reason: "not_found" });
   expect((await request()).status).toBe(404);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("a program in the private chat of its person learns where to go on and never reaches the reader", async () => {
+  const { chat, read } = setup();
+  chat.mockResolvedValue({ ok: false, reason: "only_in_person" });
+  const response = await request();
+  expect(response.status).toBe(403);
+  expect(await response.json()).toMatchObject({ message: "Only you can write in this chat. Open it in the browser." });
   expect(read).not.toHaveBeenCalled();
 });
 
