@@ -93,7 +93,6 @@ const head = (page: Page) =>
         .map(name),
     };
   });
-const search = (page: Page) => page.locator('.k2-ws-main [data-slot="head"] .k2-input[data-search] input');
 
 for (const width of [1024, 1280, 1366])
   test(`at ${width} px in the shell the actions fold first and the long name keeps its words`, async () => {
