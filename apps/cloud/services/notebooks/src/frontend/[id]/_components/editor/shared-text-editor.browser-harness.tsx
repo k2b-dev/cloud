@@ -602,8 +602,10 @@ function Harness() {
         const updates = arriving.flatMap(({ update }) => update ?? []);
         // An own action ends with its own receipt.
         const together = once && updates.length && arriving.every(({ update, receipt }) => !update || !receipt);
-        if (together) land({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
-        for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
+        // The stream keeps its order: letters of the second person that are still on their way arrive before these.
+        const bring = (arrival: Arrival) => later(() => land(arrival));
+        if (together) bring({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
+        for (const arrival of arriving) if (!together || arrival.receipt) bring(arrival);
       },
       delay(ms, response = ms) {
         latency = ms;
