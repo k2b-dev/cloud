@@ -7,6 +7,7 @@ import { type Extension, Text } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { extractDataBlocks } from "@k2b/editor/markdown/lib/named-blocks";
+import { hideProperties } from "@k2b/editor/markdown/lib/property-block";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import {
   createNotebookTablePresentation,
@@ -101,12 +102,12 @@ const placeParts = (doc: Text, parts: readonly DrawnPart[]): PlacedParts => {
 export const drawnInEditor = (md: string | null): PlacedParts => {
   if (!md || !MAY_DRAW.test(md)) return { links: new Map(), files: new Map(), tasks: [] };
   extensions ??= drawing();
-  const doc = Text.of(md.split(/\r\n?|\n/));
+  const doc = Text.of(hideProperties(md).split(/\r\n?|\n/));
   return placeParts(doc, drawnParts(staticState(doc, extensions)));
 };
 
 /** The blocks that show something else in place of their text. */
-const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map)/m;
+const DIRECTIVE = /^ {0,3}:::(?:query|toc|data|chart|map|database)/m;
 
 /** A longer note is never drawn as a whole for the words around a link: that takes longer than others should wait. */
 const LONGEST = 50_000;
@@ -121,7 +122,8 @@ const PIECE_START = 1_000;
  * pieces around the addresses until one shows a link. Where many of them show none, it draws the whole note, once, and gives up
  * on a very long one (`null`).
  */
-export const firstLinkInEditor = (text: string, noteId: string): { text: string; at: number; from: number } | null => {
+export const firstLinkInEditor = (source: string, noteId: string): { text: string; at: number; from: number } | null => {
+  const text = hideProperties(source);
   const name = `note://${noteId}`;
   const covers = DIRECTIVE.test(text) ? notebookExcludedRanges(text) : [];
   const pieceAt = textPieces(text, covers);

@@ -93,6 +93,8 @@ import * as annotationStore from "./service/annotations";
 import * as bookStore from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import * as databaseStore from "./service/note-database";
+import * as propertyStore from "./service/note-property-definitions";
 import * as notebookStore from "./service/notebooks";
 import * as noteStore from "./service/notes";
 import * as noteSearch from "./service/search";
@@ -215,6 +217,7 @@ const note = {
 // The note preview names its change date in the installation's zone; the unit tests read no settings store.
 beforeEach(() => {
   trackedSpy(spyOn(coreSettings, "get")).mockResolvedValue("Europe/Berlin");
+  trackedSpy(spyOn(propertyStore, "listUnchecked")).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -735,6 +738,7 @@ describe("notebooks capabilities", () => {
       "note.links",
       "note.preview",
       "note.read",
+      "note.rows",
       "note.search",
       "note.tree",
       "notebook.activity",
@@ -1395,6 +1399,95 @@ for (const [locale, prefix] of [
     expect((await read()).context).toBe(`${prefix} Team Notes`);
   });
 }
+
+test("the assistant reads the properties of a note by name and sets one by its name", async () => {
+  const text = "@_properties\n:::data\nstatus: open\ndue: soon\n:::\n# Harbour\n";
+  trackedSpy(spyOn(propertyStore, "listUnchecked")).mockResolvedValue([
+    { key: "status", name: "State", kind: "text" },
+    { key: "due", name: "Opens on", kind: "date" },
+    { key: "price", name: "Budget", kind: "euro" },
+  ]);
+  trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
+  trackedSpy(spyOn(noteStore, "getCurrentWithContent")).mockResolvedValue({
+    ...note,
+    contentMd: text,
+    yjsSnapshot: null,
+    yjsRestoreRevision: "0",
+  });
+  trackedSpy(spyOn(notebookStore, "get")).mockResolvedValue(notebook);
+  trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("write");
+  const query = notebooksCapabilities.queries["note.read"];
+  const read = await query.run(query.input.parse({ id: note.shortId }), userContext);
+  if (!read.ok) throw new Error(read.error.message);
+  expect(capabilityResultSchema(NoteDetailDataSchema).safeParse(read.data).success).toBeTrue();
+  expect(read.data.data.content).toBe(text);
+  expect(read.data.data.properties).toEqual([
+    { key: "status", name: "State", kind: "text", value: "open", fits: true },
+    { key: "due", name: "Opens on", kind: "date", value: "soon", fits: false },
+    { key: "price", name: "Budget", kind: "euro", value: null, fits: true },
+  ]);
+
+  const edit = trackedSpy(spyOn(noteStore, "editContent")).mockResolvedValue({
+    ok: true,
+    data: { note, content: text, changed: true, beforeHash: noteContentHash(text), afterHash: noteContentHash(text), blocks: [] },
+  });
+  trackedSpy(spyOn(audit, "recordResultAfterSideEffect")).mockImplementation(async ({ result }) => result);
+  const action = notebooksCapabilities.actions["note.edit"];
+  const set = (property: string, value: string | number | null) =>
+    action.run(action.input.parse({ noteId: note.shortId, operations: [{ kind: "set-property", property, value }] }), userContext);
+  expect((await set("budget", 12.5)).ok).toBeTrue();
+  expect((await set("status", null)).ok).toBeTrue();
+  expect(edit.mock.calls.map(([{ data }]) => data.operations)).toEqual([
+    [{ kind: "set-property", property: "price", value: 12.5 }],
+    [{ kind: "set-property", property: "status", value: null }],
+  ]);
+  // What the notebook does not have, or what does not fit, writes nothing.
+  for (const refused of [await set("Mood", "good"), await set("Opens on", "2027-02-30")]) expect(refused.ok).toBeFalse();
+  expect(edit).toHaveBeenCalledTimes(2);
+});
+
+test("the assistant reads the rows of a database in parts, and only where it may read", async () => {
+  const properties = [
+    { key: "status", name: "State", kind: "text" as const },
+    { key: "price", name: "Budget", kind: "euro" as const },
+  ];
+  const rows = [
+    { id: "boat01", title: "Boat", icon: null, locked: false, values: [{ key: "price", value: 12.5 }] },
+    { id: "sail01", title: "Sail", icon: null, locked: true, values: [] },
+  ];
+  const read = trackedSpy(spyOn(databaseStore, "readUnchecked")).mockImplementation(async (_, { offset = 0, limit = 100 }) => ({
+    title: note.title,
+    properties,
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+    offset,
+  }));
+  trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
+  trackedSpy(spyOn(notebookStore, "get")).mockResolvedValue(notebook);
+  const permission = trackedSpy(spyOn(notebookStore, "getPermission")).mockResolvedValue("read");
+  const query = notebooksCapabilities.queries["note.rows"];
+  const ask = (cursor?: string) => query.run(query.input.parse({ noteId: note.shortId, limit: 1, cursor }), userContext);
+  const first = await ask();
+  if (!first.ok) throw new Error(first.error.message);
+  expect(capabilityResultSchema(query.data).safeParse(first.data).success).toBeTrue();
+  expect(first.data.data).toMatchObject([
+    { noteId: "boat01", title: "Boat", locked: false, properties: [{ key: "price", name: "Budget", value: 12.5 }] },
+  ]);
+  const { page } = first.data;
+  if (!page?.hasMore) throw new Error("Expected a second page");
+  const second = await ask(page.nextCursor);
+  if (!second.ok) throw new Error(second.error.message);
+  expect(second.data.data).toMatchObject([{ noteId: "sail01", title: "Sail", locked: true, properties: [] }]);
+  expect(second.data.page?.hasMore ?? false).toBeFalse();
+  expect(read.mock.calls.map(([id, { notes }]) => [id, notes])).toEqual([
+    [notebook.id, { below: note.id }],
+    [notebook.id, { below: note.id }],
+  ]);
+
+  permission.mockResolvedValue("none");
+  expect((await ask()).ok).toBeFalse();
+  expect(read).toHaveBeenCalledTimes(2);
+});
 
 test("notebook.activity bounds escaped actor labels and resumes without dropping bucket positions", async () => {
   trackedSpy(spyOn(notebookStore, "getByShortId")).mockResolvedValue(notebook);

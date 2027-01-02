@@ -4,11 +4,14 @@ import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-b
 import { highlight } from "@k2b/stdlib";
 import { type BookReferences, renderNotebookBook } from "../lib/book-renderer";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "../lib/book-renderer-messages";
+import { DATABASE_PAGE_ROWS, DATABASE_PRINT_ROWS, DATABASE_ROWS_MAX, type DrawnDatabase, databaseBlocks } from "../lib/database-block";
+import { DATABASE_FIRST_ROWS } from "../lib/database-html";
 import { parseNoteIcon } from "../lib/note-appearance";
 import { parseNotebookQueryBlocks, queryPageSize } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
 import * as attachments from "./attachments";
 import { notebookMapState } from "./maps";
+import { readUnchecked as readDatabase } from "./note-database";
 import { type NoteQueryResult, resolveNoteQuery } from "./note-query";
 import * as notes from "./notes";
 
@@ -116,6 +119,33 @@ export const resolveBookQueries = async (params: {
 };
 
 /**
+ * The rows of the note's database, keyed by its one-based source line. Whoever calls this has checked that the reader may
+ * read the notebook, and with it every note in it. `use` is where they are drawn: a page of Book, the first rows of the
+ * open note, or as many as a PDF prints.
+ */
+export const resolveBookDatabase = async (params: {
+  notebookId: string;
+  noteId: string;
+  markdown: string;
+  use: "book" | "editor" | "print";
+  pages?: ReadonlyMap<number, number>;
+}): Promise<Map<number, DrawnDatabase>> => {
+  const [block] = databaseBlocks(params.markdown);
+  if (!block) return new Map();
+  const limit = { book: DATABASE_PAGE_ROWS, editor: DATABASE_FIRST_ROWS, print: DATABASE_PRINT_ROWS }[params.use];
+  const offset = params.use === "book" ? ((params.pages?.get(block.line) ?? 1) - 1) * limit : 0;
+  const part = (from: number) =>
+    readDatabase(params.notebookId, { notes: { below: params.noteId }, offset: from, limit: Math.min(DATABASE_ROWS_MAX, limit) });
+  const page = await part(offset);
+  while (page.rows.length < limit && offset + page.rows.length < page.total) {
+    const next = await part(offset + page.rows.length);
+    if (next.rows.length === 0) break;
+    page.rows.push(...next.rows);
+  }
+  return new Map([[block.line, { ...page, limit }]]);
+};
+
+/**
  * Titles of the notes whose headings this note links to, and the attachments it links to, both in the same
  * notebook. One query each, bounded by the distinct links in the note; the reader can already read the notebook.
  */
@@ -151,8 +181,9 @@ const renderBookDocument = async (params: {
   queriesIn?: string;
 }) => {
   const { markdown } = params;
-  const [queryResults, references, mapState] = await Promise.all([
+  const [queryResults, databases, references, mapState] = await Promise.all([
     resolveBookQueries({ ...params, markdown: params.queriesIn ?? markdown }),
+    resolveBookDatabase({ ...params, markdown: params.queriesIn ?? markdown, use: params.linkMode ? "editor" : "book" }),
     resolveBookReferences(params),
     notebookMapState(params.markdown, params.geoCaller, params.bypassAccess),
   ]);
@@ -162,6 +193,7 @@ const renderBookDocument = async (params: {
     noteId: params.noteShortId,
     locale: params.locale,
     queryResults,
+    databases,
     references,
     mapState,
     linkMode: params.linkMode,

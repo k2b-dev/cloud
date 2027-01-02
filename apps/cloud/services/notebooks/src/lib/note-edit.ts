@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
+import { parseDataScalar } from "@k2b/editor/markdown/lib/data-scalar";
 import { extractNamedBlocks, type NamedBlock, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
+import {
+  applyTextChanges,
+  changeProperty,
+  PROPERTY_KEY,
+  propertyBlockEnd,
+  writtenProperty,
+  writtenValue,
+} from "@k2b/editor/markdown/lib/property-block";
+import { deriveNoteTitle, retitled } from "./note-title";
 
 export type NoteEditBlockSelector = {
   name: string;
@@ -17,7 +27,19 @@ export type NoteEditOperation =
   | { kind: "delete-lines"; startLine: number; endLine: number }
   | ({ kind: "replace-block"; content: string; includeHandle?: boolean } & NoteEditBlockSelector)
   | ({ kind: "append-block"; content: string } & NoteEditBlockSelector)
-  | ({ kind: "prepend-block"; content: string } & NoteEditBlockSelector);
+  | ({ kind: "prepend-block"; content: string } & NoteEditBlockSelector)
+  /** `property` is its key or name; `null` takes the value away. */
+  | { kind: "set-property"; property: string; value: string | number | boolean | null }
+  /**
+   * The same as a person does it in the page: `written` is what stands behind the key afterwards, also where it does not
+   * fit the kind, and "" takes the value away. With `ifWritten` only while that stands there.
+   */
+  | { kind: "write-property"; property: string; written: string; ifWritten?: string }
+  /** Gives the note another title; its first heading holds it. With `ifTitle` only while that is the title. */
+  | { kind: "set-title"; title: string; ifTitle?: string };
+
+/** The message of an edit that found something else than its `if…` says. */
+export const NOTE_EDIT_CHANGED = "The note has changed since.";
 
 export type NoteEditPreconditions = {
   ifContentHash?: string;
@@ -180,11 +202,15 @@ const applyOne = (content: string, operation: NoteEditOperation): string => {
       return `${content}${separator}${operation.content}`;
     }
     case "prepend": {
-      const separator = content.length === 0 || content.startsWith("\n") ? "" : "\n\n";
-      return `${operation.content}${separator}${content}`;
+      // The note's properties stay at the very top; the text begins behind them.
+      const start = propertyBlockEnd(content);
+      const body = content.slice(start);
+      const separator = body.length === 0 || body.startsWith("\n") ? "" : "\n\n";
+      return `${content.slice(0, start)}${operation.content}${separator}${body}`;
     }
     case "insert-before-line": {
-      const offset = lineBoundaryOffset(content, operation.line, "before");
+      // Nothing stands above the note's properties.
+      const offset = lineBoundaryOffset(content, operation.line, "before") || propertyBlockEnd(content);
       return `${content.slice(0, offset)}${normalizeInsertedBlock(content, offset, offset, operation.content, { preserveLineBoundary: true })}${content.slice(offset)}`;
     }
     case "insert-after-line": {
@@ -214,6 +240,27 @@ const applyOne = (content: string, operation: NoteEditOperation): string => {
       const block = resolveBlock(content, operation);
       const offset = block.blockStart;
       return `${content.slice(0, offset)}${operation.content}${prependSeparator(content, offset)}${content.slice(offset)}`;
+    }
+    case "set-property": {
+      if (!PROPERTY_KEY.test(operation.property)) throw new NoteEditError("The property does not exist in this notebook.", "invalid");
+      return applyTextChanges(content, changeProperty(content, operation.property, writtenValue(operation.value)));
+    }
+    case "write-property": {
+      const { property, written, ifWritten } = operation;
+      if (!PROPERTY_KEY.test(property)) throw new NoteEditError("The property does not exist in this notebook.", "invalid");
+      if (ifWritten !== undefined) {
+        // `2.50` written by hand is the same value as `2.5`.
+        const stands = writtenProperty(content, property);
+        if (writtenValue(parseDataScalar(stands) ?? stands) !== ifWritten) throw new NoteEditError(NOTE_EDIT_CHANGED, "conflict");
+      }
+      // Always one line, whatever was sent.
+      const line = written.trim();
+      return applyTextChanges(content, changeProperty(content, property, writtenValue(parseDataScalar(line) ?? line)));
+    }
+    case "set-title": {
+      if (operation.ifTitle !== undefined && deriveNoteTitle(content) !== operation.ifTitle)
+        throw new NoteEditError(NOTE_EDIT_CHANGED, "conflict");
+      return retitled(content, operation.title);
     }
   }
 };

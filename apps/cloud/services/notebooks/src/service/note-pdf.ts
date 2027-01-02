@@ -12,10 +12,12 @@ import {
 import { LIGATURE_CLASS, LIGATURES } from "@k2b/editor/markdown/lib/ligatures";
 import katexCss from "katex/dist/katex.min.css" with { type: "text" };
 import { type BookImagePlacement, type BookReferences, renderNotebookBook } from "../lib/book-renderer";
+import type { DrawnDatabase } from "../lib/database-block";
 import { type NotebookMapImage, notebookMapRevision, parseNotebookMapBlocks } from "../lib/map-blocks";
+import type { NoteProperty } from "../lib/note-properties";
 import type { NotePdfOmission } from "../lib/pdf-omissions";
 import * as attachments from "./attachments";
-import { resolveBookQueries, resolveBookReferences } from "./book";
+import { resolveBookDatabase, resolveBookQueries, resolveBookReferences } from "./book";
 import { NOTE_PDF_PAGE_BOX_MM, type NotePdfImageDependencies, prepareNotePdfImages } from "./note-pdf-images";
 import type { NoteQueryResult } from "./note-query";
 
@@ -112,8 +114,11 @@ export type NotePdfHtmlInput = {
   templateId?: MarkdownPdfTemplateId;
   customCss?: string;
   queryResults?: ReadonlyMap<number, NoteQueryResult>;
+  databases?: ReadonlyMap<number, DrawnDatabase>;
   references?: BookReferences;
   mapImages?: ReadonlyMap<number, NotebookMapImage>;
+  /** The notebook's properties; those with a value are printed under the title. */
+  properties?: readonly NoteProperty[];
 };
 
 /** The reader's Book rendering of a note inside the chosen print preset. */
@@ -129,10 +134,12 @@ export const buildNotePdfHtml = (
     noteId: input.noteShortId,
     locale: input.locale,
     queryResults: input.queryResults,
+    databases: input.databases,
     references: input.references,
     print: true,
     mapImages: input.mapImages,
     publicOrigin: input.publicOrigin,
+    properties: input.properties,
   });
   const css = html.includes("notebook-book-math") ? `${NOTE_PRINT_CSS}\n${KATEX_PRINT_CSS}` : NOTE_PRINT_CSS;
   const imageCss = `.notebook-book-image { max-width: 100%; height: auto; max-height: ${NOTE_PDF_PAGE_BOX_MM[preset].height}mm; object-fit: contain; }
@@ -200,8 +207,9 @@ export const renderNotePdf = async (
   try {
     closed();
     const requestedAttachmentIds = new Set(attachments.extractIds(params.markdown));
-    const [queryResults, attachmentMetadata] = await Promise.all([
+    const [queryResults, databases, attachmentMetadata] = await Promise.all([
       resolveBookQueries({ ...params, signal }),
+      resolveBookDatabase({ ...params, use: "print" }),
       list({
         shortIds: [...requestedAttachmentIds],
         notebookId: params.notebookId,
@@ -229,7 +237,7 @@ export const renderNotePdf = async (
     const mapImages = new Map<number, NotebookMapImage>(
       mapAssets.map((asset) => [Number(asset.id.slice(5)), { src: asset.name, width: asset.width, height: asset.height }]),
     );
-    const built = buildNotePdfHtml({ ...params, queryResults, references, mapImages });
+    const built = buildNotePdfHtml({ ...params, queryResults, databases, references, mapImages });
     const mapBytes = mapAssets.reduce((sum, asset) => sum + asset.data.size, 0);
     const prepared = await prepareNotePdfImages(
       {

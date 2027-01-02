@@ -1,9 +1,12 @@
 import { startCompletion } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { buildDataBlockTemplate, dataBlockRefSelection, inCode, listIndentAvailability, MARK_REGEX, TAG_REGEX } from "@k2b/editor/markdown";
+import { toast } from "@k2b/ui";
 import type { Tree } from "@lezer/common";
+import { databaseBlocks, NEW_DATABASE } from "../../../../lib/database-block";
+import { databaseMessages } from "../../../../lib/database-messages";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -462,6 +465,24 @@ export const insertDataBlock = (view: EditorView): void => {
     changes: { from: insertStart, insert },
     selection: dataBlockRefSelection(blockStart),
   });
+  view.focus();
+};
+
+/** The table of the notes below this one. A note shows one, so a second one is refused and the first one comes into view. */
+export const insertDatabase = (view: EditorView, locale = "en"): void => {
+  if (view.state.readOnly) return;
+  const standing = databaseBlocks(view.state.doc.toString())[0];
+  if (standing) {
+    const { t } = databaseMessages.resolve([locale]);
+    toast(t.onlyOne, { title: t.onlyOneTitle });
+    view.dispatch({ effects: EditorView.scrollIntoView(standing.from, { y: "center" }) });
+    return;
+  }
+  const line = view.state.doc.lineAt(view.state.selection.main.from);
+  const separator = line.text.trim() ? "\n\n" : line.from > 0 && view.state.doc.line(line.number - 1).text.trim() ? "\n" : "";
+  const insert = `${separator}${NEW_DATABASE}\n`;
+  // The caret goes below the block, so the table shows at once.
+  view.dispatch({ changes: { from: line.to, insert }, selection: { anchor: line.to + insert.length }, userEvent: "input.database" });
   view.focus();
 };
 

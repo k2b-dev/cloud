@@ -575,5 +575,80 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
       expect(reset.status).toBe(200);
       expect(await readLevel()).toEqual([two.id, ten.id, parent.id]);
     }, 60_000);
+
+    test("names, sets and deletes the properties of notes", async () => {
+      await cldJson(["notebooks", "create", "Fairs"]);
+      const { note } = await cldJson<{ note: { id: string } }>(["notebooks", "write", "Fairs:harbour", "--content", "# Harbour\n\nText\n"]);
+      const edit = (given: string) => cld(["notebooks", "edit", note.id, "--set-property", given]);
+      await cldJson(["notebooks", "properties", "create", "Fairs", "Status"]);
+      await cldJson(["notebooks", "properties", "create", "Fairs", "Opens on", "--kind", "date"]);
+      expect(await cldJson<unknown>(["notebooks", "properties", "list", "Fairs"])).toEqual([
+        { key: "status", name: "Status", kind: "text" },
+        { key: "opens-on", name: "Opens on", kind: "date" },
+      ]);
+
+      // A name or a key says which one is meant; the text holds the key.
+      for (const given of ["Status=next week", "opens-on=2027-06-12"]) expect((await edit(given)).exitCode).toBe(0);
+      const unfit = await edit("Opens on=soon");
+      expect([unfit.exitCode, unfit.stderr]).toEqual([1, expect.stringContaining("Opens on")]);
+      expect((await edit("Mood=good")).exitCode).toBe(1);
+      const block = "@_properties\n:::data\nstatus: next week\nopens-on: 2027-06-12\n:::\n";
+      expect((await cld(["notebooks", "cat", note.id])).stdout).toContain(`${block}# Harbour`);
+      type Values = { properties: { name: string; value: unknown; fits: boolean }[] };
+      const names = async (command: "cat" | "stat") =>
+        (await cldJson<Values>(["notebooks", command, note.id])).properties.map(({ name, value, fits }) => [name, value, fits]);
+      for (const command of ["cat", "stat"] as const)
+        expect(await names(command)).toEqual([
+          ["Status", "next week", true],
+          ["Opens on", "2027-06-12", true],
+        ]);
+      expect((await cld(["notebooks", "stat", note.id])).stdout).toContain("Status: next week");
+
+      // Both questions name the number of notes, and without an answer nothing changes.
+      const change = ["notebooks", "properties", "change", "Fairs", "status", "--name", "State", "--kind", "number"];
+      expect((await cld(change)).exitCode).toBe(1);
+      expect((await cld(["notebooks", "properties", "delete", "Fairs", "Status"])).exitCode).toBe(1);
+      expect((await names("stat"))[0]).toEqual(["Status", "next week", true]);
+      expect(await cldJson<unknown>([...change, "--yes"])).toEqual({ key: "status", name: "State", kind: "number" });
+      expect((await names("stat"))[0]).toEqual(["State", "next week", false]);
+      await cldJson(["notebooks", "properties", "delete", "Fairs", "State", "--yes"]);
+      expect(await names("stat")).toEqual([["Opens on", "2027-06-12", true]]);
+      expect((await cld(["notebooks", "cat", note.id])).stdout).toContain(block);
+    }, 60_000);
+
+    test("reads the rows of a database and changes a value in the note of a row", async () => {
+      await cldJson(["notebooks", "create", "Orders"]);
+      await cldJson(["notebooks", "properties", "create", "Orders", "Status"]);
+      await cldJson(["notebooks", "properties", "create", "Orders", "Price", "--kind", "euro"]);
+      const write = async (path: string, title: string) =>
+        (await cldJson<{ note: { id: string } }>(["notebooks", "write", `Orders:${path}`, "--content", `# ${title}\n`])).note.id;
+      const harbour = await write("harbour", "Harbour");
+      const boat = await write("harbour/boat", "Boat");
+      const sail = await write("harbour/boat/sail", "Sail");
+      expect((await cld(["notebooks", "edit", sail, "--set-property", "Price=12.50"])).exitCode).toBe(0);
+
+      type Rows = {
+        total: number;
+        offset: number;
+        data: { noteId: string; title: string; properties: { key: string; value: unknown }[] }[];
+      };
+      const rows = async (...flags: string[]) => {
+        const { total, offset, data } = await cldJson<Rows>(["notebooks", "database", "rows", "Orders:harbour", ...flags]);
+        return { total, offset, rows: data.map((row) => [row.noteId, row.title, ...row.properties.map(({ key, value }) => [key, value])]) };
+      };
+      expect(await rows()).toEqual({
+        total: 2,
+        offset: 0,
+        rows: [
+          [boat, "Boat"],
+          [sail, "Sail", ["price", 12.5]],
+        ],
+      });
+      expect((await cld(["notebooks", "edit", boat, "--set-property", "Status=open"])).exitCode).toBe(0);
+      expect(await rows("--per-page", "1")).toEqual({ total: 2, offset: 0, rows: [[boat, "Boat", ["status", "open"]]] });
+      expect(await rows("--page", "2", "--per-page", "1")).toEqual({ total: 2, offset: 1, rows: [[sail, "Sail", ["price", 12.5]]] });
+      const printed = (await cld(["notebooks", "database", "rows", harbour])).stdout;
+      for (const word of ["Status", "Price", "Boat", "open", "€12.50"]) expect(printed).toContain(word);
+    }, 60_000);
   });
 }

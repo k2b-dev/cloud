@@ -1,3 +1,5 @@
+import { noteBody, propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
+
 export const NOTE_TITLE_MAX_LENGTH = 200;
 export const UNTITLED_NOTE_TITLE = "Untitled";
 
@@ -58,13 +60,18 @@ const closesFence = (line: string, fence: Fence): boolean => {
   return new RegExp(`^\\s{0,3}${marker}{${fence.length},}\\s*$`).test(line);
 };
 
-const findNoteTitleCandidate = (markdown: string | null | undefined): { text: string; heading: boolean } | null => {
-  const lines = (markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
+/** `line` is the line that holds the title, counted from 0 behind the properties; of a heading with `===` below it the upper one. */
+type TitleCandidate = { text: string; heading: boolean; line: number };
+
+const findNoteTitleCandidate = (markdown: string | null | undefined): TitleCandidate | null => {
+  const lines = noteBody(markdown ?? "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
   let fence: Fence | null = null;
-  let fallback: string | null = null;
+  let fallback: TitleCandidate | null = null;
   let previousContentLine: string | null = null;
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     if (fence) {
       if (closesFence(line, fence)) fence = null;
       continue;
@@ -80,13 +87,13 @@ const findNoteTitleCandidate = (markdown: string | null | undefined): { text: st
     const atxHeading = line.match(/^\s{0,3}#(?:[\t ]+|$)(.*)$/);
     if (atxHeading) {
       const heading = atxHeading[1]?.replace(/[\t ]+#+[\t ]*$/, "") ?? "";
-      if (normalizeNoteTitle(heading, "")) return { text: heading, heading: true };
+      if (normalizeNoteTitle(heading, "")) return { text: heading, heading: true, line: index };
       previousContentLine = null;
       continue;
     }
 
     if (/^\s{0,3}=+\s*$/.test(line) && previousContentLine !== null) {
-      if (normalizeNoteTitle(previousContentLine, "")) return { text: previousContentLine, heading: true };
+      if (normalizeNoteTitle(previousContentLine, "")) return { text: previousContentLine, heading: true, line: index - 1 };
       previousContentLine = null;
       continue;
     }
@@ -94,14 +101,14 @@ const findNoteTitleCandidate = (markdown: string | null | undefined): { text: st
     const trimmed = line.trim();
     const isRule = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line);
     if (trimmed && !isRule && !/^\s{0,3}-+\s*$/.test(line) && normalizeNoteTitle(line, "")) {
-      fallback ??= line;
+      fallback ??= { text: line, heading: false, line: index };
       previousContentLine = line;
     } else {
       previousContentLine = null;
     }
   }
 
-  return fallback === null ? null : { text: fallback, heading: false };
+  return fallback;
 };
 
 export const hasUsableNoteTitle = (markdown: string | null | undefined): boolean => {
@@ -116,6 +123,34 @@ export const deriveNoteTitle = (markdown: string | null | undefined): string =>
   normalizeNoteTitle(findNoteTitleCandidate(markdown)?.text ?? "");
 
 export const createInitialNoteMarkdown = (title: string, content = ""): string => {
-  const heading = `# ${normalizeNoteTitle(title)}\n`;
-  return content.length > 0 ? `${heading}\n${content}` : heading;
+  const start = propertyBlockEnd(content);
+  const heading = `${content.slice(0, start)}# ${normalizeNoteTitle(title)}\n`;
+  return content.length > start ? `${heading}\n${content.slice(start)}` : heading;
+};
+
+/** A title as it stands behind `# `, so that `deriveNoteTitle` gives the same words back. */
+const writtenTitle = (title: string): string => {
+  const plain = Array.from(title.replace(/\s+/g, " ").trim()).slice(0, NOTE_TITLE_MAX_LENGTH).join("");
+  const marked = plain.replace(/[\\`*_[\]{}()#+.!~-]/g, "\\$&");
+  return [plain, marked].find((text) => deriveNoteTitle(`# ${text}`) === plain) ?? plain;
+};
+
+/** The same text with another title. Without a heading that holds it, the note gets one, and its words stay. */
+export const retitled = (content: string, title: string): string => {
+  const written = writtenTitle(title);
+  if (!written) return content;
+  const candidate = findNoteTitleCandidate(content);
+  if (!candidate?.heading) return withNoteTitle(content, written);
+  const start = propertyBlockEnd(content);
+  const lines = content.slice(start).split("\n");
+  const before = lines[candidate.line]!;
+  const mark = /^\s{0,3}#[\t ]*/.exec(before) ? "# " : "";
+  lines[candidate.line] = `${mark}${written}${before.endsWith("\r") ? "\r" : ""}`;
+  return content.slice(0, start) + lines.join("\n");
+};
+
+/** A text without a title gets one. The properties of the note stay above it. */
+export const withNoteTitle = (content: string, title: string): string => {
+  const start = propertyBlockEnd(content);
+  return `${content.slice(0, start)}# ${title}\n\n${content.slice(start)}`;
 };

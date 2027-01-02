@@ -31,6 +31,7 @@ import { diffLines } from "diff";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { renderNotebookBook } from "@/lib/book-renderer";
+import type { NoteProperty } from "@/lib/note-properties";
 import { withSidebarFilter } from "@/lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -69,6 +70,8 @@ export type VersionsWorkspaceProps = {
   initialComparison?: string;
   isLocked: boolean;
   currentContentMd: string | null;
+  /** What the notebook's properties are today: a version holds only their keys and values. */
+  properties?: readonly NoteProperty[];
   dateConfig: DateContext;
   /** The first page the server loaded; absent when it could not. */
   initialVersions?: NoteVersion[];
@@ -321,6 +324,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
         noteId: props.noteId,
         locale: locale(),
         querySource: true,
+        properties: props.properties,
       }).html,
   );
 

@@ -8,6 +8,7 @@ import type { BlockPreviewMessages } from "./block-previews";
 
 const messages: BlockPreviewMessages = {
   query: "Query",
+  database: "Database",
   toc: "Contents",
   chart: "Chart",
   map: "Map",

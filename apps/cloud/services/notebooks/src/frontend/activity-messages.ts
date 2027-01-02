@@ -48,6 +48,9 @@ export const activityMessages = i18n.define({
         "reset how a kind of box looks",
         ({ notebook }) => `Reset how a kind of box looks in ${notebook}`,
       ),
+      "property.created": label("created a property", "created a property", ({ notebook }) => `Created a property in ${notebook}`),
+      "property.changed": label("changed a property", "changed a property", ({ notebook }) => `Changed a property in ${notebook}`),
+      "property.deleted": label("deleted a property", "deleted a property", ({ notebook }) => `Deleted a property in ${notebook}`),
       unknown: label("changed the note", "changed the note", ({ notebook }) => `Changed a note in ${notebook}`),
     },
     de: {
@@ -89,6 +92,21 @@ export const activityMessages = i18n.define({
         "hast das Aussehen einer Art von Kasten zurückgesetzt",
         ({ notebook }) => `Das Aussehen einer Art von Kasten in ${notebook} zurückgesetzt`,
       ),
+      "property.created": label(
+        "hat eine Eigenschaft angelegt",
+        "hast eine Eigenschaft angelegt",
+        ({ notebook }) => `Eine Eigenschaft in ${notebook} angelegt`,
+      ),
+      "property.changed": label(
+        "hat eine Eigenschaft geändert",
+        "hast eine Eigenschaft geändert",
+        ({ notebook }) => `Eine Eigenschaft in ${notebook} geändert`,
+      ),
+      "property.deleted": label(
+        "hat eine Eigenschaft gelöscht",
+        "hast eine Eigenschaft gelöscht",
+        ({ notebook }) => `Eine Eigenschaft in ${notebook} gelöscht`,
+      ),
       unknown: label("hat die Notiz geändert", "hast die Notiz geändert", ({ notebook }) => `Eine Notiz in ${notebook} geändert`),
     },
   },
@@ -120,6 +138,9 @@ export const noteActivitySentences = i18n.define({
       "comment.deleted": "Comment deleted",
       "callout.changed": "Look of a box changed",
       "callout.reset": "Look of a box reset",
+      "property.created": "Property created",
+      "property.changed": "Property changed",
+      "property.deleted": "Property deleted",
       unknown: "Note changed",
     },
     de: {
@@ -133,6 +154,9 @@ export const noteActivitySentences = i18n.define({
       "comment.deleted": "Kommentar gelöscht",
       "callout.changed": "Aussehen eines Kastens geändert",
       "callout.reset": "Aussehen eines Kastens zurückgesetzt",
+      "property.created": "Eigenschaft angelegt",
+      "property.changed": "Eigenschaft geändert",
+      "property.deleted": "Eigenschaft gelöscht",
       unknown: "Notiz geändert",
     },
   },
@@ -152,6 +176,9 @@ const activityIcons = {
   "comment.deleted": "ti ti-message-x",
   "callout.changed": "ti ti-palette",
   "callout.reset": "ti ti-restore",
+  "property.created": "ti ti-list-details",
+  "property.changed": "ti ti-list-details",
+  "property.deleted": "ti ti-list-details",
 } satisfies Record<NotebookActivityAction, string>;
 
 /** One fixed icon per kind of activity. */

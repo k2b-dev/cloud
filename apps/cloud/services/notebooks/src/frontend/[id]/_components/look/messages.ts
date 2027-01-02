@@ -7,6 +7,7 @@ export const noteLookMessages = i18n.define({
     en: {
       addSymbol: "Add symbol",
       addCover: "Add cover",
+      addProperty: "Add property",
       changeCover: "Change cover",
       remove: "Remove",
       symbol: "Symbol",
@@ -40,6 +41,7 @@ export const noteLookMessages = i18n.define({
     de: {
       addSymbol: "Symbol hinzufügen",
       addCover: "Titelbild hinzufügen",
+      addProperty: "Eigenschaft hinzufügen",
       changeCover: "Titelbild ändern",
       remove: "Entfernen",
       symbol: "Symbol",

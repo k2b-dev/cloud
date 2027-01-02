@@ -5,6 +5,8 @@
  * substitution. Both the rich editor and the Book renderer use this table.
  */
 
+import { propertyBlockEnd } from "./property-block";
+
 /** How a sequence must sit in its surroundings before it becomes a symbol. */
 type Guard =
   /** Not part of a longer operator run such as `-->`, `<==` or `!==`. */
@@ -102,6 +104,9 @@ export const ligatureHtml = (text: string): string => {
   return html + escapeHtml(text.slice(last));
 };
 
-/** Length of a leading YAML front matter block (`---` … `---` or `...`), or 0. */
-export const frontMatterLength = (markdown: string): number =>
-  /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(markdown)?.[0].length ?? 0;
+/** Where a leading YAML front matter block (`---` … `---` or `...`) ends, or 0. The note's properties may stand above it. */
+export const frontMatterLength = (markdown: string): number => {
+  const start = propertyBlockEnd(markdown);
+  const block = /^---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(start > 0 ? markdown.slice(start) : markdown);
+  return block ? start + block[0].length : 0;
+};

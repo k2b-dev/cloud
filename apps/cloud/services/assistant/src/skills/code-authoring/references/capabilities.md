@@ -250,7 +250,7 @@ export default app;
 
 ## Notebooks
 
-Queries: `notebooks.annotation.list`, `notebooks.annotation.read`, `notebooks.annotation.replies`, `notebooks.comment.browse`, `notebooks.comment.list`, `notebooks.comment.read`, `notebooks.note.children`, `notebooks.note.links`, `notebooks.note.preview`, `notebooks.note.read`, `notebooks.note.search`, `notebooks.note.tree`, `notebooks.notebook.activity`, `notebooks.notebook.browse`, `notebooks.notebook.containers`, `notebooks.notebook.list`, `notebooks.notebook.read`, `notebooks.notebook.search`, `notebooks.tag.list`, `notebooks.tag.notes`, `notebooks.template.list`.
+Queries: `notebooks.annotation.list`, `notebooks.annotation.read`, `notebooks.annotation.replies`, `notebooks.comment.browse`, `notebooks.comment.list`, `notebooks.comment.read`, `notebooks.note.children`, `notebooks.note.links`, `notebooks.note.preview`, `notebooks.note.read`, `notebooks.note.rows`, `notebooks.note.search`, `notebooks.note.tree`, `notebooks.notebook.activity`, `notebooks.notebook.browse`, `notebooks.notebook.containers`, `notebooks.notebook.list`, `notebooks.notebook.read`, `notebooks.notebook.search`, `notebooks.tag.list`, `notebooks.tag.notes`, `notebooks.template.list`.
 
 | Action ID | SDK path | Title | Target | Key | Unattended |
 | --- | --- | --- | --- | --- | --- |

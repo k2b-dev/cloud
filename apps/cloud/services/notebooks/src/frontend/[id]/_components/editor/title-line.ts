@@ -3,10 +3,12 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { drawnByPage, HtmlWidget } from "@k2b/editor/markdown";
 import { titleLines } from "../../../../lib/note-insights";
 import { patchHead } from "../head/patch-head";
+import { propertiesEnd } from "./property-lines";
 
-/** Room of the line, of the tags below it, and of the contents beside them: their head, rows and the room below (note-head.port.css). */
+/** Room of the line, of the properties below it, and of the contents beside them: their head, rows and the room below (note-head.port.css). */
 const LINE_HEIGHT = 48;
-const TAGS_HEIGHT = 54;
+const PROPERTY_HEIGHT = 34;
+const PROPERTIES_BELOW = 22;
 const CONTENTS_HEIGHT = 56;
 const ROW_HEIGHT = 30;
 
@@ -38,8 +40,9 @@ class NoteHeadWidget extends HtmlWidget {
   /** Before it is drawn, such as in a note opened further down, so the text above keeps about its height. */
   override get estimatedHeight() {
     const rows = this.head.match(/<li /g)?.length ?? 0;
-    const tags = this.head.includes('class="nb-props"') ? TAGS_HEIGHT : 0;
-    return LINE_HEIGHT + Math.max(tags, rows > 0 ? CONTENTS_HEIGHT + rows * ROW_HEIGHT : 0);
+    const properties = this.head.match(/class="nb-prop(?:-add)?"/g)?.length ?? 0;
+    const beside = properties > 0 ? properties * PROPERTY_HEIGHT + PROPERTIES_BELOW : 0;
+    return LINE_HEIGHT + Math.max(beside, rows > 0 ? CONTENTS_HEIGHT + rows * ROW_HEIGHT : 0);
   }
   override ignoreEvent() {
     return true;
@@ -54,20 +57,33 @@ type Head = { html: string | null; place: Place; held: boolean; decorations: Dec
 const setNoteHead = StateEffect.define<string | null>();
 const leaveNote = StateEffect.define<null>();
 
-const titleOf = ({ doc }: EditorState) => titleLines(doc.line(1).text, doc.lines > 1 ? doc.line(2).text : undefined);
+/** The first line of the text, below the lines of the properties. */
+const firstLine = ({ doc }: EditorState) => doc.lineAt(propertiesEnd(doc));
+/** The title's last line, or 0 without a title. */
+const titleOf = (state: EditorState): number => {
+  const { number, text } = firstLine(state);
+  const lines = titleLines(text, state.doc.lines > number ? state.doc.line(number + 1).text : undefined);
+  return lines && number + lines - 1;
+};
 
-const placeOf = (state: EditorState): Place => (titleOf(state) ? "title" : state.doc.length > 0 ? "above" : "none");
+/** Where the title ends, or the first line of a note without one. */
+export const titleLineEnd = (state: EditorState): number => {
+  const title = titleOf(state);
+  return title ? state.doc.line(title).to : firstLine(state).to;
+};
+
+const placeOf = (state: EditorState): Place => (titleOf(state) ? "title" : state.doc.length > firstLine(state).from ? "above" : "none");
 
 const decorate = (state: EditorState, html: string | null, place: Place, rich: boolean): DecorationSet => {
   const builder = new RangeSetBuilder<Decoration>();
   const title = titleOf(state);
-  const first = state.doc.line(1);
+  const first = firstLine(state);
   /** The line above the head: the title's last one, or the first line of a note whose title is still being written. */
-  const last = state.doc.line(title || 1);
+  const last = title ? state.doc.line(title) : first;
   const next = state.doc.lines > last.number ? state.doc.line(last.number + 1) : null;
   const blankAfter = rich && title > 0 && next?.text.trim() === "";
   if (html && place === "above")
-    builder.add(0, 0, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
+    builder.add(first.from, first.from, Decoration.widget({ widget: new NoteHeadWidget(html, false, true), block: true, side: -1 }));
   // With "===" under it, too: that line stays the note's own Markdown.
   if (rich && title > 0) builder.add(first.from, first.from, Decoration.line({ class: "nb-title-line" }));
   if (!html || place !== "title") return builder.finish();
@@ -77,15 +93,15 @@ const decorate = (state: EditorState, html: string | null, place: Place, rich: b
 };
 
 /** Whether the change leaves the title and the line below it, and with them everything drawn here, as they are. */
-const touchesTitle = ({ doc }: EditorState, changes: { touchesRange(from: number, to: number): boolean | "cover" }) =>
-  changes.touchesRange(0, doc.line(Math.min(3, doc.lines)).to) !== false;
+const touchesTitle = (state: EditorState, changes: { touchesRange(from: number, to: number): boolean | "cover" }) =>
+  changes.touchesRange(0, state.doc.line(Math.min(firstLine(state).number + 2, state.doc.lines)).to) !== false;
 
 /** The person writes in the first line, or goes on doing so. */
 const holds = (held: boolean, transaction: Transaction): boolean => {
   if (transaction.effects.some((effect) => effect.is(leaveNote))) return false;
   const { state } = transaction;
   const writes = transaction.docChanged && (transaction.isUserEvent("input") || transaction.isUserEvent("delete"));
-  return (held || writes) && state.doc.lineAt(state.selection.main.head).number <= (titleOf(state) || 1);
+  return (held || writes) && state.doc.lineAt(state.selection.main.head).number <= (titleOf(state) || firstLine(state).number);
 };
 
 /**

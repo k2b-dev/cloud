@@ -19,6 +19,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
     "note.children": "Browsed child notes",
     "note.read": "Read note",
     "note.links": "Listed note links and backlinks",
+    "note.rows": "Read the rows of a database",
     "comment.list": "Listed page discussion",
     "comment.browse": "Browsed page discussion previews",
     "comment.read": "Read page discussion post",
@@ -294,6 +295,17 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             noteId: "Hinweis ID, zurückgegeben durch Notizensuche/-baum/-lesevorgang oder ein notebooks.note ref.",
             direction: "Verknüpfungsrichtung relativ zur ausgewählten Notiz.",
+            cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
+            limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
+          },
+        },
+        "note.rows": {
+          title: "Zeilen einer Datenbank lesen",
+          doneTitle: "Zeilen einer Datenbank gelesen",
+          description:
+            "Die Notizen unter einer Notiz auf jeder Ebene mit den Werten ihrer Eigenschaften lesen, wie ihre Datenbank sie als Tabelle zeigt. page.nextCursor für weitere Zeilen folgen. Einen Wert mit set-property von note.edit in der Notiz der Zeile ändern.",
+          input: {
+            noteId: "Notiz, deren Datenbank gelesen wird: Die Zeilen sind die Notizen unter ihr, auf jeder Ebene.",
             cursor: "Undurchsichtiger Cursor, der von der vorherigen Seite zurückgegeben wurde.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },

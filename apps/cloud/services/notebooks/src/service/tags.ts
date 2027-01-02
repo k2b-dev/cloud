@@ -11,6 +11,7 @@
  */
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern } from "@k2b/cloud/services";
+import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { notebookServiceMessages } from "./messages";
 
 /** `(?:^|\s)` ensures we only match `#tag` at line-start or after whitespace,
@@ -25,7 +26,7 @@ const stripCodeBlocks = (md: string): string => md.replace(/```[\s\S]*?```/g, ""
 /** Extract every unique tag (lowercased) referenced from a markdown body. */
 export const extractTags = (md: string | null): string[] => {
   if (!md) return [];
-  const stripped = stripCodeBlocks(md);
+  const stripped = stripCodeBlocks(noteBody(md));
   const tags = new Set<string>();
   for (const m of stripped.matchAll(TAG_REGEX)) tags.add(m[1]!.toLowerCase());
   return Array.from(tags);
@@ -96,7 +97,7 @@ const PREVIEW_CHARS = 240;
  *  parsing would be overkill for a 240-char snippet. */
 export const buildPreview = (md: string | null): string | null => {
   if (!md) return null;
-  let stripped = md;
+  let stripped = noteBody(md);
   // Drop YAML/TOML frontmatter at the head of the doc
   stripped = stripped.replace(/^---[\s\S]*?\n---\n/, "");
   // Strip fenced code blocks entirely (they read poorly out of context)

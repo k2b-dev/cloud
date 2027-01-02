@@ -44,6 +44,7 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
+import { adopt } from "./note-property-definitions";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
 import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
@@ -419,6 +420,8 @@ export const isLocked = async (params: { id: string }): Promise<boolean> => {
 };
 
 type NotePolicyRequest = { id: string; notebookId: string; permissions: NotebookPermissions };
+/** The code of a note that stays, because it is no longer what `remove` was asked to take away. */
+export const NOTE_CHANGED = "NOTE_CHANGED";
 
 const currentNotePolicy = async (tx: TransactionSQL, permissions: NotebookPermissions, target: string) => {
   const { rule } = permissions;
@@ -1081,7 +1084,15 @@ const checkIsDescendant = async (ancestorId: string, descendantId: string, tx: T
 };
 
 /** Delete a note and its children inside the notebook admitted by the write proof. */
-export const remove = async ({ id, notebookId, permissions }: NotePolicyRequest): Promise<Result<void>> => {
+export const remove = async ({
+  id,
+  notebookId,
+  permissions,
+  unchanged,
+}: NotePolicyRequest & {
+  /** Only while the note has this text and no note below it. */
+  unchanged?: string;
+}): Promise<Result<void>> => {
   const admitted = await permissions.context.require(permissions.rule, notebookId, "write");
   if (!admitted.ok) return fail(err.forbidden());
   const target = authorizedId(admitted.data, permissions.rule, "write");
@@ -1089,6 +1100,15 @@ export const remove = async ({ id, notebookId, permissions }: NotePolicyRequest)
     await lockTree(tx, target);
     const policy = await currentNotePolicy(tx, permissions, target);
     if (!policy) return null;
+    if (unchanged !== undefined) {
+      const [same] = await tx`
+        SELECT n.id FROM notebooks.notes n
+        WHERE n.id = ${id}::uuid AND n.notebook_id = ${policy.notebookId}::uuid AND COALESCE(n.content_md, '') = ${unchanged}
+          AND NOT EXISTS (SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id)
+        FOR UPDATE
+      `;
+      if (!same) return "changed" as const;
+    }
     // The rule is checked in the same statement, so a concurrent settings change cannot slip a delete through.
     const [deleted] = await tx<{ id: string; notebook_id: string; short_id: string }[]>`
       DELETE FROM notebooks.notes n
@@ -1103,6 +1123,7 @@ export const remove = async ({ id, notebookId, permissions }: NotePolicyRequest)
   });
 
   if (deleted === null) return fail(err.forbidden());
+  if (deleted === "changed") return fail({ code: NOTE_CHANGED, message: "The note has changed since.", status: 409 });
   if (!deleted) {
     const [exists] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE id = ${id}::uuid AND notebook_id=${target}::uuid`;
     return exists
@@ -2568,6 +2589,7 @@ export const copyToNotebook = async (params: {
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
+  actor?: activity.NotebookActivityIdentity;
 }): Promise<MutationResult<Note>> => {
   const { noteId, targetNotebookId, targetParentId, creatorId } = params;
 
@@ -2590,12 +2612,29 @@ export const copyToNotebook = async (params: {
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }
-  return create({
-    data: {
-      notebookId: targetNotebookId,
-      parentId: targetParentId ?? undefined,
-      contentMd: contentMd ?? undefined,
-    },
-    creatorId,
-  });
+  const actor = params.actor ?? (creatorId ? { kind: "user" as const, id: creatorId } : { kind: "system" as const, id: null });
+  // A note that is not created leaves no property behind in the other notebook.
+  let refused: Extract<MutationResult<Note>, { ok: false }> | null = null;
+  try {
+    return await workspaceTransaction(async (tx) => {
+      const created = await create({
+        data: {
+          notebookId: targetNotebookId,
+          parentId: targetParentId ?? undefined,
+          contentMd: contentMd === null ? undefined : await adopt(tx, { contentMd, from: source.notebookId, to: targetNotebookId, actor }),
+        },
+        creatorId,
+        actor,
+        tx,
+      });
+      if (!created.ok) {
+        refused = created;
+        throw new Error(created.error);
+      }
+      return created;
+    });
+  } catch (error) {
+    if (refused) return refused;
+    throw error;
+  }
 };

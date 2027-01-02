@@ -10,6 +10,7 @@ import {
   insertCallout,
   insertCodeBlock,
   insertDataBlock,
+  insertDatabase,
   insertLink,
   insertTable,
   setHeadingLevel,
@@ -325,6 +326,15 @@ export const slashCommands: SlashCommand[] = [
       }
       if (!view.state.readOnly) ctx.openTablePicker();
     },
+  },
+  {
+    name: "database",
+    aliases: ["datenbank"],
+    label: "Database",
+    icon: "ti-table-row",
+    section: "Insert",
+    description: "Every row is a note that you can open",
+    run: (view, ctx) => insertDatabase(view, ctx.locale),
   },
   {
     name: "data",

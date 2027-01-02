@@ -345,7 +345,7 @@
   pointer-events: none;
 }
 /* The button `</>` of a drawn block rests at its top right corner. */
-:is(.cm-katex-block, .cm-data-block-widget, .cm-mermaid-widget) {
+:is(.cm-katex-block, .cm-data-block-widget, .cm-mermaid-widget, .cm-live-block) {
   position: relative;
 }
 .cm-drawn-block-toggle {

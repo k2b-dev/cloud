@@ -1,6 +1,9 @@
+import { propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
 import { compareNoteOrder } from "../lib/note-order";
+import type { NoteProperty } from "../lib/note-properties";
 import type { AttachmentContent } from "./attachments";
 import * as attachments from "./attachments";
+import { listUnchecked } from "./note-property-definitions";
 import type { Notebook } from "./notebooks";
 import * as notebooks from "./notebooks";
 import type { Note } from "./notes";
@@ -165,7 +168,7 @@ const readme = (params: { notebook: Notebook; exportedAt: string; noteCount: num
     "- `notes/` contains one Markdown file per note.",
     "- `attachments/` contains uploaded files.",
     "- `tree.json` keeps the notebook hierarchy.",
-    "- `notebook.json` and `attachments.json` keep app metadata for future import tools.",
+    "- `notebook.json` and `attachments.json` keep app metadata for future import tools. `notebook.json` also names the properties of the notes: key, name, and kind. A note holds its values in the `_properties` block at its top.",
     "",
   ].join("\n");
 
@@ -178,7 +181,10 @@ const noteExportFile = (
   const warning = note.historyIncomplete
     ? "> **Some note changes could not be recovered.** This note may be incomplete. Contact your administrator before relying on this content.\n\n"
     : "";
-  const body = warning + transformPortableLinks(note.contentMd ?? "", noteFileByShortId, attachmentFileByShortId);
+  const content = transformPortableLinks(note.contentMd ?? "", noteFileByShortId, attachmentFileByShortId);
+  // The properties stay at the top, or they would be read as text.
+  const start = propertyBlockEnd(content);
+  const body = content.slice(0, start) + warning + content.slice(start);
   return {
     path: `notes/${noteFileName(note)}`,
     content: `${noteFrontmatter(note, note.parentId ? (noteShortIdById.get(note.parentId) ?? null) : null)}${
@@ -191,6 +197,7 @@ export const buildNotebookExportFiles = (params: {
   notebook: Notebook;
   notes: Note[];
   attachments: AttachmentContent[];
+  properties?: NoteProperty[];
   exportedAt?: Date;
 }): NotebookExportFile[] => {
   const exportedAt = (params.exportedAt ?? new Date()).toISOString();
@@ -219,6 +226,8 @@ export const buildNotebookExportFiles = (params: {
         version: 2,
         exportedAt,
         notebook: publicNotebook(params.notebook),
+        // A note holds the key and the value; the name and the kind are here.
+        properties: params.properties ?? [],
       }),
     },
     {
@@ -405,7 +414,8 @@ export const exportNotebookZip = async (params: { notebookId: string; exportedAt
   }
 
   const exportedAt = params.exportedAt ?? new Date();
-  const files = buildNotebookExportFiles({ notebook, notes: flatNotes, attachments: attachmentContents, exportedAt });
+  const properties = await listUnchecked(notebook.id);
+  const files = buildNotebookExportFiles({ notebook, notes: flatNotes, attachments: attachmentContents, properties, exportedAt });
   const fileByPath = new Map(files.map((file) => [file.path, file]));
   const metadataById = new Map(flatNotes.map((note) => [note.id, note]));
   const noteFileByShortId = new Map(flatNotes.map((note) => [note.shortId, noteFileName(note)]));
