@@ -9,7 +9,7 @@ import { launchBrowser, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { personColor } from "../surfaces/person-color";
 import { describeV2Page, measureV2Layout } from "./testing";
-import { gripTolerance, hairline, heights, textEdge, typeRoles } from "./tokens";
+import { gripTolerance, hairline, heights, textEdge } from "./tokens";
 
 // Every v2 primitive measured in a real engine, in the place where the approved mockup puts it: the layout rules of
 // measureV2Layout (edges, double lines, type roles, grips at DPR 1 and 2), and the numbers of the mockup (heights by

@@ -9148,37 +9148,73 @@
   width: 100%;
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-tools,
-.k2-ui .k2-calendar-actions {
+.k2-ui .k2-calendar-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+}
+.k2-ui .k2-calendar-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-surface);
 }
 .k2-ui .k2-calendar-tools {
   padding: 4px var(--k2-edge);
   border-bottom: var(--k2-hairline);
-  background: var(--k2-surface);
-  position: sticky;
-  top: 0;
-  z-index: 1;
 }
 .k2-ui .k2-calendar-month {
   font: var(--k2-t-body);
   font-weight: 600;
   margin-inline: 4px;
 }
+/* The toolbar's controls stand in the row themselves, at its end: each keeps its own width and takes the next line
+   when it does not fit. Today, the row's one child button with words, pushes them there. */
+.k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]) {
+  margin-inline-end: auto;
+}
 .k2-ui .k2-calendar-actions {
-  margin-inline-start: auto;
-  min-width: 0;
+  display: contents;
+}
+/* above `.k2-input[data-select]`, which fills its line */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > :not(.k2-btn, [popover]) {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+}
+/* Only a plain button, one symbol and a word and nothing else, gives up its symbol in a narrow row. Every other control,
+   such as a menu, a button with `forward` or `reserve`, or a button of a caller's own content, keeps its width and takes
+   the next line. A plain button is drawn from the end, its word first: without room for both, the symbol wraps below the
+   button's one line, which cuts it off, and the word stays. */
+/* stronger than a touch Workspace's 48 px `min-width` on every button, which would let the button cut its word */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+  /* on the row as long as its word fits, and as wide as the symbol needs where there is room */
+  flex: 1 1 0;
+  flex-flow: row-reverse wrap;
+  align-content: flex-start;
+  min-width: min-content;
+  max-width: max-content;
+  overflow: hidden;
+  line-height: calc(var(--k2-calendar-button, var(--k2-h-control)) - 2px);
+}
+.k2-ui .k2-calendar-actions > .k2-btn[data-variant="text"] {
+  --k2-calendar-button: var(--k2-h-control-small);
+}
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
+  order: -1;
+}
+/* a finger's 48 px under a short word too: 48 less the border and the narrowest padding, 6 px a side */
+.k2-ui .k2-ws[data-k2-touch] .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
+  min-width: 34px;
+  text-align: center;
 }
 .k2-ui .k2-calendar-grid {
   display: grid;
-  grid-template-rows: auto;
   grid-auto-rows: minmax(144px, 1fr);
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-head,
 .k2-ui .k2-calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -9188,11 +9224,23 @@
   border-top: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-head {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   color: var(--k2-muted);
   font: var(--k2-t-meta);
   font-weight: 500;
   text-align: center;
   padding-block: 6px;
+  /* lies on the first week's line, and stays as the edge once the weeks scroll under it */
+  box-shadow: 0 1px 0 var(--k2-line);
+}
+.k2-ui .k2-calendar-names {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .k2-ui .k2-calendar-cell {
   display: flex;
@@ -9231,7 +9279,8 @@
   align-items: flex-start;
   font-weight: 600;
   border-radius: 0;
-  scroll-margin-top: var(--k2-h-head);
+  /* clear of the sticky month line and the weekdays */
+  scroll-margin-top: calc(var(--k2-h-control) + 40px);
 }
 .k2-ui .k2-calendar-day > span {
   display: grid;
@@ -9260,7 +9309,7 @@
 .k2-ui .k2-calendar-event {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 4px;
   padding: 3px 4px;
@@ -9272,6 +9321,12 @@
   box-shadow: inset 0 0 0 1px var(--k2-c);
 }
 .k2-ui .k2-calendar-event .k2-icon {
+  /* as high as one line, so it stands beside the first line of a title with two */
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1lh;
+  line-height: inherit;
   font-size: 14px;
   color: var(--k2-c);
 }
@@ -9324,6 +9379,15 @@
 .k2-ui .k2-calendar-agenda {
   display: none;
 }
+/* An entry of the list is as high as a finger: its line stands in the middle, the symbol still beside the first line of
+   a title with two. The title starts at no width, so it never wraps under the symbol. */
+.k2-ui .k2-calendar-agenda .k2-calendar-event {
+  flex-wrap: wrap;
+  align-content: center;
+}
+.k2-ui .k2-calendar-agenda .k2-calendar-title {
+  flex: 1 1 0;
+}
 .k2-ui .k2-calendar-agenda section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9349,11 +9413,45 @@
   padding: var(--k2-edge);
 }
 @container k2-calendar (width < 800px) {
-  .k2-ui .k2-calendar-grid {
+  .k2-ui .k2-calendar-grid,
+  .k2-ui .k2-calendar-head {
     display: none;
   }
   .k2-ui .k2-calendar-agenda {
     display: block;
+  }
+}
+
+@container k2-calendar (width < 480px) {
+  .k2-ui .k2-calendar-tools {
+    padding-inline: 8px;
+  }
+  /* the month's own controls stand without gaps; the toolbar's keep theirs */
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    margin-inline-end: -4px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    width: 28px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 2px -2px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+    padding-inline: 8px;
+  }
+}
+
+@container k2-calendar (width < 380px) {
+  .k2-ui .k2-calendar-tools {
+    padding-inline: 4px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 0 -4px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+    padding-inline: 6px;
   }
 }
 

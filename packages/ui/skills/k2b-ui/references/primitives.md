@@ -590,12 +590,17 @@ For day, week and year views, or to create events by dragging over free time,
 use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 
 - Give each event a unique `id`, `title` and `start` (date key, local wall
-  time or instant). A date key defaults to `allDay`. The optional `end` is
-  exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
+  time or instant). A date key defaults to `allDay`. With `allDay: false` it
+  is an entry of that day without a time, such as a delivery or a deadline:
+  no time and no "All day" appear, and it stands after the all-day entries
+  and before the timed ones. The optional `end` is exclusive. Use `icon` and a data palette `tone` to distinguish kinds.
 - `onDayActivate(date)` receives a date key. An event opens its `href`
   or calls `onEventActivate(event)`. `selected` is the open event's ID.
   `renderEvent(event)` supplies inline title content without controls.
   App actions belong in `toolbar`, editing in the app.
+- The names of the weekdays stay below the month line while the page, pane
+  or dialog scrolls. On a phone, one `toolbar` button with a symbol and up to
+  12 letters stays on that line; without room it drops the symbol.
 - A day shows three events and a button for all of them. Below 800 px
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
