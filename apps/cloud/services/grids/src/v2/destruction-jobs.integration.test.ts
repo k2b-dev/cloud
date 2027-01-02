@@ -1495,9 +1495,9 @@ describe("Grids durable destruction jobs", () => {
     const { account, key, program } = await annasProgram();
     const { actor, accessSubject } = program;
     if (actor.kind !== "service_account" || !actor.delegatedUser) throw new Error("The program acts for Anna");
-    const stored = { type: "service_account", id: account.id };
+    const stored = { type: "service_account" as const, id: account.id };
     const connected = { ...actor, delegatedUser: actor.delegatedUser, unscoped: undefined, credentialId: null, oauthClientId: "cloud-cli" };
-    for (const [by, authority] of [
+    const cases: [BaseCaller, NonNullable<Awaited<ReturnType<typeof loadDestruction>>>["authority"]["actor"]][] = [
       [caller, { type: "user", id: anna.id }],
       [program, { ...stored, scopes: null, credentialId: key }],
       [
@@ -1509,7 +1509,8 @@ describe("Grids durable destruction jobs", () => {
         baseCaller({ actor: { ...connected, scopes: ["admin"] }, accessSubject, credentialKind: "oauth", scopes: ["admin"] }),
         { ...stored, scopes: ["admin"], credentialId: null },
       ],
-    ] as const) {
+    ];
+    for (const [by, authority] of cases) {
       const f = await fixture(1);
       expect(await createDestruction(f.id, f.input, by)).toMatchObject({ ok: true });
       const confirmer = `${authority.type === "user" ? "account" : authority.type}:${authority.id}`;

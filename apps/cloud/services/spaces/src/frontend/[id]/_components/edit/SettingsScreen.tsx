@@ -233,9 +233,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     ),
     github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
     "service-accounts": () => (
-      <div id="service-accounts">
-        <ServiceAccounts type="spaces.space" id={space().id} revision={accountsRevision()} />
-      </div>
+      <ServiceAccounts type="spaces.space" id={space().id} revision={accountsRevision()} anchor="service-accounts" />
     ),
     access: () => accessEditor()?.(),
     danger: () => <DangerSection spaceId={space().id} spaceName={space().name} deletion={current().deletion} />,

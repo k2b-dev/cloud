@@ -47,6 +47,8 @@ export type ServiceAccountsProps = {
    * section then reads its accounts again, and an open dialog stays, also one that shows a new key.
    */
   revision?: string | number;
+  /** The `id` of the section, for a link that leads to it, such as `service-accounts` for `#service-accounts`; unique on the page. */
+  anchor?: string;
 };
 
 /**
@@ -120,6 +122,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   return (
     <>
       <Section
+        id={props.anchor}
         title={t().title}
         summary={refusal() ? undefined : inApp ? `${t().summary} ${t().inApp}` : t().summary}
         actions={known() && !refusal() && !empty() && !inApp ? [{ label: t().add, icon: "plus", onClick: add }] : undefined}

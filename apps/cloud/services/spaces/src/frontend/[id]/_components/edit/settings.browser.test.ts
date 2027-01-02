@@ -333,7 +333,8 @@ describe("a Space's settings on v2", () => {
         const zone = tab.locator("#danger").getByRole("group", { name: "Danger zone" });
         expect(await zone.getAttribute("data-k2-part")).toBe("DangerZone");
         // the row names what deleting takes away, as the mockup does
-        const line = "Deletes 41 open and 318 done items, 12 tags, 2 templates, and every comment. This cannot be undone.";
+        const line =
+          "Deletes 41 open and 318 done items, 12 tags, 2 templates, and every comment. Its service accounts end too, and programs with their API keys stop working. This cannot be undone.";
         expect(await zone.getByText(line).count()).toBe(1);
         const remove = zone.getByRole("button", { name: "Delete Space" });
         expect(await remove.count()).toBe(1);
@@ -717,7 +718,7 @@ for (const view of [wide, phone])
       await settled(tab);
       // It keeps the distance to the section above and the edge that all sections of the tab have.
       const boxes = await tab
-        .locator('[data-k2-part="Pane"] :is(#wormholes, #github, #service-accounts [data-k2-part="Section"])')
+        .locator('[data-k2-part="Pane"] :is(#wormholes, #github, #service-accounts)')
         .evaluateAll((sections) =>
           sections.map((each) => each.getBoundingClientRect()).map(({ top, bottom, left, width }) => ({ top, bottom, left, width })),
         );

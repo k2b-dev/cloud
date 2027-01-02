@@ -245,10 +245,12 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 | `onRead()` | No | Runs each time the section has read accounts: when the section opens, for each further page of the list, when somebody opens an account, after a change, and after a new `revision`. While the dialog of an existing account is open, it also runs when the person comes back to the browser tab, unless a change is still being saved. The list alone does not read again then. Use `onRead` if `accessNote` needs data of your own, and read that data again here. Return the promise, so that both change together. The promise has to end, because the section shows the accounts only then. If it fails, the section shows the accounts anyway |
 | `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
 | `levelDescriptions` | No | A sentence of your own for a level. See below |
+| `revision` | No | Pass a new value after another part of your page changed what the accounts may do, such as the access dialog. The section then reads its accounts again, and an open dialog stays |
+| `anchor` | No | The `id` of the section, for a link that leads to it, such as `service-accounts` for `#service-accounts`. It must be unique on the page |
 
 The section finds the routes and the levels itself. It loads the list in the browser,
 page by page, and says so when loading fails. It does not notice when another part of your
-page changes the access of an account. Mount the section again after such a change.
+page changes the access of an account. Pass a new `revision` after such a change.
 
 Where a person chooses between levels, each one is a card that says what the program can do. By
 default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
