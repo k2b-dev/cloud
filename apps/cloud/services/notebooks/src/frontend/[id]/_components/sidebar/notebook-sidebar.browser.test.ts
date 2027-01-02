@@ -4,6 +4,7 @@ import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
+import { SOFT_NOTE_NAVIGATION_REQUEST_EVENT } from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
 import type { NotebookContext } from "./types";
 
@@ -885,6 +886,12 @@ describe("Notebook sidebar order by hand", () => {
   test("+ in a row creates one note below it, opens the branch and the note, also for a double click", async () => {
     const page = await open(desktop, writable(startTree()));
     try {
+      // As the note opens, + has given the focus up: the editor puts the caret into the title only where nothing else has it.
+      await page.evaluate((opens) => {
+        window.addEventListener(opens, () =>
+          document.documentElement.toggleAttribute("data-focus-free", document.activeElement === document.body),
+        );
+      }, SOFT_NOTE_NAVIGATION_REQUEST_EVENT);
       await row(page, "Exam01").hover();
       await add(page, "Examples").dblclick();
       await page.locator('[data-k2b-nav-tree-parent-id="Exam01"]').waitFor();
@@ -893,9 +900,9 @@ describe("Notebook sidebar order by hand", () => {
       expect(await page.evaluate(() => window.openedNotes)).toEqual(["/app/notebooks/Book01/notes/Added1?mode=write"]);
       // The editor puts the caret into the title of the note that this names.
       expect(await page.evaluate(() => sessionStorage.getItem("notebooks.selectInitialTitle"))).toBe("Added1");
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-focus-free"))).toBe(true);
       // The second press of a slow double click meets ⋯ where + was: it opens no menu and takes no focus.
       const more = (await page.getByRole("button", { name: "Actions for Examples" }).boundingBox())!;
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.mouse.move(more.x + 8, more.y + 8);
       await page.mouse.down({ clickCount: 2 });
       await page.mouse.up({ clickCount: 2 });

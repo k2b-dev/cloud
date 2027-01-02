@@ -21,7 +21,11 @@ export const requestSoftNoteNavigation = async (href: string, options: { push?: 
 
 export const navigateToNotebookNote = async (href: string, options: { selectInitialTitle?: string } = {}): Promise<void> => {
   href = inheritPresentationMode(href, window.location.href);
-  if (options.selectInitialTitle) sessionStorage.setItem(SELECT_INITIAL_TITLE_KEY, options.selectInitialTitle);
+  if (options.selectInitialTitle) {
+    sessionStorage.setItem(SELECT_INITIAL_TITLE_KEY, options.selectInitialTitle);
+    // The title takes the caret only where nothing else has the focus: the button that made the note gives it up here.
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+  }
   if ((await requestSoftNoteNavigation(href)).kind !== "fallback") return;
   await swapPage(href);
 };
