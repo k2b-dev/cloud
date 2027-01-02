@@ -5,7 +5,7 @@ section: Operations
 order: 1155
 description: Configure, scale, and stop the stateless workerd runner for Code.
 tags: [code, runner, scaling, shutdown]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Scaling runners
@@ -370,7 +370,7 @@ runtime path; application workflows need their own acceptance cases.
 The required `runner-attacks` CI job builds the real runner Dockerfile's test
 target. That target adds probes to the production runtime without replacing
 the supervisor, workerd, entrypoint, or native launcher. The job runs in the
-merge queue when the runner, bridge, fencing, identity transport, dependencies,
+merge queue of `main` when the runner, bridge, fencing, identity transport, dependencies,
 deployment files, or its workflow change. A pull request that changes the runner
 runs it too. For the exact conditions, see
 [Which tests run when](/en/docs/contributing/testing-ci#which-tests-run-when).

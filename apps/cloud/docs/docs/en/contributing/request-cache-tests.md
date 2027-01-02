@@ -5,7 +5,7 @@ section: Contributing
 order: 1315
 description: Run isolated cache, session-policy, migration, and Valkey disconnect checks.
 tags: [testing, cache, settings, identity]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Verify request caches
@@ -22,7 +22,7 @@ bun run test --integration --filter settings/store
 
 The runner prepares the test database through the real Core and application
 migrations, then runs each of the six suites in a process of its own, without
-the checkout's `.env`. The merge queue and the nightly workflow run them as part
+the checkout's `.env`. The merge queue of `main` and the nightly workflow run them as part
 of `bun run test --integration`. A pull request runs a suite when it changes the
 package of the suite or
 [needs everything](/en/docs/contributing/testing-ci#when-a-pull-request-runs-everything).

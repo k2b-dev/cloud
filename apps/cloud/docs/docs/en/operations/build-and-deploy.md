@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Build and deploy
@@ -448,7 +448,7 @@ The Cloud platform's production Compose requires one `CLOUD_IMAGE_TAG` for its
 runtime image set. A separately released application uses its own immutable
 image tag while remaining on the same private network.
 
-The merge queue runs Grids certification when a change touches Grids or a shared
+The merge queue of `main` runs Grids certification when a change touches Grids or a shared
 path, such as `packages/cloud/`: the full Grids and shared workflow
 tests with PostgreSQL, NATS JetStream, Valkey and real PDF rendering. A change only
 to `packages/ui`, which Grids also uses, does not start it there. The nightly run
