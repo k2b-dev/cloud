@@ -17,8 +17,10 @@ import { sql } from "@k2b/cloud";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { fileIcons } from "@k2b/stdlib";
+import type { AttachmentUsage } from "../lib/attachment-usage";
 import { type ImageSize, readImageSize } from "../lib/image-size";
 import { generateUniqueShortId } from "../lib/short-id";
+import { inTrash, liveAttachment, liveNotes } from "./live-notes";
 
 export type AttachmentKind = "image" | "file";
 
@@ -97,11 +99,14 @@ export const get = async (params: { id: string }): Promise<Attachment | null> =>
   return row ? mapRow(row) : null;
 };
 
+/** `trash` also finds a file that only notes in the trash use: for people who may read those notes. */
+type PublicAttachment = { shortId: string; trash?: boolean };
+
 /** Resolve the public attachment identity to its internal UUID-backed model. */
-export const getByShortId = async (params: { shortId: string }): Promise<Attachment | null> => {
+export const getByShortId = async (params: PublicAttachment): Promise<Attachment | null> => {
   const [row] = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments WHERE short_id = ${params.shortId}
+    FROM notebooks.attachments a WHERE short_id = ${params.shortId} AND (${params.trash === true} OR ${liveAttachment()})
   `;
   return row ? mapRow(row) : null;
 };
@@ -124,10 +129,10 @@ export const getContentInNotebook = async (params: { id: string; notebookId: str
 };
 
 /** Load attachment content by its public short ID. */
-export const getContentByShortId = async (params: { shortId: string }): Promise<AttachmentContent | null> => {
+export const getContentByShortId = async (params: PublicAttachment): Promise<AttachmentContent | null> => {
   const [row] = await sql<(DbRow & { content: Uint8Array })[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at, content
-    FROM notebooks.attachments WHERE short_id = ${params.shortId}
+    FROM notebooks.attachments a WHERE short_id = ${params.shortId} AND (${params.trash === true} OR ${liveAttachment()})
   `;
   return row ? { ...mapRow(row), content: row.content } : null;
 };
@@ -135,8 +140,8 @@ export const getContentByShortId = async (params: { shortId: string }): Promise<
 export const list = async (params: { notebookId: string }): Promise<Attachment[]> => {
   const rows = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments
-    WHERE notebook_id = ${params.notebookId}
+    FROM notebooks.attachments a
+    WHERE notebook_id = ${params.notebookId} AND ${liveAttachment()}
     ORDER BY created_at DESC
   `;
   return rows.map(mapRow);
@@ -157,15 +162,17 @@ export const listByIds = async (params: { ids: string[] }): Promise<Attachment[]
 /** Hydrate metadata by short-id — used by the read-mode renderer when
  *  it has just extracted `attach://<shortId>` refs from a markdown body
  *  and needs filenames for the file-pill rendering. Single batched
- *  query, served from the unique `short_id` index. */
-export const listByShortIds = async (params: { shortIds: string[]; notebookId?: string }): Promise<Attachment[]> => {
+ *  query, served from the unique `short_id` index. `trash` also finds
+ *  files that only notes in the trash use, for the text of such a note. */
+export const listByShortIds = async (params: { shortIds: string[]; notebookId?: string; trash?: boolean }): Promise<Attachment[]> => {
   if (params.shortIds.length === 0) return [];
   const arr = toPgTextArray(params.shortIds);
   const rows = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments
+    FROM notebooks.attachments a
     WHERE short_id = ANY(${arr}::text[])
       AND (${params.notebookId ?? null}::uuid IS NULL OR notebook_id = ${params.notebookId ?? null}::uuid)
+      AND (${params.trash === true} OR ${liveAttachment()})
   `;
   return rows.map(mapRow);
 };
@@ -198,7 +205,7 @@ export const remove = async (params: { id: string }): Promise<void> => {
 /** Cheap COUNT — used by the sidebar to gate the "Attachments" link. */
 export const count = async (params: { notebookId: string }): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count FROM notebooks.attachments WHERE notebook_id = ${params.notebookId}
+    SELECT COUNT(*)::int AS count FROM notebooks.attachments a WHERE notebook_id = ${params.notebookId} AND ${liveAttachment()}
   `;
   return row?.count ?? 0;
 };
@@ -216,9 +223,9 @@ export const searchPaginated = async (params: {
   const q = params.search?.trim().toLowerCase();
   const pattern = q ? `%${escapeLikePattern(q)}%` : null;
   const references = sql`FROM notebooks.note_attachments ref
-    JOIN notebooks.notes n ON n.id = ref.note_id AND n.notebook_id = ref.notebook_id
+    JOIN ${liveNotes()} n ON n.id = ref.note_id AND n.notebook_id = ref.notebook_id
     WHERE ref.attachment_id = a.id AND ref.notebook_id = a.notebook_id`;
-  const matches = sql`WHERE a.notebook_id = ${params.notebookId}
+  const matches = sql`WHERE a.notebook_id = ${params.notebookId} AND ${liveAttachment()}
     ${
       params.type === "image"
         ? sql`AND a.kind = 'image'`
@@ -270,20 +277,23 @@ export const extractIds = (md: string | null): string[] => {
 };
 
 /**
- * Count notes within a notebook that reference a given attachment id —
- * served from the `notebooks.note_attachments` index table (O(log N)
- * lookup instead of a `LIKE '%...'%` content_md scan). The index is kept
- * in sync via the per-save `reindexAttachmentRefs` and the periodic
- * scheduler reindex.
+ * The notes of a notebook that use a file, in their text (from the `notebooks.note_attachments` index, which every save
+ * and the periodic reindex keep in sync) or as their cover. `trash` also counts those in the trash, which lose the file
+ * too when it is deleted: for people who may read those notes.
  */
-export const usageCount = async (params: { notebookId: string; attachmentId: string }): Promise<number> => {
-  const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count
-    FROM notebooks.note_attachments
-    WHERE notebook_id = ${params.notebookId}
-      AND attachment_id = ${params.attachmentId}
+export const usageCount = async (params: { notebookId: string; attachmentId: string; trash?: boolean }): Promise<AttachmentUsage> => {
+  const [row] = await sql<AttachmentUsage[]>`
+    SELECT COUNT(*)::int AS count, COUNT(n.trashed_at)::int AS trashed
+    FROM notebooks.notes n
+    WHERE n.notebook_id = ${params.notebookId}::uuid
+      AND (n.trashed_at IS NULL OR (${params.trash === true} AND ${inTrash()}))
+      AND (
+        n.id IN (SELECT ref.note_id FROM notebooks.note_attachments ref WHERE ref.attachment_id = ${params.attachmentId}::uuid)
+        OR (n.cover_kind = 'image'
+          AND n.cover_value = (SELECT a.short_id FROM notebooks.attachments a WHERE a.id = ${params.attachmentId}::uuid))
+      )
   `;
-  return row?.count ?? 0;
+  return row ?? { count: 0, trashed: 0 };
 };
 
 /** Reindex which attachment ids the given note references. Mirrors

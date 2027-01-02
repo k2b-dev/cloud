@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { liveAttachment } from "./live-notes";
 
 /**
  * The key figures of one notebook's attachments for the head of the attachments page, in one bounded statement: the
@@ -27,7 +28,7 @@ export const attachmentFigures = async (params: { notebookId: string; timeZone: 
     ), files AS (
       SELECT a.size_bytes, (a.created_at AT TIME ZONE ${params.timeZone})::date AS day, a.created_at >= since.at AND a.created_at <= ${params.now}::timestamptz AS recent
       FROM notebooks.attachments a, since
-      WHERE a.notebook_id = ${params.notebookId}::uuid
+      WHERE a.notebook_id = ${params.notebookId}::uuid AND ${liveAttachment()}
     )
     SELECT
       ARRAY(

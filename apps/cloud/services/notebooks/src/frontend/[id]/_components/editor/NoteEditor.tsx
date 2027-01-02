@@ -114,6 +114,7 @@ import {
   NAVIGATION_VISIBILITY_EVENT,
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
+import { leavesForTrash } from "../sidebar/trashed-notes";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import type { AttachmentRef } from "./attachments-client";
@@ -1791,15 +1792,26 @@ function EditorInstance(
         return readSavedText(request, attempt + 1);
       }
     };
+    /** Opens the address again, which shows what it holds now. A page that deletes its own note goes elsewhere itself. */
+    const reopenDeleted = () => {
+      if (!leavesForTrash()) void refreshCurrentPath();
+    };
+    const leaveIfDeleted = async () => {
+      const response = await apiClient[":id"].notes[":noteId"].$get({ param: { id: props.notebookId, noteId: props.noteId } });
+      if (response.status === 404 && !documentAbort.signal.aborted && !collabStarted()) reopenDeleted();
+    };
     const onWorkspaceEvent = (raw: Event) => {
       const detail = (raw as CustomEvent<WorkspaceEventDetail>).detail;
       const { event } = detail;
-      if (props.readOnly || collabStarted() || event.notebookId !== props.notebookId) return;
+      if (collabStarted() || event.notebookId !== props.notebookId) return;
       // A note deleted elsewhere before anyone typed here reopens as the server now shows it.
       if (event.type === "note.deleted" && event.noteId === props.noteId) {
-        void refreshCurrentPath();
+        reopenDeleted();
         return;
       }
+      // A note below a deleted one goes with it, without an event of its own.
+      if (event.type === "workspace.invalidated" && event.scopes.includes("permissions")) detail.cover(leaveIfDeleted());
+      if (props.readOnly) return;
       if (event.type === "note.updated") {
         if (event.note.id !== props.noteId) return;
         if (event.note.historyIncomplete) setHistoryIncomplete(true);
@@ -1881,6 +1893,13 @@ function EditorInstance(
       <Show when={storageExhausted() && !syncEnded.ended()}>
         <EditorNotice tone="bad" title={t().storageExhaustedTitle}>
           {t().storageExhaustedDetail}
+        </EditorNotice>
+      </Show>
+      {/* The bar below drops its reason where it has little room. This one must reach whoever was writing, so only the notice
+          says it, and the bar keeps the way on. */}
+      <Show when={syncEnded.ended()?.code === "NOTE_NOT_FOUND"}>
+        <EditorNotice tone="warn" announce title={t().noteNotFound}>
+          {t().noteNotFoundDetail}
         </EditorNotice>
       </Show>
       <Show when={historyIncomplete()}>

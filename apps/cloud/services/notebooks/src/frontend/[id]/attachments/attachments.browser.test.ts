@@ -108,7 +108,7 @@ const open = async (view: View, address: string, options: { sample?: string; per
       });
     }
     const usage = url.pathname.match(/^\/api\/notebooks\/Lager1\/attachments\/(\w+)\/usage$/);
-    if (usage) return route.fulfill({ json: { count: usage[1] === "Att001" ? 2 : 0 } });
+    if (usage) return route.fulfill({ json: usage[1] === "Att001" ? { count: 2, trashed: 1 } : { count: 0, trashed: 0 } });
     const one = url.pathname.match(/^\/api\/notebooks\/Lager1\/attachments\/(\w+)$/);
     if (one && route.request().method() === "DELETE") {
       deleted.push(one[1]!);
@@ -192,7 +192,7 @@ describe("the attachments page on v2", () => {
       await tab.getByRole("button", { name: "Aktionen für Lageplan_Halle_2.pdf" }).click();
       await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
       const question = tab.getByRole("alertdialog");
-      await question.getByText(/2 Notizen/).waitFor();
+      await question.getByText(/wird in 2 Notizen, davon 1 im Papierkorb, verwendet/).waitFor();
       await question.getByRole("button", { name: "Löschen" }).click();
       await tab.waitForFunction(() => document.querySelectorAll(".nb-file").length === 13);
       expect(deleted).toEqual(["Att001"]);
@@ -368,6 +368,93 @@ test("removing the only file on the second page returns to the first page", asyn
     await tab.waitForURL(origin + PATH);
     await row.nth(199).waitFor();
     expect(await row.count()).toBe(200);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the files of a deleted note leave the list and come back with it, and a failed reading says so", async () => {
+  const { context, tab, errors } = await open(wide, PATH);
+  try {
+    const { userId, permission, dateConfig, presentationMode } = notesContext(sampleNotes());
+    const file = (id: string, filename: string) => ({
+      id,
+      kind: "file",
+      filename,
+      notebookId: "Lager1",
+      mimeType: "application/pdf",
+      sizeBytes: 1024,
+      createdBy: null,
+      createdAt: NOTES_NOW,
+      source: null,
+    });
+    const plan = file("Att001", "Lageplan_Halle_2.pdf");
+    const note = file("Att007", "Lieferschein_Brandt_4471.pdf");
+    let attachments: (typeof plan)[] | null = null;
+    await tab.route(`${origin}${PATH}`, (route) => {
+      if (route.request().headers()["x-notebook-listing"] !== "1") return route.fallback();
+      if (!attachments) return route.fulfill({ status: 503 });
+      const figures = {
+        days: [attachments.length],
+        count: attachments.length,
+        bytes: attachments.length * 1024,
+        added: attachments.length,
+      };
+      const listing = {
+        attachments,
+        total: attachments.length,
+        figures,
+        search: "",
+        page: 1,
+        baseHref: PATH,
+        graphBack: PATH,
+        now: NOTES_NOW,
+      };
+      return route.fulfill({
+        json: {
+          userId,
+          permission,
+          dateConfig,
+          presentationMode,
+          notebookId: "Lager1",
+          title: "Anhänge",
+          listing: { kind: "attachments", ...listing },
+        },
+      });
+    });
+    const announce = (event: Record<string, unknown>) =>
+      tab.evaluate(
+        (event) =>
+          window.dispatchEvent(
+            new CustomEvent("notebooks.workspace.event", {
+              detail: {
+                cursor: null,
+                cover: (pending: Promise<void>) => pending.catch(() => undefined),
+                event: { v: 1, notebookId: "Lager1", ...event },
+              },
+            }),
+          ),
+        event,
+      );
+    const names = tab.locator(".nb-filename");
+    const count = tab.locator('[data-k2-part="StatusRow"]');
+    expect(await names.count()).toBe(14);
+
+    await announce({ type: "note.deleted", noteId: "N00000" });
+    const failed = tab.locator('[data-k2-part="Pane"] [data-k2-part="Failed"]');
+    await failed.getByText("Die Anhänge konnten nicht geladen werden.").waitFor();
+    expect(await names.count()).toBe(14);
+    attachments = [note];
+    await failed.getByRole("button").click();
+    await count.getByText(/^1 Anhang/).waitFor();
+    expect(await names.allTextContents()).toEqual(["Lieferschein_Brandt_4471.pdf"]);
+    expect(await failed.count()).toBe(0);
+
+    attachments = [plan, note];
+    await announce({ type: "workspace.invalidated", reason: "bulk", scopes: ["tree", "tags", "references"] });
+    await count.getByText(/^2 Anhänge/).waitFor();
+    expect(await names.allTextContents()).toEqual(["Lageplan_Halle_2.pdf", "Lieferschein_Brandt_4471.pdf"]);
+    expect(errors).toEqual([]);
   } finally {
     await context.close();
   }

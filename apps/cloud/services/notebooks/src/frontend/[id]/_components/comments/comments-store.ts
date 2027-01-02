@@ -84,11 +84,14 @@ export const createCommentsStore = (options: {
     source: () => `${options.notebookId}/${options.noteId}`,
     enabled: options.enabled,
     ...(options.initial ? { initial: { source: `${options.notebookId}/${options.noteId}`, data: options.initial } } : {}),
-    load: async (_source, { abortSignal }) => {
+    load: async (_source, { abortSignal }): Promise<AnnotationProjection> => {
       let projection: AnnotationProjection | undefined;
       let cursor: string | undefined;
       for (let page = 0; page < MAX_PAGES; page++) {
         const response = await route().$get({ param, query: cursor ? { cursor } : {} }, { init: { signal: abortSignal } });
+        const shown = comments.data();
+        // The note is gone: the editor says so, and its comments stay as they were.
+        if (response.status === 404 && shown) return shown;
         if (!response.ok) throw await failure(response, options.failedMessage());
         const next = (await response.json()) as AnnotationProjection;
         // Every page answers for the same text; a page from a newer text starts over with it.

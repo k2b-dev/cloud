@@ -151,18 +151,27 @@ suite("Notebooks note deletion and locking rule", () => {
       try {
         await grant(other, { userId: writer }, "admin");
         const crossed = { id: direct!.id, notebookId: other, permissions: testPermissions(writer) };
-        expect(await notebooksService.note.remove(crossed)).toMatchObject({ ok: false, error: { status: 404 } });
+        expect(await notebooksService.note.trash.put({ ...crossed, actor: { kind: "user", id: writer } })).toMatchObject({
+          ok: false,
+          error: { status: 404 },
+        });
         expect(await notebooksService.note.lock(crossed)).toMatchObject({ ok: false, status: 404 });
       } finally {
         await sql`DELETE FROM notebooks.notebooks WHERE id=${other}::uuid`;
       }
-      const denied = await notebooksService.note.remove({ id: direct!.id, notebookId: notebook.id, permissions: testPermissions(writer) });
+      const denied = await notebooksService.note.trash.put({
+        id: direct!.id,
+        notebookId: notebook.id,
+        permissions: testPermissions(writer),
+        actor: { kind: "user", id: writer },
+      });
       expect(denied.ok ? null : denied.error.code).toBe(NOTE_DELETE_ADMIN_ONLY);
       // Below write permission the answer is plain access denied, not the admin-only rule.
-      const readOnly = await notebooksService.note.remove({
+      const readOnly = await notebooksService.note.trash.put({
         id: direct!.id,
         notebookId: notebook.id,
         permissions: testPermissions(reader),
+        actor: { kind: "user", id: reader },
       });
       expect(readOnly.ok ? null : readOnly.error.code).toBe("FORBIDDEN");
       expect(await notebooksService.note.get({ id: direct!.id })).not.toBeNull();
@@ -184,7 +193,14 @@ suite("Notebooks note deletion and locking rule", () => {
         true,
       );
       expect(
-        (await notebooksService.note.remove({ id: direct!.id, notebookId: notebook.id, permissions: testPermissions(admin) })).ok,
+        (
+          await notebooksService.note.trash.put({
+            id: direct!.id,
+            notebookId: notebook.id,
+            permissions: testPermissions(admin),
+            actor: { kind: "user", id: admin },
+          })
+        ).ok,
       ).toBe(true);
 
       // Switching back restores deleting and locking for writers.

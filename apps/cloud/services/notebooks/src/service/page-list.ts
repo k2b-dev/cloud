@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern } from "@k2b/cloud/services";
 import type { SQL } from "bun";
+import { liveNotes } from "./live-notes";
 import { buildPreview } from "./tags";
 
 /**
@@ -64,7 +65,7 @@ const readPage = async (params: PageListParams) => {
   const query = params.search?.trim().toLowerCase();
   const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   const source =
-    params.favorite === true ? sql`notebooks.note_favorites f JOIN notebooks.notes n ON n.id = f.note_id` : sql`notebooks.notes n`;
+    params.favorite === true ? sql`notebooks.note_favorites f JOIN ${liveNotes()} n ON n.id = f.note_id` : sql`${liveNotes()} n`;
   const condition = sql`WHERE n.notebook_id = ${params.notebookId}::uuid
     ${params.favorite === true ? sql`AND f.user_id = ${params.userId}::uuid AND f.notebook_id = n.notebook_id` : sql``}
     ${
@@ -134,7 +135,7 @@ const readPage = async (params: PageListParams) => {
     )
     SELECT n.short_id, n.title, n.content_md, n.created_at, n.updated_at, n.locked_at, n.icon,
       parent.short_id AS parent_short_id,
-      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children,
+      EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = n.id) AS has_children,
       ${params.sort === "attachments" ? sql`page.sort_key` : files} AS attachment_count,
       ARRAY(SELECT nt.tag FROM notebooks.note_tags nt WHERE nt.note_id = n.id ORDER BY nt.tag) AS tags,
       (
@@ -162,8 +163,8 @@ const readPage = async (params: PageListParams) => {
         ) editor
         WHERE editor.name IS NOT NULL
       ) AS editors
-    FROM page JOIN notebooks.notes n ON n.id=page.id
-    LEFT JOIN notebooks.notes parent ON parent.id = n.parent_id
+    FROM page JOIN ${liveNotes()} n ON n.id=page.id
+    LEFT JOIN ${liveNotes()} parent ON parent.id = n.parent_id
     ORDER BY ${order}
   `;
   const countRows = async () => {

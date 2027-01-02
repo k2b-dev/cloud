@@ -74,7 +74,9 @@ Editors and managers can open **Attachments** and filter by images, PDFs,
 or spreadsheets. Search by file name or by the title of a note that uses
 the file. Select a file to preview it. The link underneath opens the most
 recently changed matching note. Use the file menu to download, save, copy
-as Markdown, or delete an attachment.
+as Markdown, or delete an attachment. Deleting asks first and names how many
+notes use the file and how many of them are in the trash. A note in the trash
+loses the file too, so it comes back without it.
 
 Switching between the two lists keeps your place in the unfiltered sidebar.
 If you searched in the sidebar, the switch clears that search. If loading
@@ -433,15 +435,50 @@ For older page discussions, see [comment tools](/en/apps/notebooks/automation#au
 **Links** shows connections between pages. Above 500 notes it shows the
 neighborhood of the open note and says so.
 
+## Delete and restore a note
+
+**Delete** in a note's menu moves the note and all notes below it to the trash
+of the notebook. The message that follows offers **Undo**. If the deleted note
+was open, the note above it opens, or the notebook's overview.
+
+With Edit access, **Trash** at the bottom of the sidebar shows how many notes
+are in it. It lists who deleted a note, when, and when it will be gone. Select
+a note to read it; you cannot change it there.
+
+- **Restore** puts the note and the notes below it back in the old place. If
+  the note above it is gone or also in the trash, the restored note goes to the
+  top level, and the message says so.
+- **Delete for good** asks first. Nobody can bring the note back after that.
+- After 30 days, Cloud deletes the note for good.
+
+Whoever may delete a note may also restore it and delete it for good. People
+with View access cannot open the trash. If they follow a link to a deleted
+note, the page says **In the trash**.
+
+While a note is in the trash, it is missing from the tree, search, lists, Book,
+exports, the command line, and Assistant. Open links to it and to its files stop
+working and work again after you restore it. If someone else deletes the note
+you are writing in, the page says so and accepts no more text. What you typed
+before is in the trash with the note.
+
+If the note is the home page of the notebook, the notebook has no home page
+meanwhile. Restoring the note brings the home page back, unless somebody changed
+that setting in between.
+
+Files stay in the notebook under **Attachments**, also after a note is deleted
+for good. Deleting a whole notebook does not use the trash and cannot be undone.
+
 ## Reserve deleting and locking notes for admins
 
-Deleting or permanently locking a note cannot be undone. By default, Edit
-access permits both. A manager can choose **Admins only** for **Who can delete
-and lock notes** under **Settings → Sharing → Access**. It saves immediately.
-Others keep editing, but their Delete and Lock actions are disabled with a reason.
+Permanently locking a note cannot be undone. A deleted note can be restored for
+30 days. By default, Edit access permits both. A manager can choose
+**Admins only** for **Who can delete and lock notes** under
+**Settings → Sharing → Access**. It saves immediately. Others keep editing, but
+their Delete and Lock actions are disabled with a reason.
 A locked note's saved versions remain readable but cannot be restored into it.
 
-Use saved versions to recover earlier text before deleting or locking.
+The same rule decides who restores a note from the trash or deletes it there
+for good. Use saved versions to recover earlier text before locking.
 Restricting deletion does not prevent writers from removing text inside a note.
 
 ### Recover an earlier version
@@ -604,6 +641,7 @@ from the middle of a body word does not match.
 | A note cannot be edited | Check whether it is locked and whether you have Edit access. A permanent lock cannot be removed. |
 | Pending text or a save failure | Keep the tab open and use **Retry saving**. Copy your text before discarding device changes. **Edit in this tab only** loses unsent text when the tab closes. |
 | Incomplete-history warning | Contact an administrator and compare the preserved version or backups before relying on the recovered text. Editing does not clear the warning; downloads retain it. |
+| A note is gone | Look in **Trash** at the bottom of the sidebar. It keeps deleted notes for 30 days. Without Edit access, ask an editor to restore the note. |
 | A query shows old data | Queries read saved notes. Wait for the source note to save, then reload the protected editor. |
 | A PDF is unavailable | Ask the operator to check the optional PDF renderer in deployment requirements. Markdown download remains available. |
 | Delete or Lock is disabled | A manager may have reserved these actions for admins. Ask an admin; do not empty the note to work around the rule. |

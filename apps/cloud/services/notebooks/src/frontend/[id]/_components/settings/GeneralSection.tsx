@@ -115,7 +115,8 @@ export function GeneralSection(props: {
             name: name().trim(),
             description: description().trim() || null,
             icon: icon().trim() || null,
-            homepageNoteId: homepageNoteId() || null,
+            // A home page in the trash counts as none here. Only a choice of its own replaces it.
+            ...(homepageNoteId() === base().homepageNoteId ? {} : { homepageNoteId: homepageNoteId() || null }),
             defaultNoteTitleTemplate: defaultNoteTitleTemplate(),
           },
         },

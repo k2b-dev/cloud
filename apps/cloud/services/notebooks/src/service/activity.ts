@@ -18,6 +18,8 @@ export {
   type NotebookActivityActor,
 } from "../lib/activity-actions";
 
+import { liveNotes } from "./live-notes";
+
 export type NotebookActivityEvent = {
   id: string;
   notebook: {
@@ -231,7 +233,7 @@ export const list = async (params: {
       activity.last_occurred_at::text AS cursor_at
     FROM notebooks.activity_events activity
     JOIN notebooks.notebooks notebook ON notebook.id = activity.notebook_id
-    LEFT JOIN notebooks.notes note ON note.id = activity.note_id
+    LEFT JOIN ${liveNotes()} note ON note.id = activity.note_id
     LEFT JOIN auth.users actor_user ON activity.actor_kind = 'user' AND actor_user.id = activity.actor_id
     LEFT JOIN auth.service_accounts actor_service
       ON activity.actor_kind = 'service_account' AND actor_service.id = activity.actor_id
@@ -328,7 +330,7 @@ export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteA
     WITH authors AS (
       SELECT 'creator' AS role, COALESCE(creation.actor_kind, 'user') AS actor_kind,
         CASE WHEN creation.actor_kind IS NOT NULL THEN creation.actor_id ELSE note.created_by END AS actor_id
-      FROM notebooks.notes note
+      FROM ${liveNotes()} note
       LEFT JOIN LATERAL (
         SELECT actor_kind, actor_id FROM notebooks.activity_events
         WHERE note_id = note.id AND action = 'note.created'

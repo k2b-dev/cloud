@@ -209,7 +209,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           .catch(() => null)
       : null,
     readsBook ? loadBookNavigation(notebook, selectedInternalId, locale) : EMPTY_NAVIGATION,
-    readsBook ? EMPTY_NAVIGATION : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId }),
+    readsBook
+      ? EMPTY_NAVIGATION
+      : notebooksService.note.sidebar.tree({ ...sidebarScope, selectedNoteId: selectedInternalId, showsTrash: canWrite }),
     readsBook ? null : loadFirstListPage(notebookId, user.id, sidebarFilter),
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
@@ -505,6 +507,7 @@ export const loadSidebarWithoutNote = async (params: {
   locale: string;
   filter: SidebarFilter;
   permissions: NotebookPermissions;
+  canWrite: boolean;
 }) => {
   const [sidebarTree, sidebarList, pageTemplates] = await Promise.all([
     notebooksService.note.sidebar.tree({
@@ -513,6 +516,7 @@ export const loadSidebarWithoutNote = async (params: {
       locale: params.locale,
       homepageId: params.notebook.homepageNoteId,
       selectedNoteId: null,
+      showsTrash: params.canWrite,
     }),
     loadFirstListPage(params.notebook.id, params.userId, params.filter),
     notebooksService.pageTemplate.list({ notebookId: params.notebook.id, permissions: params.permissions, locale: params.locale }),

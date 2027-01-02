@@ -42,6 +42,8 @@ const actions = {
   handleLock: async (target: SidebarNote) => {
     locked.push(target.id);
   },
+  showTrashNotice: () => undefined,
+  rememberRestored: () => undefined,
   loading: () => false,
 } satisfies ReturnType<typeof useNoteActions>;
 

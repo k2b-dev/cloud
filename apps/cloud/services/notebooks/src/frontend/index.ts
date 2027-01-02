@@ -5,6 +5,7 @@ import notebookAttachmentsPage from "./[id]/attachments/page";
 import notebookNotesPage from "./[id]/notes/page";
 import notebookDetailPage from "./[id]/page";
 import notebookTagPage from "./[id]/tags/[tag]/page";
+import notebookTrashPage from "./[id]/trash/page";
 import notebooksAdminPage from "./admin";
 import notebooksPage from "./page";
 
@@ -24,4 +25,5 @@ export default new Hono<AuthContext>()
   .get("/:id/notes/:noteId", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notebookDetailPage)
   .get("/:id/notes", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notebookNotesPage)
   .get("/:id/attachments", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notebookAttachmentsPage)
+  .get("/:id/trash", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notebookTrashPage)
   .get("/:id/tags/:tag", auth.requireRole("authenticated", ssr.access), auth.requireUser(ssr.access), ...notebookTagPage);

@@ -130,6 +130,7 @@ export default ssr<AuthContext>(async (c) => {
     locale: getLocale(c),
     filter: sidebarFilter,
     permissions,
+    canWrite: true,
   });
   const ctx = listingContext({
     notebook: publicNotebook,

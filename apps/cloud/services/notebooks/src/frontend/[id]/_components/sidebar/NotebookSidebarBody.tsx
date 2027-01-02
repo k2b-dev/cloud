@@ -10,14 +10,14 @@ import { SidebarFailure, SidebarListFeedback } from "./SidebarFeedback";
 
 /**
  * The notebook sidebar's content on a wide screen: switcher, search and new note, the views (All notes,
- * Tags, Links, Attachments), the note tree or the filtered list, and Settings at its foot. The v1 sidebar frames it in
+ * Tags, Links, Attachments), the note tree or the filtered list, and the trash and Settings at its foot. The v1 sidebar frames it in
  * `AppWorkspace.Sidebar`; the v2 workspace puts it in its `sidebar` slot until v2 has a tree (k2b-ui gap: Nav tree).
  * Its own frame keeps the v2 Nav's gutter there, so nothing touches the sidebar's edge (app.css
  * `.notebook-sidebar-frame`).
  */
 export default function NotebookSidebarBody(props: {
   sidebar: ReturnType<typeof useNotebookSidebar>;
-  current?: "attachments" | "graph" | "notes";
+  current?: "attachments" | "graph" | "notes" | "trash";
 }) {
   const {
     t,
@@ -26,7 +26,9 @@ export default function NotebookSidebarBody(props: {
     list,
     titleOf,
     tags,
+    noteCount,
     attachmentCount,
+    trashCount,
     pageTemplates,
     treeSort,
     treeSortOptions,
@@ -34,6 +36,7 @@ export default function NotebookSidebarBody(props: {
     canWrite,
     orderable,
     attachmentsHref,
+    trashHref,
     notesHref,
     graphHref,
     currentNoteId,
@@ -89,7 +92,7 @@ export default function NotebookSidebarBody(props: {
             navigation={props.sidebar.onListingNavigate ? "enhanced" : "document"}
             onNavigate={props.sidebar.onListingNavigate}
             active={props.current === "notes"}
-            meta={tree.total() > 0 ? count(tree.total()) : undefined}
+            meta={noteCount() > 0 ? count(noteCount()) : undefined}
           >
             {t().allNotes}
           </AppWorkspace.SidebarItem>
@@ -251,6 +254,16 @@ export default function NotebookSidebarBody(props: {
       </AppWorkspace.SidebarBody>
 
       <AppWorkspace.SidebarFooter class="notebook-sidebar-foot">
+        <Show when={canWrite}>
+          <AppWorkspace.SidebarItem
+            icon="ti ti-trash"
+            href={trashHref()}
+            active={props.current === "trash"}
+            meta={trashCount() > 0 ? count(trashCount()) : undefined}
+          >
+            {t().trash}
+          </AppWorkspace.SidebarItem>
+        </Show>
         <AppWorkspace.SidebarItem icon="ti ti-settings" onClick={() => void openSettings()}>
           {t().settings}
         </AppWorkspace.SidebarItem>

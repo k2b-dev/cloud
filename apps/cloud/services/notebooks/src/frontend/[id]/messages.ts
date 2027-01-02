@@ -93,8 +93,18 @@ export const notebookWorkspaceMessages = i18n.define({
       deleteNote: "Delete note",
       deleteAdminOnly: "Deleting is reserved for admins in this notebook.",
       lockAdminOnly: "Locking is reserved for admins in this notebook.",
-      deleteNoteConfirm: ({ title }: { title: string }) => `Delete “${title}”? This cannot be undone.`,
-      deleteNoteTreeConfirm: ({ title }: { title: string }) => `Delete “${title}” and all its subnotes? This cannot be undone.`,
+      trash: "Trash",
+      noteTrashed: ({ title, subnotes }: { title: string; subnotes: number }) =>
+        subnotes === 0
+          ? `“${title}” is in the trash.`
+          : i18n.plural(subnotes, "en", {
+              one: `“${title}” and 1 subnote are in the trash.`,
+              other: `“${title}” and ${subnotes.toLocaleString("en")} subnotes are in the trash.`,
+            }),
+      noteRestored: ({ title }: { title: string }) => `“${title}” is back in its old place.`,
+      noteRestoredToTop: ({ title }: { title: string }) =>
+        `“${title}” is on the top level now, because the note above it is gone or in the trash.`,
+      failedRestoreNote: "Failed to restore note",
       lockNote: "Lock note",
       lockPermanently: "Lock permanently",
       lockConfirm: ({ title }: { title: string }) =>
@@ -269,8 +279,8 @@ export const notebookWorkspaceMessages = i18n.define({
       attachmentUsageFailed: "Failed to check attachment usage",
       deleteAttachment: "Delete attachment",
       deleteAttachmentConfirm: ({ filename }: { filename: string }) => `Delete “${filename}”?`,
-      deleteReferencedAttachmentConfirm: ({ filename, count }: { filename: string; count: number }) =>
-        `“${filename}” is referenced in ${count} ${i18n.plural(count, "en", { one: "note", other: "notes" })}. Delete anyway? Existing references will become broken links.`,
+      deleteReferencedAttachmentConfirm: ({ filename, count, trashed }: { filename: string; count: number; trashed: number }) =>
+        `“${filename}” is referenced in ${count} ${i18n.plural(count, "en", { one: "note", other: "notes" })}${trashed === 0 ? "" : trashed === count ? " in the trash" : `, ${trashed} of them in the trash`}. Delete anyway? Existing references will become broken links.`,
       delete: "Delete",
       deleteAttachmentFailed: "Failed to delete attachment",
       deleteAttachmentFailedBecause: ({ reason }: { reason: string }) => `Attachment not deleted: ${reason}`,
@@ -352,7 +362,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reconnecting: "Reconnecting...",
       saving: "Saving …",
       noteLocked: "Note locked",
-      noteNotFound: "Note not found",
+      noteNotFound: "This note is in the trash or was deleted",
+      noteNotFoundDetail: "Nobody can write in it any more. The text stays here to copy.",
       accessChanged: "Access changed",
       sessionExpired: "Session expired",
       allChangesSaved: "All changes saved",
@@ -690,8 +701,18 @@ export const notebookWorkspaceMessages = i18n.define({
       deleteNote: "Notiz löschen",
       deleteAdminOnly: "Löschen ist in diesem Notizbuch Admins vorbehalten.",
       lockAdminOnly: "Sperren ist in diesem Notizbuch Admins vorbehalten.",
-      deleteNoteConfirm: ({ title }) => `„${title}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
-      deleteNoteTreeConfirm: ({ title }) => `„${title}“ und alle Unternotizen löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
+      trash: "Papierkorb",
+      noteTrashed: ({ title, subnotes }) =>
+        subnotes === 0
+          ? `„${title}“ liegt im Papierkorb.`
+          : i18n.plural(subnotes, "de", {
+              one: `„${title}“ und 1 Unternotiz liegen im Papierkorb.`,
+              other: `„${title}“ und ${subnotes.toLocaleString("de")} Unternotizen liegen im Papierkorb.`,
+            }),
+      noteRestored: ({ title }) => `„${title}“ liegt wieder am alten Platz.`,
+      noteRestoredToTop: ({ title }) =>
+        `„${title}“ liegt jetzt auf der obersten Ebene, weil die Notiz darüber fehlt oder im Papierkorb liegt.`,
+      failedRestoreNote: "Die Notiz konnte nicht wiederhergestellt werden",
       lockNote: "Notiz sperren",
       lockPermanently: "Endgültig sperren",
       lockConfirm: ({ title }) =>
@@ -850,8 +871,8 @@ export const notebookWorkspaceMessages = i18n.define({
       attachmentUsageFailed: "Die Verwendung des Anhangs konnte nicht geprüft werden",
       deleteAttachment: "Anhang löschen",
       deleteAttachmentConfirm: ({ filename }) => `„${filename}“ löschen?`,
-      deleteReferencedAttachmentConfirm: ({ filename, count }) =>
-        `„${filename}“ wird in ${count} ${i18n.plural(count, "de", { one: "Notiz", other: "Notizen" })} verwendet. Trotzdem löschen? Bestehende Verweise funktionieren anschließend nicht mehr.`,
+      deleteReferencedAttachmentConfirm: ({ filename, count, trashed }) =>
+        `„${filename}“ wird in ${count} ${i18n.plural(count, "de", { one: "Notiz", other: "Notizen" })}${trashed === 0 ? "" : trashed === count ? " im Papierkorb" : `, davon ${trashed} im Papierkorb,`} verwendet. Trotzdem löschen? Bestehende Verweise funktionieren anschließend nicht mehr.`,
       delete: "Löschen",
       deleteAttachmentFailed: "Der Anhang konnte nicht gelöscht werden",
       deleteAttachmentFailedBecause: ({ reason }: { reason: string }) => `Anhang nicht gelöscht: ${reason}`,
@@ -933,7 +954,8 @@ export const notebookWorkspaceMessages = i18n.define({
       reconnecting: "Verbindung wird wiederhergestellt…",
       saving: "Speichert …",
       noteLocked: "Notiz gesperrt",
-      noteNotFound: "Notiz nicht gefunden",
+      noteNotFound: "Diese Notiz liegt im Papierkorb oder wurde gelöscht",
+      noteNotFoundDetail: "Niemand kann mehr darin schreiben. Der Text bleibt hier zum Kopieren stehen.",
       accessChanged: "Zugriff geändert",
       sessionExpired: "Sitzung abgelaufen",
       allChangesSaved: "Alles gespeichert",

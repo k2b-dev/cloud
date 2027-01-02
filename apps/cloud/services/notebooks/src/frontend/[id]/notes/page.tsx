@@ -75,7 +75,15 @@ export default ssr<AuthContext>(async (c) => {
     }),
     paneOnly
       ? null
-      : loadSidebarWithoutNote({ notebook, userId: user.id, sort: settings.treeSort, locale, filter: sidebarFilter, permissions }),
+      : loadSidebarWithoutNote({
+          notebook,
+          userId: user.id,
+          sort: settings.treeSort,
+          locale,
+          filter: sidebarFilter,
+          permissions,
+          canWrite: permission !== "read",
+        }),
   ]);
   const pages = Math.max(1, Math.ceil(list.total / NOTES_PER_PAGE));
   // A deletion or an old link can leave the requested page past the end; open the last page instead.

@@ -37,7 +37,11 @@ export const notebookApiMessages = i18n.define({
       adminRequired: "Admin access required",
       settingUpdated: "Setting updated",
       notebookDeleted: "Notebook deleted",
-      noteDeleted: "Note deleted",
+      noteDeleted: ({ count }: { count: number }) =>
+        i18n.plural(count, "en", { one: "Note moved to the trash", other: `${count} notes moved to the trash` }),
+      noteDeletedForGood: ({ count }: { count: number }) =>
+        i18n.plural(count, "en", { one: "Note deleted for good", other: `${count} notes deleted for good` }),
+      noteTrashedWithParent: "This note was deleted with the note above it. Restore that note, or delete it for good.",
       notesSortedAlphabetically: "Notes sorted alphabetically.",
       noteDeleteAdminOnly: "Deleting notes is reserved for admins in this notebook.",
       noteLockAdminOnly: "Locking notes is reserved for admins in this notebook.",
@@ -119,7 +123,11 @@ export const notebookApiMessages = i18n.define({
       adminRequired: "Administratorrechte erforderlich",
       settingUpdated: "Einstellung aktualisiert",
       notebookDeleted: "Notizbuch gelöscht",
-      noteDeleted: "Notiz gelöscht",
+      noteDeleted: ({ count }) =>
+        i18n.plural(count, "de", { one: "Notiz in den Papierkorb gelegt", other: `${count} Notizen in den Papierkorb gelegt` }),
+      noteDeletedForGood: ({ count }) =>
+        i18n.plural(count, "de", { one: "Notiz endgültig gelöscht", other: `${count} Notizen endgültig gelöscht` }),
+      noteTrashedWithParent: "Diese Notiz wurde mit der Notiz darüber gelöscht. Stelle jene Notiz wieder her oder lösche sie endgültig.",
       notesSortedAlphabetically: "Notizen alphabetisch sortiert.",
       noteDeleteAdminOnly: "Löschen ist in diesem Notizbuch Admins vorbehalten.",
       noteLockAdminOnly: "Sperren ist in diesem Notizbuch Admins vorbehalten.",

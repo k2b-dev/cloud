@@ -74,6 +74,7 @@ import {
   NoteTableActionRequestSchema,
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
+import { TRASH_DAYS } from "@/lib/trash";
 import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
@@ -102,6 +103,7 @@ import {
   toPublicNoteComment,
   toPublicSnapshotLog,
 } from "./public-resources";
+import { trashFailure, trashRoutes } from "./trash";
 import { notebookV as v } from "./validator";
 
 // ==========================
@@ -366,6 +368,7 @@ const NoteListQuerySchema = z.object({
   q: z.string().max(NOTES_SEARCH_MAX).optional(),
   sort: z.enum(["updated", "created", "title", "attachments", "editor"]),
   direction: z.enum(["asc", "desc"]),
+  total: z.literal("yes").optional().describe("Also count all notes that match"),
 });
 const NoteListItemSchema = SidebarNoteSchema.omit({ position: true }).extend({
   favorite: z.boolean(),
@@ -420,7 +423,9 @@ const WorkspaceStateSchema = z.object({
   notebook: NotebookSchema,
   favoriteNoteIds: z.array(ResourceShortIdSchema),
   tags: z.array(TagSummarySchema),
+  noteCount: z.number().int().nonnegative().describe("Notes of the notebook, without those in the trash"),
   attachmentCount: z.number().int().nonnegative(),
+  trashCount: z.number().int().nonnegative().nullable().describe("Notes in the trash; null for people who may only read"),
   pageTemplates: z.array(PageTemplateSchema),
   calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
@@ -608,7 +613,13 @@ const AttachmentSchema = z.object({
   createdAt: z.string(),
 });
 
-const AttachmentUsageSchema = z.object({ count: z.number().int() });
+const AttachmentUsageSchema = z.object({
+  count: z.number().int().describe("Notes that use the attachment, in their text or as their cover, including those in the trash"),
+  trashed: z
+    .number()
+    .int()
+    .describe("How many of them are in the trash. Always 0 without write permission, and then count leaves them out"),
+});
 
 const NotebookSnapshotConfigSchema = z.object({
   enabled: z.boolean(),
@@ -1312,6 +1323,7 @@ const app = new Hono<AuthContext>()
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
   .route("/:id/callouts", calloutRoutes)
+  .route("/:id/trash", trashRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -1683,13 +1695,14 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const userResult = requireUserBackedActor(c);
       if (!userResult.ok) return respond(c, userResult);
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
       const permissions = c.get("notebookPermissions");
-      const [favoriteRows, tags, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
+      const [favoriteRows, tags, counts, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
+        notebooksService.note.trash.counts({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
         notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
         notebooksService.calloutLook.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
@@ -1702,7 +1715,9 @@ const app = new Hono<AuthContext>()
           notebook: toPublicNotebook(notebook!),
           favoriteNoteIds: favoriteRows.map((row) => row.noteId),
           tags,
+          noteCount: counts.notes,
           attachmentCount,
+          trashCount: hasPermission(permission, "write") ? counts.trashed : null,
           pageTemplates: pageTemplates.data,
           calloutLooks: calloutLooks.data,
         }),
@@ -1784,7 +1799,12 @@ const app = new Hono<AuthContext>()
       ...requiresAuth,
       responses: {
         200: jsonResponse(
-          z.object({ page: z.number().int().positive(), items: z.array(NoteListItemSchema), hasMore: z.boolean() }),
+          z.object({
+            page: z.number().int().positive(),
+            items: z.array(NoteListItemSchema),
+            hasMore: z.boolean(),
+            total: z.number().int().nonnegative().optional().describe("All notes that match, only when the request asks for it"),
+          }),
           "Notes table rows",
         ),
         400: jsonResponse(ErrorResponseSchema, "Invalid query"),
@@ -1798,9 +1818,9 @@ const app = new Hono<AuthContext>()
       if (!actor.ok) return respond(c, actor);
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const { page, favorite, q, tag, sort, direction } = c.req.valid("query");
+      const { page, favorite, q, tag, sort, direction, total } = c.req.valid("query");
       const notebookId = notebook!.id;
-      const result = await notebooksService.pages.next({
+      const params = {
         notebookId,
         userId: actor.data.id,
         offset: (page - 1) * NOTES_PER_PAGE,
@@ -1810,11 +1830,18 @@ const app = new Hono<AuthContext>()
         tag: tag ?? null,
         sort,
         direction,
-      });
+      };
+      const counted = total ? await notebooksService.pages.list(params) : null;
+      const result = counted
+        ? { items: counted.items, hasMore: page * NOTES_PER_PAGE < counted.total }
+        : await notebooksService.pages.next(params);
       const items = result.items.map(({ shortId, ...row }) => ({ id: shortId, ...row, favorite: favorite === "yes" }));
       if (favorite === undefined) await markFavorites(notebookId, actor.data.id, items);
       c.header("Cache-Control", "private, no-store");
-      return respond(c, ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore }));
+      return respond(
+        c,
+        ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore, ...(counted ? { total: counted.total } : {}) }),
+      );
     },
   )
   // The notes of a sidebar filter, newest first
@@ -3160,11 +3187,14 @@ const app = new Hono<AuthContext>()
     "/:id/notes/:noteId",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Delete note",
-      description: `Delete a note and all its children. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
+      summary: "Move note to the trash",
+      description: `Move a note and all notes below it to the trash of the notebook. They stay there for ${TRASH_DAYS} days and can be restored. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
       ...requiresAuth,
       responses: {
-        200: jsonResponse(MessageResponseSchema, "Note deleted"),
+        200: jsonResponse(
+          MessageResponseSchema.extend({ notes: z.number().int().positive().describe("Notes moved, the note itself included") }),
+          "Note moved to the trash",
+        ),
         403: jsonResponse(ErrorResponseSchema, `Access denied, or code \`${NOTE_DELETE_ADMIN_ONLY}\` when only admins may delete notes`),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
       },
@@ -3179,11 +3209,14 @@ const app = new Hono<AuthContext>()
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
-      const removed = await notebooksService.note.remove({ id: noteId, notebookId, permissions: c.get("notebookPermissions") });
-      if (!removed.ok && removed.error.code === NOTE_DELETE_ADMIN_ONLY) {
-        return respond(c, fail({ ...removed.error, message: messages(c).noteDeleteAdminOnly }));
-      }
-      return respondMessage(c, Promise.resolve(removed), messages(c).noteDeleted);
+      const deleted = await notebooksService.note.trash.put({
+        id: noteId,
+        notebookId,
+        permissions: c.get("notebookPermissions"),
+        actor: getNotebookActivityActor(c),
+      });
+      if (!deleted.ok) return respond(c, trashFailure(c, deleted.error));
+      return respond(c, ok({ message: messages(c).noteDeleted({ count: deleted.data.notes }), notes: deleted.data.notes }));
     },
   )
 
@@ -4151,11 +4184,11 @@ const appWithAttachments = app
       let notebookId = c.req.param("id")!;
       const attId = c.req.param("attId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
-      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId });
+      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId, trash: hasPermission(permission, "write") });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
 
       const isSafeInline =
@@ -4185,7 +4218,7 @@ const appWithAttachments = app
     "/:id/attachments/:attId/usage",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Count notes referencing an attachment",
+      summary: "Count notes that use an attachment",
       ...requiresAuth,
       responses: {
         200: jsonResponse(AttachmentUsageSchema, "Usage count"),
@@ -4195,13 +4228,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
-      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0 }));
-      const count = await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id });
-      return respond(c, ok({ count }));
+      const trash = hasPermission(permission, "write");
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash });
+      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0, trashed: 0 }));
+      return respond(c, ok(await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id, trash })));
     },
   )
 
@@ -4222,10 +4255,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({
+        shortId: attachmentShortId,
+        trash: hasPermission(permission, "write"),
+      });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       return respond(c, ok(toPublicAttachment(att, notebook!.shortId)));
     },
@@ -4251,7 +4287,7 @@ const appWithAttachments = app
       const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash: true });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       await notebooksService.attachment.remove({ id: att.id });
       return respond(c, ok({ message: messages(c).attachmentDeleted }));

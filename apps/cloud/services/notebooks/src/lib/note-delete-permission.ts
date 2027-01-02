@@ -1,6 +1,7 @@
 /**
  * The notebook permission a person or agent needs to delete or permanently lock notes; `write` keeps the default.
- * Both actions cannot be undone, so one rule covers them.
+ * Both take a note away from everyone else, so one rule covers them. The same rule decides who restores a deleted note
+ * from the trash or deletes it there for good.
  */
 export const NOTE_DELETE_PERMISSIONS = ["write", "admin"] as const;
 

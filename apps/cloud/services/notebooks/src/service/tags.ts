@@ -11,6 +11,7 @@
  */
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern } from "@k2b/cloud/services";
+import { liveNotes } from "./live-notes";
 import { notebookServiceMessages } from "./messages";
 
 /** `(?:^|\s)` ensures we only match `#tag` at line-start or after whitespace,
@@ -68,11 +69,12 @@ export const listForNotebook = async (params: {
   const limit = params.pagination?.limit ?? null;
   const offset = params.pagination?.offset ?? 0;
   const rows = await sql<{ tag: string; count: number }[]>`
-    SELECT tag, COUNT(*)::int AS count
-    FROM notebooks.note_tags
-    WHERE notebook_id = ${params.notebookId}
-    GROUP BY tag
-    ORDER BY count DESC, tag ASC
+    SELECT t.tag, COUNT(*)::int AS count
+    FROM notebooks.note_tags t
+    JOIN ${liveNotes()} n ON n.id = t.note_id
+    WHERE t.notebook_id = ${params.notebookId}
+    GROUP BY t.tag
+    ORDER BY count DESC, t.tag ASC
     LIMIT ${limit}
     OFFSET ${offset}
   `;
@@ -129,7 +131,7 @@ export const listNotesForTag = async (params: {
   const rows = await sql<{ id: string; short_id: string; title: string; content_md: string | null; updated_at: Date | string }[]>`
     SELECT n.id, n.short_id, n.title, n.content_md, n.updated_at
     FROM notebooks.note_tags t
-    JOIN notebooks.notes n ON n.id = t.note_id
+    JOIN ${liveNotes()} n ON n.id = t.note_id
     WHERE t.notebook_id = ${params.notebookId}
       AND t.tag = ${params.tag.toLowerCase()}
       AND (
@@ -145,7 +147,7 @@ export const listNotesForTag = async (params: {
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(*)::int AS count
     FROM notebooks.note_tags t
-    JOIN notebooks.notes n ON n.id = t.note_id
+    JOIN ${liveNotes()} n ON n.id = t.note_id
     WHERE t.notebook_id = ${params.notebookId}
       AND t.tag = ${params.tag.toLowerCase()}
       AND (
@@ -170,9 +172,10 @@ export const listNotesForTag = async (params: {
 /** Total distinct tags in a notebook — gates the sidebar "Tags" link. */
 export const count = async (params: { notebookId: string }): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(DISTINCT tag)::int AS count
-    FROM notebooks.note_tags
-    WHERE notebook_id = ${params.notebookId}
+    SELECT COUNT(DISTINCT t.tag)::int AS count
+    FROM notebooks.note_tags t
+    JOIN ${liveNotes()} n ON n.id = t.note_id
+    WHERE t.notebook_id = ${params.notebookId}
   `;
   return row?.count ?? 0;
 };

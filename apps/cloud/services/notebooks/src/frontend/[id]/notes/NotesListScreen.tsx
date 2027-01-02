@@ -21,7 +21,7 @@ import {
   Tabs,
   VirtualTableBody,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "../../../lib/notes-list";
 import { isPresentationMode } from "../../../lib/presentation-mode";
@@ -33,12 +33,13 @@ import { buildNoteUrl } from "../../params";
 import { NoteSymbolGlyph } from "../_components/look/NoteLook";
 import type { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
-import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
+import { changesNoteSet, WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notesListMessages } from "./messages";
 import { type NotesState, notesHref, notesListPath, notesQuery, notesViews } from "./query";
 
 type NoteRow = PageListEntry & { favorite?: boolean };
-type NotePage = { page: number; items: NoteRow[]; hasMore: boolean };
+/** The first page also knows how many notes match, and when it was read. */
+type NotePage = { page: number; items: NoteRow[]; hasMore: boolean; first?: { total: number; now: string } };
 
 export type NotesListScreenProps = {
   kind: "notes";
@@ -97,16 +98,6 @@ export default function NotesListScreen(
   const query = createMemo(() => notesQuery(locale(), sidebar.tags()));
   const state = () => props.state;
   const [ignored, setIgnored] = createSignal(props.ignored);
-  // A note deleted from its menu here, or by someone else, leaves the list at once; the rest stays as the page showed it.
-  const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
-  onMount(() => {
-    const onEvent = (event: Event) => {
-      const change = (event as CustomEvent<WorkspaceEventDetail>).detail.event;
-      if (change.notebookId === notebookId() && change.type === "note.deleted") setGone((ids) => new Set([...ids, change.noteId]));
-    };
-    window.addEventListener(WORKSPACE_EVENT, onEvent);
-    onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onEvent));
-  });
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   // The sidebar beside this list keeps its own filter while the list's search, filters and order change.
   const href = (next: NotesState, page = 1) =>
@@ -124,7 +115,23 @@ export default function NotesListScreen(
     source,
     initial: {
       source: source(),
-      pages: [{ page: props.page, items: props.items, hasMore: props.page < NOTES_PAGE_MAX && props.page * NOTES_PER_PAGE < props.total }],
+      pages: [
+        {
+          page: props.page,
+          items: props.items,
+          hasMore: props.page < NOTES_PAGE_MAX && props.page * NOTES_PER_PAGE < props.total,
+          first: { total: props.total, now: props.now },
+        },
+      ],
+    },
+    // A deletion and a restore, here or by someone else, read the loaded rows again. Other changes leave them as they are.
+    subscribe: ({ invalidate }) => {
+      const onEvent = (raw: Event) => {
+        const { event, cover } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
+        if (event.notebookId === notebookId() && changesNoteSet(event)) cover(invalidate());
+      };
+      window.addEventListener(WORKSPACE_EVENT, onEvent);
+      return () => window.removeEventListener(WORKSPACE_EVENT, onEvent);
     },
     getNextCursor: (last) => (last.hasMore ? last.page + 1 : null),
     loadPage: async (_source, { cursor, abortSignal }) => {
@@ -141,6 +148,7 @@ export default function NotesListScreen(
               ...(filters.favorite === undefined ? {} : { favorite: filters.favorite ? "yes" : "no" }),
               ...(filters.tag ? { tag: filters.tag } : {}),
               ...(search ? { q: search } : {}),
+              ...(cursor === undefined ? { total: "yes" } : {}),
             },
           },
           { init: { signal: abortSignal } },
@@ -148,11 +156,16 @@ export default function NotesListScreen(
         if (!response.ok) throw new Error(t().moreFailed);
         const result = await response.json();
         if (result.page !== page) throw new Error(t().moreFailed);
-        return { items: result.items.map(({ id, ...note }): NoteRow => ({ ...note, shortId: id })), hasMore: result.hasMore };
+        return {
+          items: result.items.map(({ id, ...note }): NoteRow => ({ ...note, shortId: id })),
+          hasMore: result.hasMore,
+          total: result.total,
+        };
       };
       // A note that left the list moved the later ones up, so the first of them now stand at the end of the page before.
       const [moved, next] = await Promise.all([page > props.page && left() > 0 ? read(page - 1) : undefined, read(page)]);
-      return { page, items: [...(moved?.items ?? []), ...next.items], hasMore: next.hasMore };
+      const first = next.total === undefined ? undefined : { total: next.total, now: new Date().toISOString() };
+      return { page, items: [...(moved?.items ?? []), ...next.items], hasMore: next.hasMore, first };
     },
   });
   /** A star taken away or given here can leave the filter this list was read with. */
@@ -166,9 +179,12 @@ export default function NotesListScreen(
     for (const page of pages.pages()) for (const note of page.items) if (!notes.has(note.shortId)) notes.set(note.shortId, note);
     return [...notes.values()];
   });
-  const rows = createMemo(() => loaded().filter((note) => !gone().has(note.shortId) && !leftFilter(note)));
+  const rows = createMemo(() => loaded().filter((note) => !leftFilter(note)));
   const left = () => loaded().length - rows().length;
-  const total = () => props.total - left();
+  const first = () => pages.pages()[0]?.first ?? props;
+  const total = () => first().total - left();
+  /** Whether the last failure was that of further rows, not of reading the shown ones again. */
+  const moreFailed = createMemo<boolean>((failed) => pages.loadingMore() || (!!pages.error() && failed), false);
   const column = (field: NotesState["sort"]["field"], label: string) => {
     const active = () => state().sort.field === field;
     const ascending = () => state().sort.direction === "asc";
@@ -189,7 +205,7 @@ export default function NotesListScreen(
   const change = (next: NotesState) => {
     void showChanges(href(next));
   };
-  const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
+  const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: first().now });
   /** The tag is the only condition: an old link, or a tag that left its last note, and no other filter is to blame. */
   const onlyTag = () => Boolean(state().filters.tag) && !state().search && state().filters.favorite === undefined;
   /** The search is the only condition: the way out clears it, and no filter goes with it. */
@@ -431,7 +447,10 @@ export default function NotesListScreen(
                 </Show>
               }
             >
-              <Failed text={t().moreFailed} onRetry={() => void pages.loadMore()} />
+              <Failed
+                text={moreFailed() ? t().moreFailed : sidebar.t().notesNotLoaded}
+                onRetry={() => void (moreFailed() ? pages.loadMore() : pages.refresh())}
+              />
             </Show>
           </div>
         </Canvas>

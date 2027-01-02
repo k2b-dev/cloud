@@ -110,6 +110,13 @@ export const migrate = async (): Promise<void> => {
     cover_value: "TEXT",
     app_event_pending_since: "TIMESTAMPTZ",
     app_event_changed_at: "TIMESTAMPTZ",
+    // The trash (service/trash.ts). Empty for every note outside it. The note a person deleted is the root of the notes
+    // that went with it; only the root remembers the note it stood below.
+    trashed_at: "TIMESTAMPTZ",
+    trashed_by_kind: "TEXT",
+    trashed_by_id: "UUID",
+    trash_root_id: "UUID",
+    trash_parent_id: "UUID",
     // The native search projection remains available without the optional BM25 ranker.
     search_document: `tsvector GENERATED ALWAYS AS (
       setweight(to_tsvector('simple', COALESCE(title, '')), 'A') ||
@@ -156,6 +163,8 @@ export const migrate = async (): Promise<void> => {
     { name: "idx_notes_created", definition: "(created_at, id)" },
     { name: "idx_notes_search_document", definition: "USING GIN(search_document)" },
     { name: "idx_notes_app_event_pending", definition: "(app_event_pending_since, id) WHERE app_event_pending_since IS NOT NULL" },
+    { name: "idx_notes_trash", definition: "(notebook_id, trashed_at, id) WHERE trashed_at IS NOT NULL" },
+    { name: "idx_notes_trash_root", definition: "(trash_root_id) WHERE trashed_at IS NOT NULL" },
   ]);
 
   // pg_textsearch is an optional ranking accelerator. Production operators

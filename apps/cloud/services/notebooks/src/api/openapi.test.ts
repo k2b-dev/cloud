@@ -81,7 +81,7 @@ test("a notebook created from a template documents the same fields as every othe
 test("the notes table documents the continuation and the public row fields", async () => {
   const spec = (await generateSpecs(app)) as Spec;
   const response = responseSchema(spec, "/{id}/note-list");
-  expect(Object.keys(response?.properties ?? {}).sort()).toEqual(["hasMore", "items", "page"]);
+  expect(Object.keys(response?.properties ?? {}).sort()).toEqual(["hasMore", "items", "page", "total"]);
   const item = response?.properties?.items?.items;
   const row = item?.$ref ? spec.components?.schemas?.[item.$ref.split("/").at(-1)!] : item;
   expect(Object.keys(row?.properties ?? {}).sort()).toEqual([

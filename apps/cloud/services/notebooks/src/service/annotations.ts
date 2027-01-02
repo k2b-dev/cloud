@@ -35,6 +35,7 @@ import { capabilityPermissions, type NotebookPermissions, notebookGrant } from "
 
 import * as activity from "./activity";
 import { COMMENT_MUTATION_WINDOW_MS } from "./comments";
+import { liveNotes } from "./live-notes";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as workspaceEvents from "./workspace-events";
@@ -456,7 +457,7 @@ export const readResource = async (id: string, context: AnnotationContext) => {
   if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
   const [row] = await sql<
     { short_id: string }[]
-  >`SELECT note.short_id FROM notebooks.annotations annotation JOIN notebooks.notes note ON note.id = annotation.note_id WHERE annotation.id = ${id}::uuid`;
+  >`SELECT note.short_id FROM notebooks.annotations annotation JOIN ${liveNotes()} note ON note.id = annotation.note_id WHERE annotation.id = ${id}::uuid`;
   return row ? read(row.short_id, id, context) : notFound(context);
 };
 const changed = async (note: notes.Note, tx: TransactionSQL) => {
