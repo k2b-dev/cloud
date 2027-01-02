@@ -160,7 +160,6 @@ export default function SettingsScreen(props: SettingsScreenProps) {
           <Pane
             detail
             // an open alert is a record whose head scrolls away; a new one has no record yet and keeps its bar
-            headScrolls={Boolean(selected())}
             label={selected()?.name ?? t().addWebhook}
             back={{ label: t().alerts, href: ALERTS_PATH }}
             head={

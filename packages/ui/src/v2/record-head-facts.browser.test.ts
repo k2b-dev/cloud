@@ -8,11 +8,10 @@ import type {} from "../../test/v2-record-head-facts.client";
 import { measureV2Layout } from "./testing";
 
 // A record's head shows every fact it is given (test/v2-record-head-facts.client.tsx): five as Mail's reader has them
-// wrap to a second line on a wide screen and stand two by two with a third row on the phone. Before, the head cut
-// after four without a word, and Mail's "Liest mit" was gone. Every value stands on the face line, so a face or a
-// control never changes a row's height. The page loads Onest and the icon font: where the line folds depends on the
-// widths of the words, and the engines' fallback fonts differ by 30 px. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light
-// pictures.
+// stand in the white row under the head and wrap where the row ends. Once the head cut after four without a word, and
+// Mail's "Liest mit" was gone. Every value stands on the face line, so a face or a control never changes a row's height.
+// The page loads Onest and the icon font: where the row wraps depends on the widths of the words, and the engines'
+// fallback fonts differ by 30 px. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light pictures.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -58,7 +57,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, searc
 
 const facts = (page: Page) =>
   page.evaluate(() => {
-    const head = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')!;
+    const head = document.querySelector<HTMLElement>(".k2-pane[data-detail] .k2-ohead-more")!;
     const room = head.getBoundingClientRect();
     const boxes = [...head.querySelectorAll<HTMLElement>(".k2-ohead-fact")].map((fact) => ({
       label: fact.querySelector("dt")!.textContent,
@@ -78,9 +77,7 @@ const facts = (page: Page) =>
             two.box.top < one.box.bottom - 0.5,
         ),
     );
-    const rows = [...new Set(boxes.map((fact) => Math.round(fact.box.top)))].map(
-      (top) => boxes.filter((fact) => Math.round(fact.box.top) === top).length,
-    );
+    const rows = new Set(boxes.map((fact) => Math.round(fact.box.top))).size;
     return {
       labels: boxes.filter((fact) => fact.shown).map((fact) => fact.label),
       whole: boxes.every((fact) => fact.whole),
@@ -92,35 +89,30 @@ const facts = (page: Page) =>
     };
   });
 
-/** Where the column's content starts, and the head's height. */
+/** Where the column's content starts, and the height of the white row. */
 const place = (page: Page) =>
   page.evaluate(() => {
     const pane = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail]')!;
-    const head = pane.querySelector<HTMLElement>('[data-k2-part="RecordHead"]')!.getBoundingClientRect();
+    const row = pane.querySelector<HTMLElement>(".k2-ohead-more")!.getBoundingClientRect();
     const first = pane.querySelector<HTMLElement>(".k2-scroll > :not([data-slot='head'])")!.getBoundingClientRect();
-    return { head: Math.round(head.height), content: Math.round(first.top) };
+    return { row: Math.round(row.height), content: Math.round(first.top) };
   });
 
 for (const width of [320, 390, 1440])
-  test(`${width} px: every fact and the timestamp fit, including the text inside each chip`, async () => {
+  test(`${width} px: every fact and the quiet line stand whole, including the text inside each chip`, async () => {
     await withPage(
       width,
       async (page) => {
-        const head = page.locator(".k2-ohead");
+        const head = page.locator(".k2-pane[data-detail]");
         const chips = head.locator(".k2-ohead-fact .k2-chip-text");
         expect(await chips.count()).toBe(3);
         for (const chip of await chips.all()) {
           expect(await chip.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
         }
-        const meta = head.locator(".k2-ohead-meta");
-        expect(
-          await meta.evaluate((el) => {
-            const range = document.createRange();
-            range.selectNodeContents(el);
-            const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-            return el.scrollWidth <= el.clientWidth && lines.size > 1;
-          }),
-        ).toBe(true);
+        // the quiet line stands on one line: cut, its words are in its tooltip, and on the phone whole in the white row
+        const meta = await head.locator(".k2-ohead-meta").evaluate((el) => ({ text: el.textContent, title: (el as HTMLElement).title }));
+        expect(meta.title).toBe(meta.text!);
+        if (width < 1024) expect(await head.locator(".k2-ohead-whole > span").innerText()).toBe(meta.text!);
         const amounts = head.locator('.k2-chip[data-kind="amount"]');
         expect(await amounts.count()).toBe(2);
         for (const amount of await amounts.all()) {
@@ -144,57 +136,35 @@ for (const width of [320, 390, 1440])
 
 const all = ["Stand", "Zuständig", "Verknüpft", "Tags", "Liest mit"];
 
-test("1440 px: five facts all show, the fifth wraps to a second line, none overlaps or leaves the head", async () => {
-  await withPage(1440, async (page) => {
-    const found = await facts(page);
-    expect(found).toEqual({ labels: all, whole: true, inside: true, overlaps: false, rows: [4, 1] });
-    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-    if (shots) await page.screenshot({ path: `${shots}/record-head-five-light-1440.png` });
-  });
-});
-
-test("390 px: five facts stand two by two with a third row, all whole", async () => {
-  await withPage(390, async (page) => {
-    const found = await facts(page);
-    expect(found).toEqual({ labels: all, whole: true, inside: true, overlaps: false, rows: [2, 2, 1] });
-    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-    if (shots) await page.screenshot({ path: `${shots}/record-head-five-light-390.png` });
-  });
-});
-
-// A fact that wraps to a row of its own grows the head by exactly that row: its label (16 px), 3 px to its value, the
-// value's face line (24 px) and the rows' gap (12 px), 55 px, and what follows moves by as much. An app whose fact comes
-// and goes while the page is open keeps it in place (with a quiet value) where that row would move its content.
 for (const width of [1440, 390])
-  test(`${width} px: a fact that wraps and comes and goes moves what follows by its row of 55 px, no more`, async () => {
+  test(`${width} px: five facts all show in the white row, whole, none over another`, async () => {
+    await withPage(width, async (page) => {
+      const { rows, ...found } = await facts(page);
+      expect(found).toEqual({ labels: all, whole: true, inside: true, overlaps: false });
+      expect(rows).toBeGreaterThan(1);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      if (shots) await page.screenshot({ path: `${shots}/record-head-five-light-${width}.png` });
+    });
+  });
+
+// A fact that wraps to a line of its own grows the white row by exactly that line: the value's face line (24 px) and the
+// gap of the lines (4 px, 2 px on the phone), and what follows moves by as much. An app whose fact comes and goes while
+// the page is open keeps it in place (with a quiet value) where that line would move its content.
+for (const width of [1440, 390])
+  test(`${width} px: a fact that wraps and comes and goes moves what follows by its line, no more`, async () => {
     await withPage(width, async (page) => {
       const five = await place(page);
+      const lines = (await facts(page)).rows;
       await page.evaluate(() => window.__reading?.(false));
       await settled(page);
       const four = await place(page);
       expect((await facts(page)).labels).toEqual(all.slice(0, 4));
-      expect(five.head - four.head).toBe(55);
-      expect(five.content - four.content).toBe(55);
+      const way = (lines - (await facts(page)).rows) * (width < 1024 ? 26 : 28);
+      expect({ row: five.row - four.row, content: five.content - four.content }).toEqual({ row: way, content: way });
       await page.evaluate(() => window.__reading?.(true));
       await settled(page);
       expect(await place(page)).toEqual(five);
     });
-  });
-
-/** Each value's box by its row, and whether what stands in it (a face, a control) stays inside it. */
-const values = (page: Page) =>
-  page.evaluate(() => {
-    const head = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')!;
-    const found = [...head.querySelectorAll<HTMLElement>(".k2-ohead-fact > dd")].map((value) => {
-      const box = value.getBoundingClientRect();
-      const inner = [...value.querySelectorAll(".k2-av, .k2-btn")].map((part) => part.getBoundingClientRect());
-      return {
-        top: Math.round(box.top),
-        bottom: Math.round(box.bottom),
-        held: inner.every((part) => part.top >= box.top - 0.5 && part.bottom <= box.bottom + 0.5),
-      };
-    });
-    return { head: Math.round(head.getBoundingClientRect().height), values: found };
   });
 
 // Every value stands on the face line (24 px), its content centred: a word, a face and a control in one row share the
@@ -204,8 +174,9 @@ for (const width of [1440, 390])
   test(`${width} px: a word, a face and a control share one face line, and a face that goes moves nothing`, async () => {
     await withPage(width, async (page) => {
       const withFace = await values(page);
-      // the first row: four facts on a wide screen, two on the phone (Stand and Zuständig with its face)
-      const row = withFace.values.slice(0, width === 1440 ? 4 : 2);
+      // the first line of the row
+      const row = withFace.values.filter((value) => value.top === withFace.values[0]!.top);
+      expect(row.length).toBeGreaterThan(1);
       expect(new Set(row.map((value) => value.top)).size).toBe(1);
       expect(new Set(row.map((value) => value.bottom)).size).toBe(1);
       expect(withFace.values.map((value) => value.bottom - value.top)).toEqual(withFace.values.map(() => 24));

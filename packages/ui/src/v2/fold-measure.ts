@@ -23,11 +23,6 @@ export const foldable =
 export type FoldParts = {
   start: string;
   end: string;
-  /**
-   * The start's words that may take more lines before they are cut, such as a record's name on the phone: as many as
-   * the stylesheet gives them in `--k2-name-lines`. They need no more room than the least width in which they fit.
-   */
-  name?: string;
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a toolbar in its row (`--k2-quiet-least`). */
@@ -77,7 +72,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       if (style.display === "contents" || child.classList.contains("k2-inline")) return laidOut(child);
       return style.position === "absolute" || style.position === "fixed" ? [] : [child];
     });
-  // a record's head counts only the parts it draws (on the phone its line is the deeds at the way back's end alone)
+  // a record's head counts only the parts it draws (the phone leaves its kinds out)
   const starts = [...row.querySelectorAll<HTMLElement>(parts.start)].filter((part) => bar || part.getClientRects().length > 0);
   const start = starts[0] ?? null;
   // an end the server sends hidden (a head without one, for its "…") is none until the fold shows it
@@ -107,16 +102,13 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   // toolbar in its row keeps the cut it has before the fold (v2.css): the bar is not fitted.
   if ((!end && !bar) || style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name"))
     return { folded: [], host: undefined, fitted: !inRow };
-  // a record's head in one line (`RecordHead condense`) keeps only what never folds: every other deed goes into the "…"
-  const all = row.hasAttribute("data-k2-fold-all");
   // Match the fractional widths of the parts. clientWidth rounds the available space to whole pixels.
-  const room = all
-    ? 0
-    : row.getBoundingClientRect().width -
-      (Number.parseFloat(style.borderLeftWidth) || 0) -
-      (Number.parseFloat(style.borderRightWidth) || 0) -
-      (Number.parseFloat(style.paddingLeft) || 0) -
-      (Number.parseFloat(style.paddingRight) || 0);
+  const room =
+    row.getBoundingClientRect().width -
+    (Number.parseFloat(style.borderLeftWidth) || 0) -
+    (Number.parseFloat(style.borderRightWidth) || 0) -
+    (Number.parseFloat(style.paddingLeft) || 0) -
+    (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
   const endStyle = end ? getComputedStyle(end) : undefined;
   const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
@@ -190,8 +182,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
     ? 0
     : (own?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
   // A bar's start: its parts with the gap after each (the last one's before the end). A record's head: the room before
-  // its deeds as laid out while measured (v2.css), so the sign's margins, the facts, every gap and the deeds' own margin
-  // count as they stand; where it draws no start (the deeds at the way back's end on the phone), none.
+  // its deeds as laid out while measured (v2.css), so every gap and the deeds' own margin count as they stand.
   const startBox = bar
     ? starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0)
     : starts.length === 0 || !endBox
@@ -214,14 +205,10 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
     used -= widths[index]! + gaps[index]!;
     whole -= widths[index]! + gaps[index]!;
   }
-  // A name of more lines is over only where its whole words do not fit them in the room the rest leaves it: tried at that
-  // width (measured, one line at its whole width, before), so a deed folds only for a name that would be cut.
-  // A detail bar's title also has two lines. Try that second line before sending a button to the menu.
-  const name = parts.name
-    ? row.querySelector<HTMLElement>(parts.name)
-    : bar && used > room
-      ? start?.querySelector<HTMLElement>(":scope > .k2-text")
-      : null;
+  // The title of an open entry's bar has two lines (`--k2-name-lines`, v2.css). It is over only where its whole words do
+  // not fit them in the room the rest leaves it: tried at that width (measured, one line at its whole width, before), so
+  // a button folds only for a title that would be cut.
+  const name = bar && used > room ? start?.querySelector<HTMLElement>(":scope > .k2-text") : null;
   const lines = name ? Number.parseFloat(getComputedStyle(name).getPropertyValue("--k2-name-lines")) || 1 : 1;
   const line = name?.getBoundingClientRect();
   // one try for each room a fold leaves, and none for a part that does not fold; v2.css stops the words after one line
@@ -321,7 +308,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && (keep !== steps.count || (quickChip !== undefined && folded.includes(quickChip)));
-  if (saved <= 0 && !steppedDown && !all) return { folded: [], host: undefined, least: quiet ? steps.count : held };
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
@@ -342,8 +329,9 @@ export type TabsFound = { fit: number; kept: number };
  * How many tabs of a row have room, each whole (the first one too, so none is ever cut); the rest wrap below the line
  * of the tabs, where nothing shows. The open tab (`aria-current`) stays: where it would hide, it takes its place right
  * after the tabs before it that still leave it room. "Mehr", which holds the hidden tabs, takes their room itself:
- * where every tab fits in the room it and its gap take, all of them show and it goes. A row without a box yet (in a
- * dialog or a sheet before it opens) returns nothing: it keeps what it shows until it has one.
+ * where every tab fits in the room it and its gap take, all of them show and it goes. Before a tab hides, the tabs move
+ * closer together, from 24 px down to 16 px (`--k2-tabs-gap`, which this writes). A row without a box yet (in a dialog
+ * or a sheet before it opens) returns nothing: it keeps what it shows until it has one.
  */
 export function measureTabs(row: HTMLElement): TabsFound | undefined {
   // Folded from nothing, a row's room would be the folded row's own width, which WebKit then never widens again. A row
@@ -351,7 +339,12 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   if (row.getClientRects().length === 0) return undefined;
   const all: TabsFound = { fit: Number.POSITIVE_INFINITY, kept: -1 };
   const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
-  const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+  // measured from the whole gap: the room of tabs that stand closer is their own width
+  const nav = row.parentElement;
+  nav?.style.removeProperty("--k2-tabs-gap");
+  row.style.removeProperty("width");
+  const whole = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+  let gap = whole;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
   // the browser wraps a tab that is over by its smallest step (1/64 px), so no more than a float's error counts as room
   const wide = () => row.getBoundingClientRect().width + 0.01;
@@ -365,18 +358,30 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   // them show and it goes (otherwise it keeps itself, once a bar's end gave the room back). That room is read with
   // "Mehr" out of the flow, not counted: beside a title or a button the tabs share a bar's shortage, so their row gets
   // less than "Mehr" and its gap back. Out of the flow, not hidden, so a "Mehr" with the focus keeps it.
-  const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]:not([hidden])");
-  if (more) {
-    more.style.position = "absolute";
-    const free = wide();
-    more.style.position = "";
-    if (span(tabs.length) <= free) return all;
+  const more = nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]:not([hidden])");
+  if (more) more.style.position = "absolute";
+  const free = wide();
+  if (more) more.style.position = "";
+  if (span(tabs.length) <= free) return all;
+  // closer together, as far as they need to, before one hides
+  const closest = Math.min(whole, 16);
+  const closer = Math.floor((whole - (span(tabs.length) - free) / Math.max(1, tabs.length - 1)) * 64) / 64;
+  if (closer >= closest) {
+    // as wide as before, so a row that gets room again changes its size and measures
+    row.style.width = `${Math.ceil(span(tabs.length))}px`;
+    nav?.style.setProperty("--k2-tabs-gap", `${closer}px`);
+    return all;
   }
+  gap = closest;
+  nav?.style.setProperty("--k2-tabs-gap", `${closest}px`);
+  count = 0;
+  const left = wide();
+  while (count < tabs.length && span(count + 1) <= left) count += 1;
   // the open tab that would hide stays, after as many tabs before it as leave it room
   const open = tabs.findIndex((tab) => tab.getAttribute("aria-current") === "page");
-  if (open >= count && widths[open] !== undefined && widths[open] <= room) {
+  if (open >= count && widths[open] !== undefined && widths[open] <= left) {
     let before = count;
-    while (before > 0 && span(before) + gap + widths[open] > room) before -= 1;
+    while (before > 0 && span(before) + gap + widths[open] > left) before -= 1;
     return { fit: before, kept: open };
   }
   return { fit: count, kept: -1 };
@@ -416,4 +421,74 @@ export function measureSteps(list: HTMLElement): boolean {
   const widths = steps.map((step) => step.querySelector(":scope > .k2-step-label")?.getBoundingClientRect().width ?? 0);
   list.removeAttribute("data-k2-measuring");
   return widths.every((width) => width <= column + 0.5);
+}
+
+/**
+ * Where a record's head (`RecordHead` as a pane's head) has room for what it holds, read from the widths of its words, so
+ * the answer is the same whichever form stands now and nothing is moved to measure it. It writes attributes, one length
+ * and the words the phone cut, and never makes or moves an element:
+ * - `data-k2-beside`: every fact has room beside the whole name. v2.css then draws the facts of the white row there,
+ *   from `--k2-facts-x` on.
+ * - `data-k2-long`, on the phone: the quiet line has no room under the name, so it stands whole in the white row. With a
+ *   link in it (`"link"`) it stays under the name too, cut, where the link can be pressed.
+ * - `data-k2-cut`, on the phone: the name is cut and stands whole at the start of the white row.
+ */
+export function measureRecordHead(head: HTMLElement): void {
+  const row = head.querySelector<HTMLElement>(":scope > .k2-ohead-top");
+  const box = row?.querySelector<HTMLElement>(":scope > .k2-ohead-name");
+  const name = box?.querySelector<HTMLElement>(":scope > .k2-record-title");
+  const more = head.nextElementSibling;
+  if (!row || !box || !name || !(more instanceof HTMLElement) || row.getClientRects().length === 0) return;
+  const wide = matchMedia("(min-width: 1024px)").matches;
+  const width = (element: Element | null | undefined) => element?.getBoundingClientRect().width ?? 0;
+  // the whole words on one line, also of an element that cuts or wraps them
+  const words = (element: HTMLElement | null) => {
+    if (!element?.firstChild) return 0;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const wraps = getComputedStyle(element).whiteSpace !== "nowrap";
+    const lines = wraps ? [...range.getClientRects()].map((line) => line.width) : [range.getBoundingClientRect().width];
+    const whole = lines.reduce((sum, line) => sum + line, 0) + 5 * Math.max(0, lines.length - 1);
+    return Math.ceil(Math.max(whole, element.scrollWidth > element.clientWidth ? element.scrollWidth : 0));
+  };
+  const style = getComputedStyle(row);
+  const gap = Number.parseFloat(style.columnGap) || 0;
+  const start = Number.parseFloat(style.paddingLeft) || 0;
+  const end = width(row) - (Number.parseFloat(style.paddingRight) || 0);
+  const deeds = row.querySelector(":scope > .k2-ohead-end");
+  // the sign and the kinds, each with the gap beside it
+  const beside = [...row.children]
+    .filter((part) => part !== box && part !== deeds && part.getClientRects().length > 0)
+    .reduce((sum, part) => sum + width(part) + gap, 0);
+  const meta = box.querySelector<HTMLElement>(":scope > .k2-ohead-meta");
+  const quiet = words(meta);
+
+  // The facts as v2.css draws them beside the name: each as wide as its value or its label with its hint, 32 px apart,
+  // 20 px after the name and 32 px before the deeds.
+  const facts = [...more.querySelectorAll<HTMLElement>(".k2-ohead-facts > .k2-ohead-fact")].filter(
+    (fact) => fact.getClientRects().length > 0,
+  );
+  const all = facts.reduce(
+    (sum, fact) => sum + Math.ceil(Math.max(width(fact.children[1]), width(fact.children[0]) + width(fact.children[2]))),
+    32 * Math.max(0, facts.length - 1),
+  );
+  const from = start + beside + Math.max(words(name), quiet) + 20;
+  const fits = wide && facts.length > 0 && from + all <= end - (deeds ? width(deeds) + 32 : 0);
+  if (fits) more.style.setProperty("--k2-facts-x", `${from}px`);
+  head.toggleAttribute("data-k2-beside", fits);
+
+  const room = end - start - beside - (deeds ? width(deeds) + gap : 0);
+  const long = meta !== null && quiet > room + 1;
+  if (long && !wide) head.setAttribute("data-k2-long", meta.querySelector("a, button") ? "link" : "");
+  else head.removeAttribute("data-k2-long");
+  if (long && !meta.title) meta.title = meta.textContent ?? "";
+  // read after the quiet line went: without it the name has two lines
+  const cut = !wide && (name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 8);
+  head.toggleAttribute("data-k2-cut", cut);
+  const write = (selector: string, text: string) => {
+    const place = more.querySelector(`:scope > .k2-ohead-whole > ${selector}`);
+    if (place && place.textContent !== text) place.textContent = text;
+  };
+  write("b", cut ? (name.textContent ?? "") : "");
+  write("span", long && !wide ? (meta.textContent ?? "") : "");
 }

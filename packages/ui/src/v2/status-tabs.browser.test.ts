@@ -24,7 +24,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-for (const place of ["alone", "head", "scrolls", "bar"] as const)
+for (const place of ["alone", "head", "record", "bar"] as const)
   for (const width of [1440, 390])
     test(`${place}, ${width} px: tabs in a pane's status start on the text edge, their words centred`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -50,7 +50,6 @@ for (const place of ["alone", "head", "scrolls", "bar"] as const)
           const words = document.createRange();
           words.selectNodeContents(tab);
           const [box, text] = [tab.getBoundingClientRect(), words.getBoundingClientRect()];
-          // a head that scrolls away holds its line (out of sight) and the full head: the lower one stands above the tabs
           const heads = [...document.querySelectorAll('[data-slot="head"] > *')].map((part) => part.getBoundingClientRect().bottom);
           return {
             height: box.height,

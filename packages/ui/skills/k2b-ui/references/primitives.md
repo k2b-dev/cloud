@@ -244,8 +244,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   itself alone ("‹ Planning") and the name stands once, in that head.
   Without it a pane with no `head` names itself after the way back.
 - `backActions` (with `ownHead`): that head's deeds stand on the phone at
-  the end of the way back's row ("‹ Groups   ✎ …"), placed and drawn as a
-  `RecordHead`'s deeds there with `headScrolls`: symbols without a frame,
+  the end of the way back's row ("‹ Groups   ✎ …"): symbols without a frame,
   room for two and "…", the way back's name ending before them, a deed that
   `closes` or `floats` giving way. The content's own head leaves them out on the phone,
   so each deed is there once. On a wide screen they are not there, also
@@ -253,58 +252,24 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Spring exhibition").
-- `headScrolls`: the head scrolls away with the column, for a record's
-  page whose `RecordHead` is tall (its facts, its problem). The full head
-  stands first in the column; once no more of it is in sight than its
-  line, that line fades in over the pane's top (56 px): the sign, the
-  name (no sign of a problem or a note beside it), the quiet line and
-  the facts that fit (from the first; the rest goes whole), and the same
-  deeds. One short text or numeric fact marked `lead` stays by the name.
-  The name wins over the remaining facts: they take only the room it leaves, and the name is cut
-  only when it is longer than the line beside its deeds. The head's
-  `tabs` stick under the line. On the phone the head scrolls away whole,
-  its tabs with it, and no line comes: the way back (`back`) stays and
-  carries the head's deeds at its end as their symbols, from the first
-  render on (the head itself shows none there), so each deed is there
-  once, as square symbols without a frame; room for two and "…". The app
-  marks any more `wideOnly` (`Button`, `Menu`) and keeps them in its "…" or
-  its foot; nothing gives way on its own, and while developing the pane
-  warns of more. Without a way back the deeds go with the head. Nothing
-  changes a height, so nothing jumps.
-  The server draws the full head and the line unseen and `inert` (no Tab
-  stop before any script). While the line shows, its deeds are there to
-  press and to reach with the Tab key; what repeats the head is hidden
-  from assistive technology, and what takes the focus never stands
-  behind the line. A fact repeats in the line only with a text or a
-  number as its value; a fact with a link stays in the head alone. Pass
-  the head's `actions` in place, not as an element made beforehand: the
-  line draws its own copy. Not for a pane whose content scrolls itself (a
-  large table), and not in a phone's sheet (`phone="sheet"`), whose head
-  stays with its grip. Recipe: `record-scroll.tsx`.
-  A `Table sticky`, or a `Table virtual` alone in the column, under a
-  `RecordHead` scrolls itself and needs no prop: on a wide screen the
-  head gives way to the rows as they scroll, pixel for pixel, down to
-  its line of 60 px (sign, name, deeds; the quiet line, facts, problem
-  and note fade out, the sign goes to 32 px, the name to 16 px). Its
-  `tabs`, the pane's `status` and the column head stand under it. The
-  server's page and the first frame keep the whole head; with less
-  motion a wide screen keeps it. On the phone the head, its tabs, the
-  `status` and the way back scroll away with the rows, pixel for pixel,
-  and come back (also with less motion: it follows the finger). Other
-  content in the column, such as a search field or a notice above a
-  `Table sticky`, moves up with the head's lower edge and stays, so the
-  rows can be read in a low window too. A `Table virtual` beside other
-  content scrolls with the column: the head stays whole on a wide screen
-  and scrolls away on the phone. With two large tables in one column
-  each `Table sticky` scrolls in its own part, which has room for at
-  least four rows, and each `Table virtual` stands in full height and
-  scrolls with the column; the head then stays whole on a wide screen
-  and scrolls away with the column on the phone. The pane reads
-  all that from the layout while the page is open: the head can arrive
-  after the table or change to another record's, and what is hidden or
-  has no height does not count. The column head and the group's row stay
-  in view either way, and content that comes or goes above scrolled rows
-  moves none of them.
+- The height of a head belongs to the system: 56 px, or 96 px with a row of
+  40 px for views that do not fit beside the name. In a `Pane.Split` the heads
+  of all panes share one lower line, also when only one of them has that row.
+  An app sets no height, no padding and no line of its own there.
+- A `RecordHead` as `head` stands first in the pane's column and stays in
+  view while the column scrolls. Its white row (facts without room,
+  `deeds`, `steps`, `problem`, `note`) belongs to the content and scrolls
+  away. On the phone only its `tabs` and the way back stay. Nothing
+  changes a height, so nothing jumps, and what takes the focus never
+  stands behind the head.
+  A `Table sticky` or `Table virtual` under a `RecordHead` scrolls with the
+  column and needs no prop: its headings and the row of the current group
+  stay below the head (on the phone below the views). Content that comes,
+  goes or grows above scrolled rows moves none of them, nor does a head that
+  arrives after the table. Two large tables stand below each other in full
+  height. Under a head `Bar` a large table that is alone in its column
+  scrolls itself. Recipe: `record-scroll.tsx`.
+- `headScrolls` is deprecated and has no effect.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
@@ -2771,28 +2736,28 @@ ring. Once the keyboard opens a detail (J/K in the list, Back on the phone),
 move focus to `h1[data-k2-name]`, so a screen reader says what opened.
 
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
-  record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
-  `meta` (wraps in the expanded head), `actions` at the end, `facts: { label, value,
-  hint?, status?, wideOnly?, lead? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
-  label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
-  on it. Give one short text or numeric fact `lead: true` for the large app-colored value. It stays beside the name when the head scrolls away on desktop. Its `hint` stays small on the same baseline and moves below where both do not fit side by side; the lead value breaks only where it is longer than the whole row. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
-  an amount together on one line. `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
-  (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
-  the phone; `RecordNote`) and
-  `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
-  on its bottom edge. Put no strip of figures under it.
-  `steps` (a `StepsProps`: `items` and `label`) is the record's way as
-  data, such as an invoice from draft to paid: the head draws it under the
-  facts at the name's edge, in the facts' rhythm (16 px, 14 on the phone),
-  across where its words fit and down where they do not; a head in its one
-  line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
-  Only the record's own way belongs there, never a way among its content.
-  `deeds` are the record's deeds that stand with their words under the
-  facts, after its way, at the name's edge, such as "Revoke" of a
-  shared link (`Button danger`): a row that wraps and never folds, on every
-  width and on the phone; a head in its one line (`condense`) leaves the
-  row out and lists them in its "…" after the folded `actions`. Use it for a
-  deed that must stay in sight with its words; the head's usual deeds stay
+  record's page): on the app's tint, one row of 56 px with the sign of 36 px,
+  `name` over one quiet line (`meta`), `kinds`, `pager` and `actions` at the
+  end, and with `tabs` (a `Tabs`, or a `Bar` of tabs and an end) a second row
+  of 40 px. Put no strip of figures under it.
+  `facts: { label, value, hint?, status?, wideOnly?, lead? }[]` (usually up
+  to four; every fact given shows): all of them stand beside the name, value
+  over label, where all of them fit; otherwise all of them stand in the white
+  row under the head in the app's order, label before value. On the phone they
+  always stand in the row. Give one amount or count `lead: true` for the app's
+  color. `wideOnly` leaves a fact out on the phone, where the app keeps it
+  elsewhere.
+  The white row belongs to the content and scrolls away with it. It also
+  holds `deeds`, `steps`, `problem` (one line in the waiting tone) and
+  `note: { tone, icon, title, text?, action? }` (a problem or a fact to know
+  first, what follows from it and its one deed; `RecordNote`). Without any of
+  these there is no row.
+  `steps` (a `StepsProps`: `items` and `label`) is the record's way as data,
+  such as an invoice from draft to paid: across where its words fit and down
+  where they do not (recipe `record-scroll`, state `way`). Only the record's
+  own way belongs there, never a way among its content.
+  `deeds` stand with their words and never fold, on every width, such as
+  "Revoke" of a shared link (`Button danger`). The head's usual deeds stay
   `actions`.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
@@ -2800,23 +2765,22 @@ move focus to `h1[data-k2-name]`, so a screen reader says what opened.
   missing `prev` or `next` a disabled step; ← and → page too, never in a
   field, dialog, menu, listbox, tab, `SegmentedControl` or arrow-key part,
   never with a modifier, on a held key or while an input method composes,
-  and only for the nearest paged record around the focus. The line of a head that scrolled away carries a copy; on the phone
-  only the two symbols stand, in the head or at the way back's end before
-  the deeds (recipe `record-scroll`, state `paged`).
+  and only for the nearest paged record around the focus. On the phone only
+  the two symbols stand (recipe `record-scroll`, state `paged`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
   For a customer link, pass `meta={<Text href={url}>{customer}</Text>}`.
-  Only plain text repeats in a scrolling head's summary.
-  By default the name wraps between words (look rule 5). Actions fold into "…"
-  first when it needs more than two lines. For a generated title in a pane
-  head or head bar, `clampName` limits it to two lines and keeps the full
-  text in the heading and its tooltip.
+  The name takes one line over `meta` and up to two without it; on the phone
+  up to two with `tabs`. Actions fold into "…" before the name gets too
+  little room. A name that is cut is whole in the heading, in its tooltip and,
+  on the phone, at the start of the white row; a quiet line without room
+  stands there too.
+  `condense`, `brief` and `compact` are deprecated and have no effect.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
-  icon?, href?, copy? }[]`, `wrap`, `meta`, `brief` (with `condense`: what stands
-  beside the name only in the one line, such as the open amount), the identity in the bar's line. A person leads
+  icon?, href?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
   with `avatar` (round); a place or thing with `mark` (a `Mark` without
   `label`: its symbol on its colour, or its picture such as a logo, square
   with rounded corners), never both. When the head has no room, the ids give
@@ -2826,8 +2790,8 @@ move focus to `h1[data-k2-name]`, so a screen reader says what opened.
   an ellipsis. The heading and tooltip keep the complete text. The
   head grows with the name before hydration; mounting keeps the same
   height. Renaming to a longer name can move the content below.
-  In a narrow place such as a side panel, `compact` sets the name in a
-  row's strong words (14/600) instead of 18/600. `switcher` chooses what
+  `clampName` shows a long generated name on at most two lines.
+  `switcher` chooses what
   the record shows right beside the name, such as a chat's thread: a
   `Menu variant="text"` whose words may end with a `Dot` for news in
   another choice. Where the row is short the name is cut first, down to

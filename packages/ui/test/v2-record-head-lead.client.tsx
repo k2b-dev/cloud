@@ -3,8 +3,7 @@ import { render } from "solid-js/web";
 import { Chip, Pane, type RecordFact, RecordHead, Text, Workspace } from "../src/v2";
 
 // A record's head with an emphasized fact (src/v2/record-head-lead.browser.test.ts). The test gives the facts through
-// `window.__facts`, so one page takes many amounts and hints. `chip` draws a fact's value as a `Chip`. `?scrolls` makes
-// the head one that scrolls away, with its line.
+// `window.__facts`, so one page takes many amounts and hints. `chip` draws a fact's value as a `Chip`.
 
 export type LeadCase = Omit<RecordFact, "value"> & { value: string; chip?: boolean };
 
@@ -33,7 +32,6 @@ render(
     <Workspace>
       <Pane
         detail
-        headScrolls={location.search === "?scrolls"}
         label="Porcelain figure"
         back={{ label: "All auctions", href: "#" }}
         head={<RecordHead name="Porcelain figure" meta="Auction of 12 December" facts={facts()} />}

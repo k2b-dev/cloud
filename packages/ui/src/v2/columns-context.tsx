@@ -30,6 +30,13 @@ export type HostedSplit = { box: unknown; styled: Accessor<unknown> };
 export const InnerContext = createContext<(need: Accessor<number>) => (split: HostedSplit) => unknown>();
 
 /**
+ * What a record's own head (`RecordHead`) tells its pane, on the server as in the browser: it stands first in the column,
+ * and the heads beside it take the height of its tabs. `row`: whether it has content for the white row under it.
+ */
+export type PaneHead = { tabs: Accessor<boolean>; row: Accessor<boolean> };
+export const PaneHeadContext = createContext<(head: PaneHead) => void>();
+
+/**
  * What stands over the page (a dialog, a popover's panel) is no column of the workspace behind it: a pane or a split in
  * it asks that workspace for no room. Solid's context passes through a portal, so the overlay ends it here.
  */

@@ -938,8 +938,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
     });
   // A menu for a wide screen only (`wideOnly`) keeps its open state here: when the window turns there it closes the usual
-  // way, instead of staying beside a button that has gone; in a head, the pane's watcher hands the focus on
-  // (pane-head-scroll.ts).
+  // way, instead of staying beside a button that has gone.
   const [opened, setOpened] = createSignal(false);
   createEffect(() => props.wideOnly && phone() && setOpened(false));
   const level = useMenuLevels(() => ({

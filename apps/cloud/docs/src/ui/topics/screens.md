@@ -102,7 +102,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 <Example recipe="record-groups" height="720" default="Deliveries" />
 
-## Record whose head scrolls away
+## Record with facts, a problem and views
 
 <Example recipe="record-scroll" height="720" default="Delivery" />
 

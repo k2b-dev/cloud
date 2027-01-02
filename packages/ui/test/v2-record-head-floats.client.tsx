@@ -3,13 +3,11 @@ import { Button, Facts, List, Menu, Pane, RecordHead, Row, Section, Workspace } 
 
 // The page of src/v2/record-head-floats.browser.test.ts: an open record whose main deed floats (`Button floats`).
 // `fab`: the workspace repeats it as its floating button (a consignment, "Auf dem iPad unterschreiben"); `none`: the
-// workspace has no floating button (an open group, "Mitglied"). `__floatsScrolls`: the head scrolls away into its line,
-// at its way back's end on the phone.
+// workspace has no floating button (an open group, "Mitglied").
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __floatsCase: "fab" | "none";
-    __floatsScrolls?: boolean;
   }
 }
 
@@ -22,8 +20,6 @@ render(
     <Workspace primary={fab ? { label: deed, icon: "signature" } : undefined}>
       <Pane
         label="Einlieferung"
-        headScrolls={window.__floatsScrolls}
-        back={window.__floatsScrolls ? { label: "Einlieferungen", href: "#einlieferungen" } : undefined}
         head={
           <RecordHead
             mark={{ icon: fab ? "package" : "users" }}

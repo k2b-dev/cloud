@@ -6,11 +6,11 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { LeadCase } from "../../test/v2-record-head-lead.client";
 
-// The emphasized fact of a record's head (`RecordFact.lead`, test/v2-record-head-lead.client.tsx): its amount stands
-// whole on one line, its hint is as small as every other hint and shares the amount's baseline, and goes below it where
-// the two do not fit side by side. Before, the hint took the amount's 18/24 and the amount broke before its "€" on the
-// phone. A lead text that is longer than the head still wraps between its words. The page loads Onest, so both engines
-// measure the same widths. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps pictures.
+// The emphasized fact of a record's head (`RecordFact.lead`, test/v2-record-head-lead.client.tsx): it stands in the size
+// and on the line of the other facts, in the ink of the application, its amount whole on one line. Its hint is as small
+// as every other hint and goes below where the two do not fit side by side. A lead text that is longer than the row
+// wraps between its words. The page loads Onest, so both engines measure the same widths. `RECORD_HEAD_SCREENSHOTS=<dir>`
+// keeps pictures.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -61,9 +61,9 @@ const give = async (page: Page, facts: LeadCase[]) => {
 /** What the lead fact looks like: its type, its lines and its place. */
 const measure = (page: Page) =>
   page.evaluate(() => {
-    const fact = document.querySelector<HTMLElement>(".k2-ohead .k2-ohead-fact[data-lead]")!;
+    const fact = document.querySelector<HTMLElement>(".k2-ohead-fact[data-lead]")!;
     const value = fact.querySelector<HTMLElement>(":scope > dd")!;
-    const hint = value.querySelector<HTMLElement>(":scope > .k2-ohead-hint");
+    const hint = fact.querySelector<HTMLElement>(":scope > .k2-ohead-hint");
     const linesOf = (node: Node) => {
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -82,11 +82,10 @@ const measure = (page: Page) =>
     const text = [...value.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent !== "")!;
     const amount = linesOf(text);
     const words = hint ? linesOf(hint) : [];
-    const boxes = [...document.querySelectorAll<HTMLElement>(".k2-ohead .k2-ohead-fact")].map((one) => one.getBoundingClientRect());
-    const head = document.querySelector<HTMLElement>(".k2-ohead")!;
-    const room = head.getBoundingClientRect();
-    // every box of words stands inside its fact and inside the head
-    const inside = [...head.querySelectorAll<HTMLElement>(".k2-ohead-fact")].every((one) => {
+    const boxes = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")].map((one) => one.getBoundingClientRect());
+    const room = document.querySelector<HTMLElement>(".k2-pane")!.getBoundingClientRect();
+    // every box of words stands inside its fact and inside the pane
+    const inside = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")].every((one) => {
       const box = one.getBoundingClientRect();
       return (
         box.left >= room.left - 0.5 &&
@@ -103,7 +102,7 @@ const measure = (page: Page) =>
           (two) => one.left < two.right - 0.5 && two.left < one.right - 0.5 && one.top < two.bottom - 0.5 && two.top < one.bottom - 0.5,
         ),
     );
-    const sideways = [...document.querySelectorAll<HTMLElement>(".k2-pane, .k2-scroll, .k2-ohead, html")].some(
+    const sideways = [...document.querySelectorAll<HTMLElement>(".k2-pane, .k2-scroll, .k2-ohead, .k2-ohead-more, html")].some(
       (element) => element.scrollWidth > element.clientWidth + 0.5,
     );
     return {
@@ -116,7 +115,8 @@ const measure = (page: Page) =>
       below: words.length > 0 && words[0]!.top >= amount.at(-1)!.bottom - 3 && Math.abs(words[0]!.left - amount[0]!.left) < 1,
       baselines: hint ? Math.abs(baseline(text, value) - baseline(hint.firstChild!, hint)) : 0,
       facts: boxes.map((box) => ({ top: Math.round(box.top), height: Math.round(box.height) })),
-      head: Math.round(room.height),
+      ink:
+        getComputedStyle(value).color !== getComputedStyle(document.querySelector(".k2-ohead-fact:not([data-lead]) > dd") ?? value).color,
       overlaps,
       inside,
       sideways,
@@ -133,24 +133,24 @@ for (const width of [320, 390, 1440])
     ["a normal space", " "],
     ["a non-breaking space", "\u00a0"],
   ] as const)
-    test(`${width} px, ${name}: the amount and its small hint stand side by side on one baseline`, async () => {
+    test(`${width} px, ${name}: the amount stands whole in the size of the other facts, with its hint`, async () => {
       await withPage(width, async (page) => {
         await give(page, bids(space));
         const seen = await measure(page);
         expect(seen).toMatchObject({
-          amount: "600 18px/24px",
-          hint: "400 13px/20px",
+          amount: "500 13px/20px",
+          hint: "400 13px/18px",
+          ink: true,
           amountLines: 1,
           hintLines: 1,
-          beside: true,
+          beside: width < 1024,
           overlaps: false,
           inside: true,
           sideways: false,
         });
-        expect(seen.baselines).toBeLessThanOrEqual(1);
-        // both facts on one row, the lead one 4 px higher than the other for its larger type
-        expect(new Set(seen.facts.map((fact) => fact.top)).size).toBe(1);
-        expect(seen.facts[1]!.height).toBe(43);
+        if (width < 1024) expect(seen.baselines).toBeLessThanOrEqual(1);
+        // as high as the other fact, so it moves nothing
+        expect(new Set(seen.facts.map((fact) => fact.height)).size).toBe(1);
         if (shots && space === " ") await page.screenshot({ path: `${shots}/lead-${width}.png` });
       });
     });
@@ -163,8 +163,8 @@ for (const width of [320, 390])
         { label: "Highest bid", value: "1.234.567,89 €", hint: "incl. buyer's premium, shipping and insurance to Austria", lead: true },
       ]);
       const seen = await measure(page);
-      expect(seen).toMatchObject({ amountLines: 1, below: true, overlaps: false, inside: true, sideways: false });
-      expect(seen.hint).toBe("400 13px/20px");
+      expect(seen).toMatchObject({ amountLines: 1, overlaps: false, inside: true, sideways: false });
+      expect(seen.hint).toBe("400 13px/18px");
     });
   });
 
@@ -241,7 +241,7 @@ test("a chip as the lead value keeps its centred place, and facts without lead l
       { label: "State", value: "Sold", chip: true, hint: "today", lead: true },
     ]);
     const seen = await page.evaluate(() => {
-      const [plain, lead] = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact > dd")];
+      const [plain, lead] = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact > dd:not(.k2-ohead-hint)")];
       const middle = (element: Element) => {
         const box = element.getBoundingClientRect();
         return box.top + box.height / 2;
@@ -252,27 +252,12 @@ test("a chip as the lead value keeps its centred place, and facts without lead l
       };
       return {
         chip: Math.abs(middle(lead!.querySelector(".k2-chip")!) - middle(lead!)),
-        plain: [style(plain!), style(plain!.querySelector(".k2-ohead-hint")!)],
+        plain: [style(plain!), style(plain!.parentElement!.querySelector(".k2-ohead-hint")!)],
         height: plain!.getBoundingClientRect().height,
       };
     });
     expect(seen.chip).toBeLessThanOrEqual(0.5);
-    expect(seen.plain).toEqual(["500 13px/20px", "400 13px/20px"]);
+    expect(seen.plain).toEqual(["500 13px/20px", "400 13px/18px"]);
     expect(seen.height).toBe(24);
   });
-});
-
-test("1440 px: the line of a head that scrolled away still shows the whole amount", async () => {
-  await withPage(
-    1440,
-    async (page) => {
-      await give(page, bids(" "));
-      const lead = await page.evaluate(() => {
-        const found = document.querySelector<HTMLElement>(".k2-ohead-line > .k2-ohead-lead")!;
-        return { text: found.textContent, whole: found.scrollWidth <= found.clientWidth };
-      });
-      expect(lead).toEqual({ text: "142,00 €", whole: true });
-    },
-    { search: "?scrolls" },
-  );
 });

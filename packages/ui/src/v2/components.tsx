@@ -27,11 +27,10 @@ import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { useTip } from "./behavior/tip";
 import { ActionButton, CopyButton } from "./button";
-import { RailContext } from "./columns-context";
+import { PaneHeadContext, RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
-import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
-import { HeadScrollsContext } from "./head-scrolls";
+import { type FoldParts, measureRecordHead, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { holdsContent } from "./holds-content";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
@@ -1993,22 +1992,19 @@ export type RecordId = {
   copy?: boolean;
 };
 
-/** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
+/**
+ * A fact in a record's own head: beside the name its value over its quiet label, in the white row under the head the
+ * label before the value. A quiet word (`hint`) follows the label beside the name and the value in the row.
+ */
 export type RecordFact = {
-  /**
-   * Emphasize one amount or count. Give it a string or number so the compact head can repeat it safely. It breaks only
-   * where it is longer than the whole row of facts.
-   */
+  /** Emphasize one amount or count: its value stands in the ink of the app. */
   lead?: boolean;
   label: string;
   /** The value, 13/500, such as a date, a count, a state's word or faces. */
   value: JSX.Element;
   /** The value is a state: its dot in the state's colour stands before it. */
   status?: Status;
-  /**
-   * A quiet word after the value, such as "vor 8 Tagen" after a date. Small beside a `lead` value as well, where it
-   * moves below if the two do not fit side by side.
-   */
+  /** A quiet word that belongs to the value, such as "vor 8 Tagen" to a date. */
   hint?: string;
   /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
   wideOnly?: boolean;
@@ -2029,11 +2025,12 @@ export type RecordNote = {
 
 export type RecordHeadProps = {
   /**
-   * The record's heading. In a pane's expanded head words wrap by default. A single overlong word ends in an ellipsis. In a Bar it takes one line
-   * unless `wrap` or `clampName` is set.
+   * The record's heading. In a pane's own head it stands on one line beside its `meta`, and on up to two lines without
+   * one. A name that is cut is whole in its tooltip and, on the phone, at the start of the white row under the head. In
+   * a Bar it takes one line unless `wrap` or `clampName` is set.
    */
   name: string;
-  /** For a long generated heading, show at most two lines and keep the full name in the heading and its tooltip. */
+  /** In a head `Bar`: show a long generated heading on at most two lines. Its full name stays in its tooltip. */
   clampName?: boolean;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
@@ -2041,31 +2038,30 @@ export type RecordHeadProps = {
    */
   actions?: JSX.Element;
   /**
-   * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
-   * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
-   * words). Phones show two facts per row where they fit. Text wraps, and a `Chip` amount keeps
-   * its arrow, number and currency together. Values start on a 24 px line. A word, a face (`Avatar`) and
-   * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
-   * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
-   * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
-   * move the content.
+   * As a pane's `head`: the facts that sum the record up, usually up to four. Where all of them have room beside the
+   * name they stand there, each value over its label. Otherwise all of them stand in the white row under the head, in
+   * your order; the row belongs to the content and scrolls away with it. On the phone they always stand in the row.
+   * Every fact given shows. What can change while the page is open belongs there too: give it a quiet "–" while it has
+   * no value, so nothing moves.
    */
   facts?: readonly RecordFact[];
   /**
-   * As a pane's `head`: the record's way (`Steps`), such as a document's way from draft to paid, under the facts at
-   * the name's edge, as data: the head draws it. It runs across where every step's words fit and down where they do not
-   * (the phone), measured as a `Steps` is. A head in its one line (`condense`) leaves it out whole.
+   * As a pane's `head`: the record's way (`Steps`), such as a document's way from draft to paid, in the white row under
+   * the head, as data: the head draws it. It runs across where every step's words fit and down where they do not (the
+   * phone), measured as a `Steps` is.
    */
   steps?: StepsProps;
   /**
-   * As a pane's `head`: the record's deeds that stand with their words under the facts (after its way), at the name's
-   * edge, such as "Widerrufen" of a shared link: buttons that never fold into "…", on every width and on the phone.
-   * A head in its one line (`condense`) leaves the row out; its deeds are then in the "…", after the folded `actions`.
+   * As a pane's `head`: the record's deeds that stand with their words in the white row under the head, such as
+   * "Widerrufen" of a shared link: buttons that never fold into "…", on every width and on the phone.
    */
   deeds?: JSX.Element;
-  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  /** As a pane's `head`: the record's one problem, a line in the waiting tone in the white row under the head. */
   problem?: JSX.Element;
-  /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
+  /**
+   * As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed, in the
+   * white row under the head.
+   */
   note?: RecordNote;
   /**
    * As a pane's `head`: paging through the records of the list it was opened from, such as the next delivery of a
@@ -2076,46 +2072,28 @@ export type RecordHeadProps = {
    */
   pager?: RecordPager;
   /**
-   * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
-   * `Bar` with `Tabs` in its start and the views' own controls at its end.
+   * As a pane's `head`: the record's views in a row of 40 px of their own on the head's ground: a `Tabs`, or a `Bar` with
+   * `Tabs` in its start and the views' own controls at its end. They stay in view while the content scrolls, on the
+   * phone too, where the name above them scrolls away.
    */
   tabs?: JSX.Element;
   /**
-   * In a head `Bar`: wrap the name between words. An overlong word ends in an ellipsis.
-   * The full name remains in the heading and tooltip. As a pane's `head` this is the default. Its deeds
-   * fold into "…" first while the name would need more than two lines. `clampName` limits either form to two lines.
-   * The head grows with the name before hydration. Renaming to a longer name can move the content below.
+   * In a head `Bar`: let the name take a second line before it is cut. The full name remains in the heading and tooltip.
+   * A pane's own head decides this by its room.
    */
   wrap?: boolean;
-  /**
-   * As the head of a pane whose columns scroll under it, not with it, such as a record's document beside its facts
-   * (`Pane.Split` in the pane): once a column has scrolled more than 200 px, the head draws itself in one line: its
-   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, way, problem and
-   * note fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
-   * so it never flickers, and only a column that stays past 200 px with the head in one line makes it change. The
-   * column keeps its scroll: its content moves up by what the head gives up, smoothly (at once where a person asks for
-   * less motion). On the phone the line leaves the kinds and the sign out, and the name leads it; a primary deed marked `floats` stays the floating button
-   * there. The server draws the full head. Not with `Pane headScrolls`, nor over a table that scrolls itself, whose head
-   * gives way to its rows on its own.
-   */
+  /** @deprecated Without an effect: every head of a record is one row that stays as it is while the content scrolls. */
   condense?: boolean;
-  /**
-   * With `condense`: what stands beside the name only in the one line, such as the open amount
-   * (`<Chip amount="in">1.456,60 €</Chip>`). It repeats what the page says elsewhere, so assistive technology skips it.
-   */
+  /** @deprecated Without an effect: the head no longer changes while the content scrolls. Give the value as a `lead` fact. */
   brief?: JSX.Element;
   /**
-   * Supporting text under the name, including a reference such as `<Text href={url}>{customer}</Text>`.
-   * Only plain text repeats in a scrolling head's summary. A head Bar grows beyond its usual 56 px
-   * to fit a touch link. The mark or avatar stands before both lines. On the phone the line gives way to the name, as identifiers
-   * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
+   * Supporting text on one line under the name, including a reference such as `<Text href={url}>{customer}</Text>`. In a
+   * pane's own head a text without room is whole in the white row on the phone and in its tooltip on a wide screen. In a
+   * head `Bar` it gives way to the name on the phone, as identifiers do, so it says nothing that is not also in the
+   * record.
    */
   meta?: JSX.Element;
-  /**
-   * In a narrow place, such as a side panel's head: the name in the size of a row's strong words (14/600) instead of
-   * the head's 18/600 in a head `Bar`. As a pane head, keep the full title type and use a compact
-   * row of actions and deeds on the surface, including the line left when scrolling.
-   */
+  /** @deprecated Without an effect: every head has one size of name and one height. */
   compact?: boolean;
   /**
    * What the record shows, chosen right beside its name, such as a chat's thread: a `Menu` with words and
@@ -2152,57 +2130,183 @@ export type RecordHeadProps = {
 
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
- * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * object): one row of 56 px on a tint of the app with its sign, its name over one quiet line, its kinds and its deeds,
+ * and with `tabs` a second row of 40 px. Its facts stand beside the name where all of them have room. What has no room
+ * there stands in a white row under the head, with its deeds in words, its way, its problem and its note.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  * In both, its name (`h1[data-k2-name]`) takes focus from a script and never from the Tab key: move focus there once
  * the keyboard opened a detail, so a screen reader says what opened.
  */
 export const RecordHead = (props: RecordHeadProps) => {
-  // Resolve the slot once, even when a scrolling head also needs its plain text in the summary.
+  // Resolve the slot once: both forms ask whether it is there before they draw it.
   const meta = resolveChildren(() => props.meta);
   return useContext(InBarStart) ? <RecordLine {...props} meta={meta()} /> : <RecordBlock {...props} meta={meta()} />;
 };
 
 /**
- * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
- * line stands over the pane's top as well (on the phone only its deeds, at the way back's end), and its tabs stand
- * after the block, where they can stick under that line.
+ * A record's own head: its row and its tabs on the app's tint, and after them the white row, which belongs to the
+ * content. Where the facts stand, and whether the name and its quiet line stand whole, is measured
+ * (`measureRecordHead`), before the first paint by the page's script and here once the page is alive. The markup is the
+ * same either way: the facts are made once, in the white row, and v2.css draws them beside the name where they have room.
  */
 const RecordBlock = (props: RecordHeadProps) => {
-  const scrolls = useContext(HeadScrollsContext);
   // Each slot that takes JSX is made once and read from here: a `Show` that read the prop again would make it again,
-  // and a hydrating browser would look for nodes the server never sent (#5378). The line and the block each make their
-  // own deeds, once.
+  // and a hydrating browser would look for nodes the server never sent (#5378).
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
+  // the deeds in the white row stand with their words and never fold
+  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
-  const facts = createMemo(() => props.facts);
-  // the line's brief, only for a head that condenses (never with a head that scrolls away)
-  const brief = resolveChildren(() => (props.condense && !scrolls ? (props.brief ?? leadFact(facts())?.value) : undefined));
+  const facts = createMemo(() => props.facts ?? []);
+  const rest = () => Boolean(props.steps || problem() || props.note);
+  // the pane stands a record's head in its column and gives it the height of its tabs
+  useContext(PaneHeadContext)?.({
+    tabs: () => Boolean(tabs()),
+    row: () => facts().length > 0 || Boolean(deeds()) || rest(),
+  });
+  const head = useHeadFold(
+    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    () => props.actions,
+  );
+  const actions = head.deeds;
+  let block: HTMLElement | undefined;
+  onMount(() => {
+    const element = block;
+    if (!element) return;
+    // after the fold of its deeds (mounted before this), in the same task
+    measureRecordHead(element);
+    let frame = 0;
+    // in the next frame, as the fold does: a change inside an observer's delivery can leave others undelivered
+    const later = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        measureRecordHead(element);
+      });
+    };
+    createEffect(
+      on([facts, () => props.name, () => props.meta, () => props.kinds, actions, () => props.pager], () => queueMicrotask(later), {
+        defer: true,
+      }),
+    );
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(later) : undefined;
+    for (const part of element.querySelectorAll(":scope > .k2-ohead-top, :scope > .k2-ohead-top > .k2-ohead-end")) sizes?.observe(part);
+    document.fonts?.addEventListener("loadingdone", later);
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sizes?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", later);
+    });
+  });
   return (
     <>
-      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
-      <RecordHeadBlock
-        {...props}
-        condense={props.condense === true && !scrolls}
-        facts={facts()}
-        made={{ problem, tabs, brief }}
-        tabsAfter={scrolls !== undefined}
-      />
-      <Show when={scrolls && tabs()}>
-        <div class="k2-ohead-tabs" data-sticks="">
-          {tabs()}
+      <header ref={block} class="k2-ohead" data-k2-part="RecordHead" data-tabs={tabs() ? "" : undefined}>
+        <div ref={head.ref} class="k2-ohead-top">
+          <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+          <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+          <div class="k2-ohead-name" data-meta={props.meta ? "" : undefined}>
+            <h1 class="k2-record-title" data-k2-name="" tabindex="-1" title={props.name}>
+              {props.name}
+            </h1>
+            <Show when={props.meta}>
+              {(meta) => (
+                <span class="k2-ohead-meta" title={typeof meta() === "string" ? String(meta()) : undefined}>
+                  {meta()}
+                </span>
+              )}
+            </Show>
+          </div>
+          <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+          <Show when={actions() || props.pager}>
+            <div class="k2-ohead-end">
+              <Show when={props.pager}>
+                {(pager) => (
+                  // its steps are no deeds of the record: they never fold into its "…"
+                  <BarFold.Provider value={undefined}>
+                    <RecordPagerControls pager={pager()} />
+                  </BarFold.Provider>
+                )}
+              </Show>
+              {actions()}
+              {head.more()}
+            </div>
+          </Show>
         </div>
-      </Show>
+        <Show when={tabs()}>
+          <div class="k2-ohead-tabs">{tabs()}</div>
+        </Show>
+      </header>
+      {/* the white row: the first line of the content, which scrolls away with it. It shows only what it holds (v2.css). */}
+      <div
+        class="k2-ohead-more"
+        data-facts={facts().length === 0 ? undefined : facts().every((fact) => fact.wideOnly) ? "wide" : ""}
+        data-holds={deeds() || rest() ? "" : undefined}
+      >
+        {/* what the phone cut in the head, whole: `measureRecordHead` writes the words; the head says them to a screen reader */}
+        <p class="k2-ohead-whole" aria-hidden="true">
+          <b />
+          <span />
+        </p>
+        <Show when={facts().length > 0 || deeds()}>
+          <div class="k2-ohead-line">
+            <Show when={facts().length > 0}>
+              <dl class="k2-ohead-facts">
+                <For each={facts()}>
+                  {(fact) => (
+                    <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
+                      <dt>{fact.label}</dt>
+                      <dd>
+                        <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                        {fact.value}
+                      </dd>
+                      <Show when={fact.hint}>{(hint) => <dd class="k2-ohead-hint">{hint()}</dd>}</Show>
+                    </div>
+                  )}
+                </For>
+              </dl>
+            </Show>
+            <Show when={deeds()}>
+              <div class="k2-ohead-deeds">{deeds()}</div>
+            </Show>
+          </div>
+        </Show>
+        <Show when={rest()}>
+          <div class="k2-ohead-rest">
+            <Show when={props.steps}>
+              {(steps) => (
+                <div class="k2-ohead-steps">
+                  <Steps {...steps()} />
+                </div>
+              )}
+            </Show>
+            <Show when={problem()}>
+              <p class="k2-ohead-problem">
+                <Icon name="alert-triangle" />
+                <span>{problem()}</span>
+              </p>
+            </Show>
+            <Show when={props.note}>
+              {(note) => (
+                <div class="k2-ohead-note" data-tone={note().tone}>
+                  <Icon name={note().icon} />
+                  <p>
+                    <b>{note().title}</b>
+                    <Show when={note().text}>{(text) => <small>{text()}</small>}</Show>
+                  </p>
+                  <Show when={note().action}>{(action) => <ActionButton action={action()} variant="secondary" />}</Show>
+                </div>
+              )}
+            </Show>
+          </div>
+        </Show>
+      </div>
     </>
   );
 };
 
 /**
- * The fold of a record's head row, its block's or its line's: the deeds that do not fit beside the whole name go into
- * a "…" at the end, the last first, as a bar's do (bar-fold.ts); an icon-only `Menu` among the deeds takes them as its
- * first section. Only then does the name shorten.
+ * The fold of a record's head row: the deeds that do not fit beside the name go into a "…" at the end, the last first,
+ * as a bar's do (bar-fold.ts); an icon-only `Menu` among the deeds takes them as its first section. A name keeps them
+ * no more room than v2.css gives it while the row is measured; what is longer is cut.
  */
 const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
@@ -2219,7 +2323,7 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       waiting.delete(trigger);
     };
   };
-  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  // the server drew the row (hydration): the page's script has measured it already
   const served = sharedConfig.context !== undefined;
   let ownFold: HTMLSpanElement | undefined;
   // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
@@ -2241,8 +2345,8 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   onMount(() => {
     if (!row) return;
     // The page's script folded the row before the first paint (fold-prepaint.ts) and leaves it from now on. The first
-    // fold reads the row as the script left it (the name keeps that height) and marks what it folds; then the script's
-    // marks (`"pre"`) that it did not take go, and its "…" shows as the fold says, in the same task, so nothing moves.
+    // fold reads the row as the script left it and marks what it folds; then the script's marks (`"pre"`) that it did
+    // not take go, and its "…" shows as the fold says, in the same task, so nothing moves.
     Object.assign(row, { k2Alive: true });
     row.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
@@ -2266,253 +2370,6 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
 };
 
-const leadFact = (facts?: readonly RecordFact[]) =>
-  facts?.find((fact) => fact.lead && (typeof fact.value === "string" || typeof fact.value === "number"));
-
-/**
- * The line of a head that has scrolled away: its sign, its name, its quiet line and the facts that fit, which repeat
- * the head and stay hidden from assistive technology, and the same deeds (its own copies of them; on
- * the phone their symbols), which are there to press and to reach while the line shows. Unseen it is `inert`, from
- * the server on, so nothing in it is a stop of the Tab key (pane-head-scroll.ts takes `inert` while it shows).
- * A fact stands here only with a value that can be said twice, a text or a number; a fact with other content stays in
- * the head alone. No sign of a problem or a note stands beside the name: the line stays quiet there, and the head
- * says it (Valentin 03.12.).
- */
-const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
-  const lead = createMemo(() => leadFact(props.facts));
-  const meta = createMemo(() => {
-    const value = props.meta;
-    return typeof value === "string" ? value : undefined;
-  });
-  // its own copy of the deeds, made once (#5378), which fold as the block's do
-  const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-lead)", end: ":scope > .k2-ohead-line-end" },
-    () => props.actions,
-  );
-  const actions = head.deeds;
-  // its pane says when the head has scrolled away (pane-head-scroll.ts), loaded only for such a pane; a server page
-  // that only attaches its workspace starts the same watch from there (attach.tsx)
-  let line: HTMLDivElement | undefined;
-  onMount(() => {
-    const pane = line?.closest<HTMLElement>(".k2-pane[data-head-scrolls]");
-    if (!pane) return;
-    let stop: (() => void) | undefined;
-    let gone = false;
-    void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
-      if (!gone) stop = watchHeadScroll(pane);
-    });
-    onCleanup(() => {
-      gone = true;
-      stop?.();
-    });
-  });
-  return (
-    <div
-      ref={(element) => {
-        line = element;
-        head.ref(element);
-      }}
-      class="k2-ohead-line"
-      data-compact={props.compact ? "" : undefined}
-      inert
-    >
-      <Show when={props.back}>
-        {(back) => (
-          <span class="k2-ohead-line-back">
-            <ActionButton action={{ icon: "chevron-left", ...back() }} variant="ghost" iconOnly />
-          </span>
-        )}
-      </Show>
-      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-      <b class="k2-ohead-line-name" aria-hidden="true">
-        {props.name}
-      </b>
-      <Show when={lead()}>
-        {(fact) => (
-          <span class="k2-ohead-lead" aria-hidden="true" title={fact().label}>
-            {fact().value}
-          </span>
-        )}
-      </Show>
-      <span class="k2-ohead-line-facts" aria-hidden="true">
-        {/* The summary is aria-hidden. Never repeat a focusable link here. */}
-        <Show when={meta()}>
-          <span class="k2-ohead-line-fact k2-ohead-line-meta">{meta()}</span>
-        </Show>
-        <For each={props.facts?.filter((fact) => fact !== lead() && (typeof fact.value === "string" || typeof fact.value === "number"))}>
-          {(fact) => (
-            <span class="k2-ohead-line-fact">
-              <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
-                {(status) => <Dot status={status()} />}
-              </Show>
-              <span class="k2-ohead-line-value">{fact.value}</span>
-            </span>
-          )}
-        </For>
-      </span>
-      <Show when={actions() || props.pager}>
-        <span class="k2-ohead-line-end k2-ohead-end">
-          <Show when={props.pager}>
-            {(pager) => (
-              // a copy, as the deeds are: the keys stay with the head's own pager
-              <BarFold.Provider value={undefined}>
-                <RecordPagerControls pager={pager()} keys={false} />
-              </BarFold.Provider>
-            )}
-          </Show>
-          {actions()}
-          {head.more()}
-        </span>
-      </Show>
-    </div>
-  );
-};
-
-/**
- * The tinted block itself; with `tabsAfter` its tabs stand after it (a head that scrolls away). Its problem and its
- * tabs come made once from `RecordBlock` (`made`), which the line reads as well.
- */
-const RecordHeadBlock = (
-  props: Omit<RecordHeadProps, "problem" | "tabs" | "brief"> & {
-    made: { problem: () => JSX.Element; tabs: () => JSX.Element; brief: () => JSX.Element };
-    tabsAfter: boolean;
-  },
-) => {
-  // the deeds under the facts, made once (#5378): they stand with their words and never fold
-  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
-  // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
-  const head = useHeadFold(
-    {
-      start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
-      end: ":scope > .k2-ohead-end",
-      name: ":scope > .k2-ohead-name > .k2-record-title",
-    },
-    // A head in its one line (`condense`) keeps its deeds under the facts in its "…": copies of them after its own
-    // deeds, which v2.css shows only in that line, where every deed but the primary folds (`data-k2-fold-all`).
-    () =>
-      props.condense && deeds() ? (
-        <>
-          {props.actions}
-          <span class="k2-ohead-twins">{props.deeds}</span>
-        </>
-      ) : (
-        props.actions
-      ),
-  );
-  const actions = head.deeds;
-  // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
-  let block: HTMLElement | undefined;
-  onMount(() => {
-    if (!props.condense || !block) return;
-    const element = block;
-    let stop: (() => void) | undefined;
-    let gone = false;
-    void import("./record-head-condense").then(({ watchCondense }) => {
-      if (!gone) stop = watchCondense(element);
-    });
-    onCleanup(() => {
-      gone = true;
-      stop?.();
-    });
-  });
-  return (
-    <header
-      ref={block}
-      class="k2-ohead"
-      data-compact={props.compact ? "" : undefined}
-      data-k2-part="RecordHead"
-      data-sign={props.avatar || props.mark ? "" : undefined}
-      data-condenses={props.condense ? "" : undefined}
-    >
-      <div ref={head.ref} class="k2-ohead-top">
-        <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-        <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
-        <div class="k2-ohead-name">
-          <h1 class="k2-record-title" data-k2-name="" tabindex="-1" title={props.name} data-clamp={props.clampName ? "" : undefined}>
-            {props.name}
-          </h1>
-          <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
-        </div>
-        <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-        <Show when={props.made.brief()}>
-          <span class="k2-ohead-brief" aria-hidden="true" inert>
-            {props.made.brief()}
-          </span>
-        </Show>
-        <Show when={actions() || props.pager}>
-          <div class="k2-ohead-end">
-            <Show when={props.pager}>
-              {(pager) => (
-                // its steps are no deeds of the record: they never fold into its "…"
-                <BarFold.Provider value={undefined}>
-                  <RecordPagerControls pager={pager()} />
-                </BarFold.Provider>
-              )}
-            </Show>
-            {actions()}
-            {head.more()}
-          </div>
-        </Show>
-      </div>
-      <Show when={props.facts?.length}>
-        <dl class="k2-ohead-facts">
-          <For each={props.facts}>
-            {(fact) => (
-              <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
-                <dt>{fact.label}</dt>
-                <dd>
-                  <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
-                  {fact.value}
-                  <Show when={fact.hint}>
-                    <span class="k2-ohead-hint">{fact.hint}</span>
-                  </Show>
-                </dd>
-              </div>
-            )}
-          </For>
-        </dl>
-      </Show>
-      {/* what stands under the facts at the name's edge, in one rhythm: the record's way, then its deeds */}
-      <Show when={props.steps || deeds()}>
-        <div class="k2-ohead-under">
-          <Show when={props.steps}>
-            {(steps) => (
-              <div class="k2-ohead-steps">
-                <Steps {...steps()} />
-              </div>
-            )}
-          </Show>
-          <Show when={deeds()}>
-            <div class="k2-ohead-deeds">{deeds()}</div>
-          </Show>
-        </div>
-      </Show>
-      <Show when={props.made.problem()}>
-        <p class="k2-ohead-problem">
-          <Icon name="alert-triangle" />
-          <span>{props.made.problem()}</span>
-        </p>
-      </Show>
-      <Show when={props.note}>
-        {(note) => (
-          <div class="k2-ohead-note" data-tone={note().tone}>
-            <Icon name={note().icon} />
-            <p>
-              <b>{note().title}</b>
-              <Show when={note().text}>{(text) => <small>{text()}</small>}</Show>
-            </p>
-            <Show when={note().action}>{(action) => <ActionButton action={action()} variant="secondary" />}</Show>
-          </div>
-        )}
-      </Show>
-      <Show when={props.made.tabs() && !props.tabsAfter}>
-        <div class="k2-ohead-tabs">{props.made.tabs()}</div>
-      </Show>
-    </header>
-  );
-};
-
 /** A record's identity in the start of a head `Bar`. */
 const RecordLine = (props: RecordHeadProps) => {
   const wraps = () => props.wrap || props.clampName;
@@ -2520,10 +2377,6 @@ const RecordLine = (props: RecordHeadProps) => {
   const switcher = resolveChildren(() => props.switcher);
   return (
     <>
-      {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
-      <Show when={wraps()}>
-        <span class="k2-record-strut" aria-hidden="true" />
-      </Show>
       <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
       <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
       {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
@@ -2538,14 +2391,13 @@ const RecordLine = (props: RecordHeadProps) => {
             title={props.name}
             data-clamp={props.clampName ? "" : undefined}
             data-wrap={wraps() ? "" : undefined}
-            data-compact={props.compact ? "" : undefined}
           >
             {props.name}
           </h1>
         }
       >
         {(meta) => (
-          <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined} data-compact={props.compact ? "" : undefined}>
+          <div class="k2-record-name" data-meta="" data-wrap={wraps() ? "" : undefined}>
             <h1
               class="k2-record-title"
               data-k2-part="RecordHead"

@@ -49,75 +49,47 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, name?
 const measure = (page: Page) =>
   page.evaluate(() => {
     const head = document.querySelector<HTMLElement>('.k2-ohead[data-k2-part="RecordHead"]')!;
+    const row = head.querySelector<HTMLElement>(".k2-ohead-top")!;
+    const more = document.querySelector<HTMLElement>(".k2-ohead-more")!;
     const box = (element: Element) => element.getBoundingClientRect();
-    const sign = box(head.querySelector(".k2-ohead-top > .k2-av")!);
-    const name = head.querySelector(".k2-record-title")!;
-    const facts = [...head.querySelectorAll(".k2-ohead-fact")].map((fact) => ({
-      label: box(fact.querySelector("dt")!),
-      value: box(fact.querySelector("dd")!),
-    }));
-    const open = head.querySelector('.k2-tab[aria-current="page"]')!;
+    const edge = (element: HTMLElement) => box(element).left + Number.parseFloat(getComputedStyle(element).paddingLeft);
+    const sign = box(row.querySelector(":scope > .k2-av")!);
+    const name = row.querySelector(".k2-record-title")!;
     const style = getComputedStyle(name);
+    const from = (selector: string) => Math.round(box(more.querySelector(selector)!).left - edge(more));
     return {
-      tinted: getComputedStyle(head).backgroundColor !== getComputedStyle(document.body).backgroundColor,
-      sign: [Math.round(sign.width), Math.round(sign.height)],
+      tinted: getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)" || getComputedStyle(head).backgroundColor !== "rgba(0, 0, 0, 0)",
+      white: getComputedStyle(more).backgroundColor === "rgba(0, 0, 0, 0)",
+      sign: [Math.round(sign.width), Math.round(sign.height), Math.round(sign.left - edge(row))],
       name: [style.fontSize, style.fontWeight, Math.round(box(name).left - sign.right)],
-      factsStart: Math.round(facts[0]!.label.left - box(name).left),
-      gaps: facts.slice(1).map((fact, index) => Math.round(fact.label.left - facts[index]!.value.right)),
-      tops: facts.map((fact) => Math.round(fact.label.top)),
-      labelOverValue: facts.every((fact) => fact.value.top >= fact.label.bottom),
-      problem: Math.round(box(head.querySelector(".k2-ohead-problem")!).left - box(name).left),
-      note: Math.round(box(head.querySelector(".k2-ohead-note")!).left - box(name).left),
-      tabsStart: Math.round(box(head.querySelector(".k2-ohead-tabs")!).left - box(name).left),
-      // the open tab's mark lies on the head's bottom line
-      mark: Math.round(box(open).bottom - box(head).bottom),
+      // the white row starts at the edge of the head, whatever it holds
+      starts: [".k2-ohead-facts", ".k2-ohead-problem", ".k2-ohead-note"].map(from),
+      tabsStart: Math.round(box(head.querySelector(".k2-ohead-tabs .k2-tab")!).left - edge(row)),
+      // the open tab's mark lies on the head's bottom line, and the white row begins right under it
+      mark: Math.round(box(head.querySelector('.k2-tab[aria-current="page"]')!).bottom - box(more).top),
       // the identity in a bar's start keeps its line: no block head there
       inBar: document.querySelectorAll('[data-k2-part="Bar"] .k2-ohead').length,
       barName: document.querySelector('[data-k2-part="Bar"] .k2-bar-start .k2-record-name') !== null,
     };
   });
 
-test("1440 px: a record's own head keeps the mockup's numbers", async () => {
-  await withPage(1440, async (page) => {
-    const head = await measure(page);
-    expect(head).toMatchObject({
-      tinted: true,
-      sign: [40, 40],
-      name: ["18px", "600", 14],
-      factsStart: 0,
-      labelOverValue: true,
-      problem: 0,
-      note: 0,
-      tabsStart: 0,
-      inBar: 0,
-      barName: true,
+for (const width of [1440, 390])
+  test(`${width} px: a record's own head stands on the tint with its tabs, and the white row under it starts at its edge`, async () => {
+    await withPage(width, async (page) => {
+      expect(await measure(page)).toEqual({
+        tinted: true,
+        white: true,
+        sign: [36, 36, 0],
+        name: ["18px", "500", 12],
+        starts: [0, 0, 0],
+        tabsStart: 0,
+        mark: 0,
+        inBar: 0,
+        barName: true,
+      });
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
     });
-    expect(head.gaps.every((gap) => gap === 36)).toBe(true);
-    expect(new Set(head.tops).size).toBe(1);
-    expect(Math.abs(head.mark)).toBeLessThanOrEqual(1);
-    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
-});
-
-test("390 px: the facts stand two by two from the head's edge, the tabs still on its bottom line", async () => {
-  await withPage(390, async (page) => {
-    const head = await page.evaluate(() => {
-      const element = document.querySelector<HTMLElement>(".k2-ohead")!;
-      const edge = element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
-      const facts = [...element.querySelectorAll(".k2-ohead-fact")].map((fact) => fact.getBoundingClientRect());
-      const open = element.querySelector('.k2-tab[aria-current="page"]')!.getBoundingClientRect();
-      return {
-        rows: new Set(facts.map((fact) => Math.round(fact.top))).size,
-        firstAtEdge: Math.round(facts[0]!.left - edge),
-        mark: Math.round(open.bottom - element.getBoundingClientRect().bottom),
-      };
-    });
-    expect(head.rows).toBe(2);
-    expect(head.firstAtEdge).toBe(0);
-    expect(Math.abs(head.mark)).toBeLessThanOrEqual(1);
-    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-  });
-});
 
 /** WCAG contrast of the element's ink on the first opaque ground behind it. */
 const contrast = (page: Page, selector: string) =>
@@ -147,7 +119,7 @@ const contrast = (page: Page, selector: string) =>
       return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
     });
 
-test("the facts' labels read on the head's tint", async () => {
+test("the facts' labels read on their ground", async () => {
   await withPage(1440, async (page) => {
     expect(await contrast(page, ".k2-ohead-fact > dt")).toBeGreaterThanOrEqual(4.5);
   });
@@ -179,31 +151,27 @@ test("on the phone a deed keeps its name as its symbol, and the close gives way 
   });
 });
 
-for (const name of ["testkonto_kolbantik_kaeufer_de_1234567890", "Erika Muster mit einem zweiten Familiennamen"])
-  test(`390 px keeps the avatar and actions beside ${name} with metadata below`, async () => {
+for (const name of ["testkonto_beispielladen_kaeufer_1234567890", "Erika Muster mit einem zweiten Familiennamen und einem dritten"])
+  test(`390 px keeps the avatar and actions beside ${name}, and both it and its quiet line whole`, async () => {
     await withPage(
       390,
       async (page) => {
         const head = page.locator(".k2-ohead-top").first();
         const title = head.getByRole("heading", { name, exact: true });
         expect(await title.getAttribute("title")).toBe(name);
-        const box = await title.boundingBox();
-        const avatar = await head.locator(".k2-av").boundingBox();
-        const meta = await head.locator(".k2-ohead-meta").boundingBox();
-        const actions = await head.locator(".k2-ohead-end").boundingBox();
-        expect(avatar?.width).toBe(40);
-        expect(avatar!.x + avatar!.width).toBeLessThanOrEqual(box!.x);
-        expect(box!.x + box!.width).toBeLessThanOrEqual(actions!.x);
-        expect(meta!.y).toBeGreaterThanOrEqual(actions!.y + actions!.height);
-        const metrics = await title.evaluate((el) => ({
-          line: parseFloat(getComputedStyle(el).lineHeight),
-          ellipsis: getComputedStyle(el).textOverflow,
-          clipped: el.scrollWidth > el.clientWidth + 1,
-        }));
-        expect(metrics.ellipsis).toBe("ellipsis");
-        expect(metrics.clipped).toBe(!name.includes(" "));
-        if (name.includes(" ")) expect(box!.height).toBeGreaterThan(metrics.line);
-        else expect(box!.height).toBe(metrics.line);
+        const box = (await title.boundingBox())!;
+        const avatar = (await head.locator(".k2-av").boundingBox())!;
+        const actions = (await head.locator(".k2-ohead-end").boundingBox())!;
+        expect(avatar.width).toBe(36);
+        expect(avatar.x + avatar.width).toBeLessThanOrEqual(box.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(actions.x);
+        // two lines at most; what they cut stands whole at the start of the white row, with the quiet line
+        const line = await title.evaluate((title) => Number.parseFloat(getComputedStyle(title).lineHeight));
+        expect(box.height).toBeLessThanOrEqual(2 * line);
+        const cut = await title.evaluate((title) => title.scrollHeight > title.clientHeight + 8);
+        expect(await page.locator(".k2-ohead-whole").first().innerText()).toBe(
+          `${cut ? `${name}\n` : ""}milan.horvat · Vollkonto · Login · Lokal`,
+        );
       },
       name,
     );

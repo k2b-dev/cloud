@@ -199,7 +199,6 @@ const RecordPage = (props: { children: JSX.Element }) => (
   <Workspace>
     <Pane
       detail
-      headScrolls
       label="Customer"
       back={{ label: "Customers", href: "#customers" }}
       head={<RecordHead name="Northwind Studio" meta="Customer since 2021" facts={[{ label: "Open", value: "3 orders" }]} tabs={tabs()} />}
@@ -209,7 +208,7 @@ const RecordPage = (props: { children: JSX.Element }) => (
   </Workspace>
 );
 
-/** A record whose head scrolls away with the rows on the phone, as its column begins with a large table. */
+/** A record whose column begins with a large table. */
 const AwayPane = (props: { children: JSX.Element }) => (
   <Pane
     detail

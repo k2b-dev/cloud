@@ -1,0 +1,238 @@
+import { createSignal, For, type JSX, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  FilterBar,
+  Input,
+  List,
+  Menu,
+  Pane,
+  RecordHead,
+  type RecordHeadProps,
+  Row,
+  StatusRow,
+  Table,
+  Tabs,
+  Text,
+  Workspace,
+} from "../src/v2";
+import { defineListQuery, field } from "../src/v2/list-query";
+
+/** What the heads of src/v2/record-head-place.browser.test.ts hold. All names and numbers are invented. */
+export type Place = {
+  name?: string;
+  meta?: string | "link";
+  facts?: number;
+  lead?: boolean;
+  tabs?: number;
+  actions?: number;
+  kinds?: number;
+  sign?: boolean;
+  deeds?: boolean;
+  steps?: boolean;
+  note?: boolean;
+  problem?: boolean;
+  /** The list beside the record, by what its head is; without one the record stands alone. */
+  list?: "title" | "tabs" | "title-tabs" | "filter" | "filter-set" | "status" | "status-row" | "search";
+  /** The record is not open at first; `window.__place.open` opens it. */
+  closed?: boolean;
+  content?: "rows" | "table" | "split" | "fields";
+  back?: boolean;
+};
+
+declare global {
+  interface Window {
+    __place?: { open: (open: boolean) => void };
+    __placeProps?: Place;
+    __placeLive?: boolean;
+  }
+}
+
+const words = [
+  "Status",
+  "Created",
+  "Owner",
+  "Location",
+  "Amount",
+  "Contract",
+  "Due",
+  "Warehouse",
+  "Carrier",
+  "Weight",
+  "Language",
+  "Version",
+];
+const values = [
+  "Active",
+  "12 Nov 2026",
+  "Erika Brandl",
+  "Hall 4",
+  "€1,284.50",
+  "CT-2610-00012",
+  "24 Jan 2027",
+  "North gate",
+  "Rail",
+  "148 kg",
+  "German",
+  "7",
+];
+const sections = ["Overview", "Members", "Permissions", "History", "Attachments", "Automations"];
+const query = defineListQuery({
+  key: "requests",
+  fields: {
+    state: field.choice({
+      label: "State",
+      options: [
+        { value: "open", label: "Open" },
+        { value: "done", label: "Done" },
+      ],
+    }),
+  },
+  search: { label: "Search requests" },
+});
+const quiet = query.parse("").state;
+const set = { ...quiet, filters: { state: ["open" as const] } };
+
+const tabs = (count: number, label = "Sections") => (
+  <Tabs label={label} items={sections.slice(0, count).map((name, index) => ({ label: name, href: `#${name}`, current: index === 0 }))} />
+);
+
+const record = (props: Place): RecordHeadProps => ({
+  name: props.name ?? "Service request 38",
+  avatar: props.sign === false ? undefined : { name: props.name ?? "Service request" },
+  meta: props.meta === "link" ? <Text href="#customer">Erika Brandl · IT team in the building at the north gate</Text> : props.meta,
+  kinds: props.kinds ? ["Local", "Guest"].slice(0, props.kinds) : undefined,
+  facts: props.facts
+    ? words.slice(0, props.facts).map((label, index) => ({
+        label,
+        value: values[index],
+        hint: index === 1 ? "2 months ago" : undefined,
+        status: index === 0 ? "ok" : undefined,
+        lead: props.lead && index === 4 ? true : undefined,
+      }))
+    : undefined,
+  deeds: props.deeds ? <Button icon="link-off">Revoke</Button> : undefined,
+  steps: props.steps
+    ? {
+        label: "Progress",
+        items: [
+          { label: "Recorded", meta: "12 Nov", state: "done" },
+          { label: "Checked", state: "next" },
+        ],
+      }
+    : undefined,
+  note: props.note ? { icon: "info-circle", title: "The contract ends soon.", text: "Renew it before 24 January." } : undefined,
+  problem: props.problem ? "One device has no location yet." : undefined,
+  actions: props.actions ? (
+    <>
+      <For each={["Edit", "Print", "Share", "Archive", "Delete"].slice(0, props.actions)}>
+        {(label, index) => <Button icon={["pencil", "printer", "share", "archive", "trash"][index()]}>{label}</Button>}
+      </For>
+      <Menu label="More actions" items={[{ label: "Duplicate", icon: "copy" }]} />
+    </>
+  ) : undefined,
+  tabs: props.tabs ? tabs(props.tabs) : undefined,
+});
+
+const listHead = (kind: Place["list"]): JSX.Element => {
+  const end = (
+    <Button variant="primary" icon="plus">
+      New
+    </Button>
+  );
+  if (kind === "title" || kind === "filter" || kind === "filter-set" || kind === "status-row")
+    return <Bar start={<Text lead>Service requests</Text>} end={end} />;
+  if (kind === "tabs") return <Bar start={tabs(3, "Views")} end={end} />;
+  if (kind === "title-tabs")
+    return (
+      <Bar
+        start={
+          <>
+            <Text lead>Service requests</Text>
+            {tabs(3, "Views")}
+          </>
+        }
+        end={end}
+      />
+    );
+  return undefined;
+};
+
+const listStatus = (kind: Place["list"]): JSX.Element => {
+  if (kind === "filter") return <FilterBar query={query} state={quiet} onChange={() => {}} results="41 open" />;
+  if (kind === "filter-set") return <FilterBar query={query} state={set} onChange={() => {}} results="12 open" />;
+  if (kind === "status" || kind === "status-row") return <StatusRow lead="41 open" />;
+  if (kind === "search")
+    return (
+      <FilterBar
+        statements="below"
+        search={<Input type="search" icon="search" label="Search requests" value="" onInput={() => {}} />}
+        query={query}
+        state={quiet}
+        onChange={() => {}}
+      />
+    );
+  return undefined;
+};
+
+export const Fixture = (props: Place) => {
+  const [open, setOpen] = createSignal(!props.closed);
+  if (typeof window !== "undefined") window.__place = { open: setOpen };
+  const content = () =>
+    props.content === "table" ? (
+      <Table
+        label="Items"
+        rows={Array.from({ length: 200 }, (_, index) => ({ key: `${index}`, name: `Item ${index + 1}`, place: `Shelf ${index % 9}` }))}
+        rowKey={(row) => row.key}
+        virtual={{}}
+        columns={[
+          { title: "Item", cell: (row) => row.name },
+          { title: "Place", cell: (row) => row.place },
+        ]}
+      />
+    ) : props.content === "split" ? (
+      <Pane.Split>
+        <Pane label="Document">{rows(40, "Line")}</Pane>
+        <Pane label="Details">{rows(30, "Fact")}</Pane>
+      </Pane.Split>
+    ) : props.content === "fields" ? (
+      <For each={Array.from({ length: 40 }, (_, index) => index + 1)}>{(index) => <Input label={`Field ${index}`} value="" />}</For>
+    ) : (
+      rows(60, "Entry")
+    );
+  const pane = (inSplit: boolean) => (
+    <Pane
+      detail={inSplit || props.back}
+      label="Record"
+      back={inSplit || props.back ? { label: "Service requests", href: "#back" } : undefined}
+      head={<RecordHead {...record(props)} />}
+    >
+      {content()}
+    </Pane>
+  );
+  return (
+    <Workspace>
+      <Show when={props.list} fallback={pane(false)}>
+        <Pane.Split>
+          <Pane
+            label="List"
+            width={open() ? { min: 420, default: 520 } : undefined}
+            head={listHead(props.list)}
+            status={listStatus(props.list)}
+          >
+            {rows(50, "Request")}
+          </Pane>
+          <Show when={open()}>{pane(true)}</Show>
+        </Pane.Split>
+      </Show>
+    </Workspace>
+  );
+};
+
+const rows = (count: number, word: string) => (
+  <List label={word}>
+    <For each={Array.from({ length: count }, (_, index) => index + 1)}>
+      {(index) => <Row lines={[`${word} ${index}`, "Recorded in hall 4"]} href={`#${word}${index}`} />}
+    </For>
+  </List>
+);

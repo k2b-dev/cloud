@@ -468,7 +468,6 @@ export default function HostsScreen(props: HostsScreenProps) {
     return (
       <Pane
         detail
-        headScrolls
         label={host.fqdn}
         back={{ label: openGroup() ?? t().hosts, href: back }}
         head={
@@ -643,7 +642,6 @@ export default function HostsScreen(props: HostsScreenProps) {
     return (
       <Pane
         detail
-        headScrolls
         label={group.cn}
         back={{ label: t().hosts, href: back }}
         head={

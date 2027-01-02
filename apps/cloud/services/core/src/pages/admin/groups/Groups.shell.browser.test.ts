@@ -245,7 +245,7 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 60_000);
 
-  test("a group's head scrolls away: wide its line stays, what sticks stands under it, and the members are drawn where they show", async () => {
+  test("a group's head stays over its members, what sticks stands under it, and the members are drawn where they show", async () => {
     for (const width of [1440, 390]) {
       const { context, tab, errors } = await openGroups("", { ...all, open: house }, width, page([]), houseRest);
       try {
@@ -254,15 +254,6 @@ describe("Gruppen in the Cloud shell", () => {
         await members.getByText("Person 001").waitFor();
         if (shots) await tab.screenshot({ path: join(shots, `kopf-gruppe-${width}.png`) });
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 900));
-        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
-        if (width === 390) {
-          await tab.waitForFunction(() => {
-            const pane = document.querySelector(".k2-pane[data-detail]")!;
-            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
-            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
-          });
-          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
-        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
@@ -272,27 +263,24 @@ describe("Gruppen in the Cloud shell", () => {
           // what stands just under the members' head, in the middle of the list
           const list = box(".pl-gmem");
           const under = document.elementFromPoint(list.left + list.width / 2, head.bottom + 30);
-          const name = box(".k2-ohead-line-name");
           const details = box(".pl-ctx");
           const first = element.querySelector(".pl-ctx h2")!.getBoundingClientRect();
           return {
-            // wide, the details stay beside the members, right under the line, their first heading on top there
+            // wide, the details stay beside the members, right under the head, their first heading on top there
             details: details.height > 0 ? Math.round(details.top) : null,
             detailsSeen:
               details.height > 0 &&
               Boolean(document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)?.closest(".pl-ctx")),
             column: Math.round(column.top),
-            line: Math.round(box(".k2-ohead-line").bottom),
+            end: Math.round(box(".k2-ohead").bottom),
             tabs: tabs.height > 0 ? Math.round(tabs.top) : null,
             tabsEnd: Math.round(tabs.bottom),
             head: Math.round(head.top),
             gone: box(".k2-ohead").bottom <= column.top + 1,
             row: Boolean(under?.closest(".pl-line")),
-            // the line is what stands on top at its name
-            shown: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
           };
         });
-        // wide, the members' head sticks right under the line; on the phone, where no line comes, the parts' tabs stick
+        // wide, the members' head sticks right under the group's; on the phone, where that one goes, the parts' tabs stick
         // at the column's top and the members' head under them
         if (width === 390)
           expect({ tabs: where.tabs, head: where.head, gone: where.gone, row: where.row }).toEqual({
@@ -303,20 +291,12 @@ describe("Gruppen in the Cloud shell", () => {
           });
         else
           expect({
+            end: where.end - where.column,
             head: where.head,
             details: where.details,
             detailsSeen: where.detailsSeen,
-            gone: where.gone,
             row: where.row,
-            shown: where.shown,
-          }).toEqual({
-            head: where.line,
-            details: where.line,
-            detailsSeen: true,
-            gone: true,
-            row: true,
-            shown: true,
-          });
+          }).toEqual({ end: 56, head: where.end, details: where.end, detailsSeen: true, row: true });
         expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
         if (shots) await tab.screenshot({ path: join(shots, `gerollt-gruppe-${width}.png`) });
         expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

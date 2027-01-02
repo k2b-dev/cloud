@@ -11,9 +11,8 @@ import type { ShareHead, SharePart, Shares } from "../../test/v2-table-shares.fi
 // A large table under a record's head that shares its column with other content (#6903, pane-table-share.ts): a search
 // field, a notice, a line below it. Nothing opens a gap or stands behind the head, the column head and the group's row
 // stay in view, and the rows that were scrolled stay on the screen where they are as content above them comes and goes.
-// A table that scrolls itself leaves enough rows to read in a low window too, as the head gives way to them.
-// The head gives way only without `prefers-reduced-motion`, and many helpers ask for less: every page here says what it
-// wants. The table alone in its column: head-shrinks.browser.test.ts and head-away.browser.test.ts.
+// The head stands in the column and the table flows under it, so the column alone scrolls (#7606): on a wide screen the
+// head stays above the rows, on the phone only its tabs do. A low window leaves enough rows to read.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
 
@@ -37,53 +36,67 @@ afterAll(async () => {
 /** The large table, as another one can stand above it. */
 const large = ".k2-table-scroll:is([data-virtual], [data-grid])";
 
+/** The head of the pane, above its column or first in it, with the rows it has on the phone and the white row under it. */
+const headParts =
+  ".k2-ohead, .k2-ohead-top, .k2-ohead-tabs, .k2-ohead-more, :scope > [data-slot] > *, :scope > .k2-scroll > [data-slot='status'] > *";
+
 /** Where the head ends and what stands in the column, and whether the page or its column scrolls sideways. */
 const place = (page: Page) =>
-  page.evaluate((large) => {
-    const pane = document.querySelector<HTMLElement>(".k2-pane")!;
-    const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll")!;
-    const box = (selector: string) => {
-      const found = pane.querySelector(selector)?.getBoundingClientRect();
-      return found && found.height > 0 ? { top: found.top, bottom: found.bottom } : undefined;
-    };
-    return {
-      head: box(':scope > [data-slot="head"] > .k2-ohead')?.bottom ?? 0,
-      over: Math.max(
-        pane.getBoundingClientRect().top,
-        ...[...pane.querySelectorAll(":scope > [data-slot] > *")].map((part) => part.getBoundingClientRect().bottom),
-      ),
-      search: box(":scope > .k2-scroll > .k2-input, :scope > .k2-scroll > :has(> input)"),
-      notice: box(":scope > .k2-scroll > .k2-notice"),
-      totals: box('.k2-table[aria-label="Totals"]'),
-      table: box(`${large} thead`)?.top ?? 0,
-      sideways: Math.max(document.documentElement.scrollWidth - innerWidth, column.scrollWidth - column.clientWidth),
-    };
-  }, large);
+  page.evaluate(
+    ([large, parts]) => {
+      const pane = document.querySelector<HTMLElement>(".k2-pane")!;
+      const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+      const box = (selector: string) => {
+        const found = pane.querySelector(selector)?.getBoundingClientRect();
+        return found && found.height > 0 ? { top: found.top, bottom: found.bottom } : undefined;
+      };
+      return {
+        // the head with its white row and the line of status: what ends above the content
+        head: Math.max(0, ...[...pane.querySelectorAll(parts)].map((part) => part.getBoundingClientRect().bottom)),
+        // what of it stays in view as the column scrolls
+        over: Math.max(
+          pane.getBoundingClientRect().top,
+          ...[...pane.querySelectorAll(parts)]
+            .filter((part) => getComputedStyle(part).position === "sticky" || !column.contains(part))
+            .map((part) => part.getBoundingClientRect().bottom),
+        ),
+        search: box(":scope > .k2-scroll > .k2-input, :scope > .k2-scroll > :has(> input)"),
+        notice: box(":scope > .k2-scroll > .k2-notice"),
+        totals: box('.k2-table[aria-label="Totals"]'),
+        table: box(`${large} thead`)?.top ?? 0,
+        sideways: Math.max(document.documentElement.scrollWidth - innerWidth, column.scrollWidth - column.clientWidth),
+      };
+    },
+    [large, headParts] as const,
+  );
 
 /** Whether two parts of the column touch: a search field keeps 1 px of air around it. */
 const touch = (upper?: number, lower?: number) => Math.abs(lower! - upper!) <= 1;
 
 /** What a person sees at the top of the rows: the column head, the group's row under it, and a row under that. */
 const top = (page: Page) =>
-  page.evaluate((large) => {
-    const pane = document.querySelector<HTMLElement>(".k2-pane")!;
-    const beside = [...pane.querySelectorAll(":scope > .k2-scroll > :is(.k2-notice, .k2-input, :has(> input))")];
-    // what ends above the column head: the pane's own head with its status, and the content that stays as the table scrolls itself
-    const ends = [...pane.querySelectorAll(":scope > [data-slot] > *"), ...beside].map((element) => element.getBoundingClientRect().bottom);
-    const at = (y: number) => document.elementFromPoint(60, y);
-    const heads = pane.querySelector(`${large} thead`)!.getBoundingClientRect();
-    const away = heads.top - Math.max(pane.getBoundingClientRect().top, ...ends);
-    const group = at(heads.bottom + 6)
-      ?.closest("tr[data-group] > td")
-      ?.getBoundingClientRect();
-    return {
-      // under the head of the pane and the content, not behind them (a search field keeps 1 px of air)
-      heads: Math.abs(away) <= 1 ? 0 : away,
-      shown: [1, 18, heads.height - 2].every((y) => at(heads.top + y)?.closest("thead") != null),
-      group: group && group.top - heads.bottom,
-      row: group && at(group.bottom + 24)?.closest("tbody tr:not([data-group])") != null,
-    };
-  }, large);
+  page.evaluate(
+    ([large, parts]) => {
+      const pane = document.querySelector<HTMLElement>(".k2-pane")!;
+      const beside = [...pane.querySelectorAll(":scope > .k2-scroll > :is(.k2-notice, .k2-input, :has(> input))")];
+      // what ends above the column head: what stays of the pane's own head with its status, and the content before the table
+      const ends = [...pane.querySelectorAll(parts), ...beside].map((element) => element.getBoundingClientRect().bottom);
+      const at = (y: number) => document.elementFromPoint(60, y);
+      const heads = pane.querySelector(`${large} thead`)!.getBoundingClientRect();
+      const away = heads.top - Math.max(pane.getBoundingClientRect().top, ...ends);
+      const group = at(heads.bottom + 6)
+        ?.closest("tr[data-group] > td")
+        ?.getBoundingClientRect();
+      return {
+        // under the head of the pane and the content, not behind them (a search field keeps 1 px of air)
+        heads: Math.abs(away) <= 1 ? 0 : away,
+        shown: [1, 18, heads.height - 2].every((y) => at(heads.top + y)?.closest("thead") != null),
+        group: group && group.top - heads.bottom,
+        row: group && at(group.bottom + 24)?.closest("tbody tr:not([data-group])") != null,
+      };
+    },
+    [large, headParts] as const,
+  );
 const inView = { heads: 0, shown: true, group: 0, row: true };
 
 const frames = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -98,7 +111,6 @@ const scrollTo = async (page: Page, to: number | "end") => {
       const own = table && table.clientHeight > 0 && /^(auto|scroll)$/.test(getComputedStyle(table).overflowY);
       const scroller = own ? table : column;
       scroller.scrollTop = to === "end" ? scroller.scrollHeight : to;
-      // under a tall head in a low window the column has a little to scroll too, which a person's swipe reaches last
       if (own) column.scrollTop = to === "end" ? column.scrollHeight : 0;
     }, to);
     await frames(page);
@@ -129,6 +141,12 @@ const readable = (page: Page) =>
     }),
   );
 
+/** How far the rows that are on the screen both times moved. */
+const farthest = (before: Record<string, number>, after: Record<string, number>) => {
+  const ways = Object.entries(before).flatMap(([name, at]) => (name in after ? [Math.abs(after[name]! - at)] : []));
+  return ways.length < 3 ? "other rows" : Math.max(...ways);
+};
+
 type Change = { part: SharePart; shown: boolean };
 /** Changes the column, and says how far the rows that stay on the screen moved, in the first frame and once it settled. */
 const change = async (page: Page, { part, shown }: Change) => {
@@ -142,14 +160,10 @@ const change = async (page: Page, { part, shown }: Change) => {
       }),
     [part, shown] as const,
   );
-  const moved = (after: Record<string, number>) => {
-    const ways = Object.entries(before).flatMap(([name, at]) => (name in after ? [Math.abs(after[name]! - at)] : []));
-    return ways.length < 3 ? "other rows" : Math.max(...ways);
-  };
-  const first = moved(await rows(page));
+  const first = farthest(before, await rows(page));
   await frames(page);
   await settled(page);
-  return { first, settled: moved(await rows(page)) };
+  return { first, settled: farthest(before, await rows(page)) };
 };
 
 type Open = Shares & { width: number; height?: number; motion?: "reduce" | "no-preference"; zoom?: number };
@@ -283,7 +297,7 @@ test("a phone turned on its side, and one whose keyboard opens, keep the column 
 }, 30_000);
 
 for (const tall of [false, true])
-  test(`sticky under ${tall ? "a tall" : "an ordinary"} head: in a low window the head gives way, so every row can be read`, async () => {
+  test(`sticky under ${tall ? "a tall" : "an ordinary"} head: in a low window every row can be read`, async () => {
     for (const [width, height] of [
       [667, 375],
       [844, 390],
@@ -299,9 +313,8 @@ for (const tall of [false, true])
           for (const to of [60, 700, "end"] as const) {
             await scrollTo(page, to);
             const now = await place(page);
-            // the content goes up with the lower edge of what stands over it, and the column head with the content
-            const under = to === "end" || touch(now.over, now.notice?.top);
-            const whole = under && touch(now.notice?.bottom, now.search?.top) && touch(now.search?.bottom, now.table);
+            // the content goes up with the head's white row, and the column head stops under what stays in view
+            const whole = touch(now.notice?.bottom, now.search?.top) && touch(Math.max(now.search?.bottom ?? 0, now.over), now.table);
             expect({ width, height, to, whole }).toEqual({ width, height, to, whole: true });
             if (to === 60) continue;
             const open = await readable(page);
@@ -355,22 +368,20 @@ for (const table of ["virtual", "sticky", "both"] as const)
         });
   }, 60_000);
 
-test("a hidden element and one without a height take no room: the head gives way, until they show something", async () => {
+test("a hidden element and one without a height take no room, until they show something", async () => {
   await withPage({ width: 1440, table: "virtual", rows: 300, group: true, quiet: true }, async (page) => {
-    const pane = page.locator(".k2-pane");
-    await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
-    const whole = (await place(page)).head;
+    const start = await place(page);
+    expect({ start, table: touch(start.head, start.table) }).toEqual({ start, table: true });
     await scrollTo(page, 2000);
-    expect((await place(page)).head).toBeLessThan(whole - 40);
+    const { over } = await place(page);
     expect(await top(page)).toEqual(inView);
-    for (const part of ["hidden", "empty"] as const) {
-      expect({ part, ...(await change(page, { part, shown: true })) }).toEqual({ part, first: 0, settled: 0 });
-      expect(await pane.getAttribute("data-head-shrinks")).toBeNull();
-      expect((await place(page)).head).toBe(whole);
-      expect(await top(page)).toMatchObject({ heads: 0, shown: true });
-      expect({ part, ...(await change(page, { part, shown: false })) }).toEqual({ part, first: 0, settled: 0 });
-      expect((await place(page)).head).toBeLessThan(whole - 40);
-    }
+    for (const part of ["hidden", "empty"] as const)
+      for (const shown of [true, false]) {
+        expect({ part, shown, ...(await change(page, { part, shown })) }).toEqual({ part, shown, first: 0, settled: 0 });
+        expect({ part, shown, over: (await place(page)).over, ...(await top(page)) }).toEqual({ part, shown, over, ...inView });
+      }
+    await scrollTo(page, 0);
+    expect(await place(page)).toEqual(start);
   });
 }, 30_000);
 
@@ -389,7 +400,7 @@ const sizes = [
 ] as const;
 
 for (const table of ["virtual", "sticky", "both"] as const)
-  test(`${table}: a head that comes later than the table, or gives way to another record's, makes room for the rows as one from the start`, async () => {
+  test(`${table}: a head that comes later than the table, or gives way to another record's, makes room for the rows as one from the start, and leaves scrolled rows where they are`, async () => {
     for (const size of sizes) {
       const column = { ...size, table, group: true } as const;
       /** The page with this record from the start, scrolled. */
@@ -403,28 +414,38 @@ for (const table of ["virtual", "sticky", "both"] as const)
         return found;
       };
       const record = await expected({}, 320);
-      for (const [from, at] of [
-        [0, 0],
-        [320, 0],
-        [300, 700],
-      ] as const)
+      for (const from of [0, 320])
         await withPage({ ...column, rows: from, head: "bar" }, async (page) => {
-          await scrollTo(page, at);
           await turnHead(page, "record", 320);
-          if (at === 0) await scrollTo(page, 700);
-          expect({ size, from, at, ...(await seen(page)) }).toEqual({ size, from, at, ...record! });
+          await scrollTo(page, 700);
+          expect({ size, from, ...(await seen(page)) }).toEqual({ size, from, ...record! });
         });
       const other = await expected({ head: "other" }, 250);
       const filtered = await expected({ head: "other", parts: ["filters"] }, 250);
-      for (const at of [0, 700])
+      for (const parts of [[], ["filters"]] as const)
         await withPage({ ...column, rows: 300 }, async (page) => {
-          await scrollTo(page, at);
           await turnHead(page, "other", 250);
-          if (at === 0) await scrollTo(page, 700);
-          expect({ size, at, ...(await seen(page)) }).toEqual({ size, at, ...other! });
-          // a line of status that comes under the head while it gives way
-          await change(page, { part: "filters", shown: true });
-          expect({ size, at, filters: true, ...(await seen(page)) }).toEqual({ size, at, filters: true, ...filtered! });
+          for (const part of parts) await change(page, { part, shown: true });
+          await scrollTo(page, 700);
+          expect({ size, parts, ...(await seen(page)) }).toEqual({ size, parts, ...(parts.length ? filtered! : other!) });
+        });
+      for (const [from, to, count] of [
+        ["bar", "record", 320],
+        ["record", "other", 250],
+      ] as const)
+        await withPage({ ...column, rows: 300, head: from }, async (page) => {
+          await scrollTo(page, 2000);
+          const before = await rows(page);
+          await turnHead(page, to, count);
+          expect({ size, from, moved: farthest(before, await rows(page)), ...(await top(page)) }).toEqual({
+            size,
+            from,
+            moved: 0,
+            ...inView,
+          });
+          // a line of status that comes under the head while the rows are scrolled
+          const status = await change(page, { part: "filters", shown: true });
+          expect({ size, from, ...status, ...(await top(page)) }).toEqual({ size, from, first: 0, settled: 0, ...inView });
         });
     }
   }, 60_000);
@@ -451,16 +472,16 @@ test("a head that goes for a while, as a page that loads again shows it, leaves 
       });
 }, 30_000);
 
-/** Scrolls the rows of one of two tables, and the column so far that this table stands at its top, or ends at its bottom. */
+/** Scrolls one of two tables so far that this height of it stands at the top of the column, or at the bottom of the pane. */
 const scrollOne = async (page: Page, which: 0 | 1, to: number, edge: "top" | "bottom") => {
   await page.evaluate(
     ([which, to, edge]) => {
       const column = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
       const table = column.querySelectorAll<HTMLElement>(":scope > .k2-table-scroll")[which]!;
-      table.scrollTop = to;
-      if (edge === "top") column.scrollTop += table.getBoundingClientRect().top - column.getBoundingClientRect().top;
+      const box = table.getBoundingClientRect();
+      const at = box.top + Math.min(to, box.height);
       // the pane's end is what a person sees, wherever the column ends; WebKit scrolls by whole pixels, so not one too few
-      else column.scrollTop += Math.ceil(table.getBoundingClientRect().bottom - column.parentElement!.getBoundingClientRect().bottom);
+      column.scrollTop += Math.ceil(at - column.parentElement!.getBoundingClientRect()[edge]);
     },
     [which, to, edge] as const,
   );
@@ -489,8 +510,7 @@ for (const tall of [false, true])
                 for (const name of open) read.add(name);
                 most = Math.max(most, open.length);
               }
-            // a tall head stays whole on a wide screen, so a low one shows less than the table's part
-            const enough = most >= (width < 1024 ? 4 : 1);
+            const enough = most >= 4;
             expect({ width, height, parts, word, most, read: read.size, enough }).toEqual({
               width,
               height,
@@ -504,14 +524,16 @@ for (const tall of [false, true])
         });
   }, 120_000);
 
-test("two large tables on the phone: the head goes with the column", async () => {
+test("two large tables on the phone: the head goes with the column, and its tabs stay", async () => {
   for (const table of ["virtual", "sticky"] as const)
     await withPage({ width: 667, height: 375, table, rows: 60, group: true, parts: ["second"] }, async (page) => {
       await page.evaluate(() => {
         document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 4000;
       });
       await frames(page);
-      expect({ table, head: (await place(page)).over }).toEqual({ table, head: 0 });
+      const now = await place(page);
+      const name = await page.locator(".k2-ohead-top").evaluate((top) => top.getBoundingClientRect().bottom <= 0);
+      expect({ table, name, head: now.head, over: now.over }).toEqual({ table, name: true, head: 40, over: 40 });
     });
 }, 30_000);
 

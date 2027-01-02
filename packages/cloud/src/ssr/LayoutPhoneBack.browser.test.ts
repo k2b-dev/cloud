@@ -33,8 +33,8 @@ const spies = [
 ];
 
 /**
- * A record whose head scrolls away (`Pane headScrolls`), as a detail beside its list: on the phone its way back carries
- * the head's deeds at its end; one deed is for a wide screen only (`wideOnly`).
+ * A record as a detail beside its list: its head holds its deeds under the way back; one deed is for a wide screen only
+ * (`wideOnly`).
  */
 const record = () =>
   createComponent(RecordHead, {
@@ -93,7 +93,7 @@ const task = () =>
   });
 
 /** Mail's mailbox on v2: the list and, when `open`, a conversation with its way back to the list named `list`. */
-const workspace = (open: boolean, list: string, scrolls = false) =>
+const workspace = (open: boolean, list: string, head: "bar" | "record" = "bar") =>
   createComponent(Workspace, {
     get head() {
       return createComponent(Bar, { start: "Alle · Handlungsbedarf" });
@@ -111,11 +111,10 @@ const workspace = (open: boolean, list: string, scrolls = false) =>
             open &&
               createComponent(Pane, {
                 detail: true,
-                headScrolls: scrolls,
                 label: "Nachricht",
                 back: { label: list, href: "/app/phone" },
                 get head() {
-                  return scrolls ? record() : createComponent(Bar, { start: "Angebot Eichenplatten" });
+                  return head === "record" ? record() : createComponent(Bar, { start: "Angebot Eichenplatten" });
                 },
                 get children() {
                   return createComponent(Text, { children: "Guten Tag Frau Solberg" });
@@ -171,7 +170,11 @@ const server = new Hono<Env>()
             const page =
               c.req.query("task") === "1"
                 ? task()
-                : workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
+                : workspace(
+                    c.req.query("open") === "1",
+                    c.req.query("list") ?? "Posteingang",
+                    c.req.query("record") === "1" ? "record" : "bar",
+                  );
             // a page that hands its menu to the shell, as a Space does
             if (c.req.query("menu") !== "1") return page;
             const menu = { label: "Weitere Aktionen", items: [{ label: "Bearbeiten", icon: "pencil", href: "/app/phone/edit" }] };
@@ -415,55 +418,32 @@ test("a v2 list page shows the app's name, search and the app menu in the phone 
   }
 }, 30_000);
 
-test("a record whose head scrolls away keeps its way back, with the head's deeds at its end before the bar's controls", async () => {
-  const page = await open({ record: true });
-  try {
-    // alive, the page's watcher keeps those deeds within reach (pane-head-scroll.ts); this page runs no script
-    await page.evaluate(() => {
-      for (const line of document.querySelectorAll<HTMLElement>(".k2-ohead-line")) line.inert = false;
-    });
-    // one row: the way back, the deeds as symbols (not the one that drops away), then the bar's controls, each
-    // reached by a tap on it and none running into the next
-    expect(await barRow(page)).toEqual([
-      "Posteingang at 8",
-      "Laufzettel at 192",
-      "Weitere Aktionen at 234",
-      "Search at 314",
-      "Open apps at 350",
-    ]);
-    const room = await page.evaluate(() => {
-      const back = document.querySelector('[data-k2-part="Back"]')!;
-      const deeds = Array.from(document.querySelectorAll(".k2-ohead-line-end .k2-btn"), (deed) => deed.getBoundingClientRect()).filter(
-        (box) => box.width > 0,
-      );
-      const end = back.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(back).paddingRight);
-      const row = back.getBoundingClientRect();
-      return {
-        nameEndsBeforeDeeds: end <= Math.min(...deeds.map((box) => box.left)),
-        deedsInRow: deeds.every((box) => box.top >= row.top && box.bottom <= row.bottom),
-      };
-    });
-    expect(room).toEqual({ nameEndsBeforeDeeds: true, deedsInRow: true });
-    if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
-// With the page's own menu the bar carries four buttons: the record's deeds step aside for all of them (a Space's open
-// task, whose "…" ran under the search).
-test("a record's deeds end before a bar with search, page menu, panel and apps", async () => {
-  const page = await open({ record: true, menu: true });
-  try {
-    await page.evaluate(() => {
-      for (const line of document.querySelectorAll<HTMLElement>(".k2-ohead-line")) line.inert = false;
-    });
-    const row = await barRow(page);
-    expect(row).toHaveLength(7);
-    expect(row.slice(0, 4)).toEqual(["Posteingang at 8", "Laufzettel at 156", "Weitere Aktionen at 198", "Search at 242"]);
-    expect(row.filter((control) => control.includes("("))).toEqual([]);
-  } finally {
-    await page.close();
+test("an open record keeps its way back in the bar, and its own head right below holds its deeds as symbols", async () => {
+  for (const menu of [false, true]) {
+    const page = await open({ record: true, menu });
+    try {
+      const row = await barRow(page);
+      expect(row[0]).toBe("Posteingang at 8");
+      expect(row).toHaveLength(menu ? 5 : 3);
+      // each control is reached by a tap on it, and none runs into the next
+      expect(row.filter((control) => control.includes("("))).toEqual([]);
+      const head = await page.evaluate(() => {
+        const head = document.querySelector(".k2-ohead")!.getBoundingClientRect();
+        const back = document.querySelector('[data-k2-part="Back"]')!.getBoundingClientRect();
+        const deeds = [...document.querySelectorAll(".k2-ohead-end .k2-btn")].filter((deed) => deed.getBoundingClientRect().width > 0);
+        return {
+          below: Math.round(head.top - back.bottom),
+          height: Math.round(head.height),
+          deeds: deeds.map((deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim()),
+          inside: deeds.every((deed) => deed.getBoundingClientRect().top >= head.top && deed.getBoundingClientRect().right <= head.right),
+        };
+      });
+      // not the one that is for a wide screen only
+      expect(head).toEqual({ below: 0, height: 56, deeds: ["Laufzettel", "Weitere Aktionen"], inside: true });
+      if (process.env.CLOUD_SHELL_SHOTS && !menu) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
+    } finally {
+      await page.close();
+    }
   }
 }, 30_000);
 

@@ -38,6 +38,8 @@ import {
   type DetailEmpty,
   type HostedSplit,
   InnerContext,
+  type PaneHead,
+  PaneHeadContext,
   type Rail,
   RailContext,
   type RailLook,
@@ -45,7 +47,6 @@ import {
 import { type RowAction, RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
-import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
@@ -745,7 +746,12 @@ export type WideOnlyNote = {
 const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
 
 export type PaneProps = {
-  /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
+  /**
+   * The head of this column: a `Bar`, `Tabs` or a `RecordHead`, on the tint of the app. Every head is 56 px high, or 96 px
+   * with a row of its own for its tabs, and heads beside each other in a `Pane.Split` take the same height, so they
+   * share one line. A `RecordHead` stands first in the column: on a wide screen it stays in view while the content
+   * scrolls, on the phone only its tabs do.
+   */
   head?: JSX.Element;
   /**
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
@@ -821,30 +827,15 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
-   * With `ownHead`: that head's deeds (its buttons and its "…") on the phone, at the end of the way back's row, as a
-   * `RecordHead`'s stand there with `headScrolls`: each a symbol without a frame, room for two and "…". The way back's
+   * With `ownHead`: that head's deeds (its buttons and its "…") on the phone, at the end of the way back's row: each a
+   * symbol without a frame, room for two and "…". The way back's
    * name ends before them; a deed that `closes` gives way to the way back, and one that `floats` to the floating button.
    * A deed with a symbol keeps only its symbol, its words stay its name. Give the same deeds the head shows on a
    * wide screen and leave them out of the head on the phone, so each deed is there once. On a wide screen they are not
    * there, also with `wideBack`. The server draws them, so nothing moves when the page comes alive.
    */
   backActions?: JSX.Element;
-  /**
-   * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
-   * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
-   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
-   * of a problem or a note beside it), its facts as far as they fit beside it (from the first) and the same deeds. The
-   * head's `tabs` stick under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes:
-   * the way back (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button wideOnly` leaves one
-   * out there); without a way back the deeds go with the head.
-   * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
-   * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
-   * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
-   * number as its value. Not for a pane whose content scrolls itself (a large table that is `sticky` or alone in the column): there
-   * the `RecordHead` gives way to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts),
-   * and on the phone it scrolls away with them (pane-head-away.ts). Not in a phone's sheet
-   * (`phone="sheet"`), whose head stays where its grip is.
-   */
+  /** @deprecated Without an effect: every `RecordHead` stands first in its column (see `head`). */
   headScrolls?: boolean;
   /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
@@ -900,7 +891,7 @@ export type PaneProps = {
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
    * shows this one sentence (`Empty` with the motif `preview`) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
-   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
+   * above the column, so the phone keeps it while the column gives way. With a
    * `title`, the sign, the title, the sentence and a way out (`action`, such as "Go to table") stand in the middle of
    * the column.
    */
@@ -1063,10 +1054,12 @@ const PaneColumn = (incoming: PaneProps) => {
   ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
-  // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
-  // is its grip's place and stays
-  const scrolls = { back: () => props.back };
-  const scrolling = () => props.headScrolls === true && !(props.detail === true && props.phone === "sheet" && props.back !== undefined);
+  // a record's own head says so (`RecordHead`), on the server too: it stands in the column
+  const [record, setRecord] = createSignal<PaneHead>();
+  const claimRecord = (found: PaneHead) => {
+    setRecord(() => found);
+    onCleanup(() => setRecord((now) => (now === found ? undefined : now)));
+  };
   const head = resolveChildren(() => {
     let taken = false;
     const claim: HeadBlock = () => {
@@ -1086,20 +1079,22 @@ const PaneColumn = (incoming: PaneProps) => {
     };
     return (
       <PaneFloatContext.Provider value={float}>
-        <HeadScrollsContext.Provider value={scrolling() ? scrolls : undefined}>
+        <PaneHeadContext.Provider value={claimRecord}>
           <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
-        </HeadScrollsContext.Provider>
+        </PaneHeadContext.Provider>
       </PaneFloatContext.Provider>
     );
   });
-  // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
-  const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
-  // A split that is all the column holds (no head that scrolls away, no foot): from 1024 px it takes the column's
+  const sheet = () => props.detail === true && !props.detailDefault && props.phone === "sheet" && props.back !== undefined;
+  // A record's head stands first in the column. Three columns keep it above them: a task for a wide screen, which gives
+  // way to its sentence on the phone, a phone's sheet, whose grip and head close it, and one that centres its content.
+  const inColumn = () => Boolean(head()) && record() !== undefined && !props.wideOnly && !sheet() && !props.center;
+  // A split that is all the column holds (no white row of a record's head, no foot): from 1024 px it takes the column's
   // height and each of its panes scrolls on its own (v2.css `data-split-only`). The split's box is the same object on
   // the server and in the browser, so both draw the same.
   const splitOnly = () => {
     const split = hosted();
-    if (!split || rolls() || foot()) return false;
+    if (!split || (inColumn() && record()?.row()) || foot()) return false;
     const items = content.toArray().filter(rendered);
     // (a bar of unsaved changes floats over the column)
     return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
@@ -1107,10 +1102,10 @@ const PaneColumn = (incoming: PaneProps) => {
   const above = resolveChildren(() => <PaneFloatContext.Provider value={float}>{props.above}</PaneFloatContext.Provider>);
   // A FilterBar with a search leaves the head and stands in the column, above its table (`k2-filters`, v2.css): the
   // whole status, or beside a StatusRow the bar alone, found by its box, the same on the server and in the browser. In
-  // a column that does not scroll (a split that is all it holds), or whose head scrolls away, it stays with the head.
+  // a column that does not scroll (a split that is all it holds), or under a record's head, it stays with the head.
   const parted = createMemo(() => {
     const searches = toolbars().flatMap((toolbar) => toolbar.search?.() ?? []);
-    if (searches.length === 0 || rolls() || splitOnly()) return { head: status() };
+    if (searches.length === 0 || inColumn() || splitOnly()) return { head: status() };
     const held = () => searches.some((search) => search.held());
     const block = () => searches.some((search) => search.block());
     if (searches.length === toolbars().length) return { list: status(), held, block };
@@ -1120,7 +1115,7 @@ const PaneColumn = (incoming: PaneProps) => {
     const own = (item: unknown) => boxes.some((box) => box === item);
     return { head: items.filter((item) => !own(item)), list: items.filter(own), held, block };
   });
-  // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
+  // The head and its status, above the column or, for a record's head, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
   const slots = () => (
@@ -1158,7 +1153,6 @@ const PaneColumn = (incoming: PaneProps) => {
       desktop.removeEventListener("change", update);
     });
   });
-  const sheet = () => props.detail === true && !props.detailDefault && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
   createEffect(() => {
     const pane = section;
@@ -1245,7 +1239,7 @@ const PaneColumn = (incoming: PaneProps) => {
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
-      data-head-scrolls={rolls() ? "" : undefined}
+      data-head-tabs={head() && record()?.tabs() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
@@ -1279,16 +1273,18 @@ const PaneColumn = (incoming: PaneProps) => {
       {/* A head and its status row are one block (look rule 30): no line between them, close together, and where
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
-      <Show when={!rolls()}>{slots()}</Show>
+      <Show when={!inColumn()}>{slots()}</Show>
       <div
         class="k2-scroll"
         data-scroll-preserve={props.scrollKey}
         data-split-only={splitOnly() ? "" : undefined}
+        // a record's head stands first in this column; what sticks in it stands below the head (v2.css)
+        data-head={inColumn() ? "" : undefined}
         // the search of the list stands in this column: it scrolls away (`""`) or stays in view (`"held"`)
         data-filters={parted().list === undefined ? undefined : parted().held?.() ? "held" : ""}
       >
-        {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
-        <Show when={rolls()}>{slots()}</Show>
+        {/* a record's head and its status after it */}
+        <Show when={inColumn()}>{slots()}</Show>
         <Show when={above() !== undefined || parted().list !== undefined}>
           <div class="k2-above" data-empty={above.toArray().some(rendered) ? undefined : ""}>
             {above()}

@@ -7,7 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-head-tabs.client";
 import { accentStyle } from "./accent";
 
-// The tabs under a head that scrolls away stood on a white strip below the tinted head.
+// The tabs of a record stand on the ground of its head, also while they stay in view: once they stood on a white strip
+// below the tinted head.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -54,11 +55,16 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   }
 };
 
+/** The colour behind the name and behind the tabs: the first element up from each that paints one. */
 const grounds = (page: Page) =>
-  page.evaluate(() => ({
-    head: getComputedStyle(document.querySelector(".k2-ohead")!).backgroundColor,
-    tabs: getComputedStyle(document.querySelector(".k2-ohead-tabs")!).backgroundColor,
-  }));
+  page.evaluate(() => {
+    const ground = (selector: string) => {
+      let element = document.querySelector(selector);
+      while (element && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)") element = element.parentElement;
+      return element && getComputedStyle(element).backgroundColor;
+    };
+    return { head: ground(".k2-ohead-top"), tabs: ground(".k2-ohead-tabs"), page: ground("body") };
+  });
 
 for (const width of [1440, 390])
   test(`the tabs take the ground of the head at ${width} px, also while they stick`, async () => {
@@ -66,14 +72,14 @@ for (const width of [1440, 390])
       for (const theme of ["light", "dark"]) {
         await page.evaluate((theme) => document.body.setAttribute("data-theme", theme), theme);
         await settled(page);
-        const { head, tabs } = await grounds(page);
+        const { head, tabs, page: paper } = await grounds(page);
         expect(tabs).toBe(head);
+        expect(tabs).not.toBe(paper);
       }
-      if (width < 1024) return;
       for (const zoom of [1, 1.1, 2]) {
         await page.evaluate((zoom) => (document.body.style.zoom = String(zoom)), zoom);
         for (const top of [0, 40, 80, 120, 133, 600]) {
-          await page.locator(".k2-pane[data-head-scrolls] > .k2-scroll").evaluate((scroll, top) => (scroll.scrollTop = top), top);
+          await page.locator(".k2-pane > .k2-scroll").evaluate((scroll, top) => (scroll.scrollTop = top), top);
           await settled(page);
           // no content shows between the head, its line and the tabs
           const holes = await page.locator(".k2-ohead-tabs").evaluate((tabs) => {
@@ -115,7 +121,9 @@ test("the words of the tabs keep a contrast of 4.5 on every application's ground
             });
             return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
           };
-          const ground = light(getComputedStyle(tabs).backgroundColor);
+          let behind: Element = tabs;
+          while (getComputedStyle(behind).backgroundColor === "rgba(0, 0, 0, 0)") behind = behind.parentElement!;
+          const ground = light(getComputedStyle(behind).backgroundColor);
           return [...tabs.querySelectorAll(".k2-tab, .k2-tab-count")].map((words) => {
             const ink = light(getComputedStyle(words).color);
             return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);

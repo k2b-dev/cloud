@@ -429,17 +429,15 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   "freigabe-offen": async (page) => {
     await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("3 aus 2 Netzen").filter({ visible: true }).first().waitFor({ state: "visible" });
-    // its one deed stands once, with its words, in its head under the facts, as in the mockup (image 18), on every
-    // width; never on the head's edge in the page under it, and no "…" of its own repeats it (#6056)
+    // its one deed stands once, with its words, after the facts under the head, on every width; no "…" of its own repeats
+    // it (#6056)
     const detail = page.locator(".k2-pane[data-detail]");
     const revoke = detail.getByRole("button", { name: "Widerrufen" }).filter({ visible: true });
     await revoke.first().waitFor({ state: "visible" });
     expect(await revoke.count()).toBe(1);
-    const head = (await detail.locator(".k2-ohead").boundingBox())!;
     const facts = (await detail.locator(".k2-ohead-facts").boundingBox())!;
     const box = (await revoke.boundingBox())!;
-    expect(box.y).toBeGreaterThan(facts.y + facts.height);
-    expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
+    expect(box.y >= facts.y + facts.height || box.x >= facts.x + facts.width).toBe(true);
     await revoke.locator(".k2-btn-label").waitFor({ state: "visible" });
     expect(
       await detail
@@ -509,43 +507,28 @@ for (const [width, height] of [
     }
   }, 60_000);
 
-// a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
+// a window lower than the open link, so its page scrolls: wide its head stays, on the phone the way back does
 for (const [width, height] of [
   [1440, 560],
   [390, 640],
 ] as const)
-  test(`an open link's head scrolls away with its page at ${width} px, and wide its line stays`, async () => {
+  test(`an open link's head ${width === 390 ? "goes with its page and the way back stays" : "stays over its page"} at ${width} px`, async () => {
     const { page, context, errors } = await open("freigabe-lang", width, height);
     try {
       await mountShares(page, "freigabe-lang");
-      const pane = page.locator(".k2-pane[data-detail][data-head-scrolls]");
-      await page.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+      const pane = page.locator(".k2-pane[data-detail]");
+      await pane.locator(".k2-ohead").waitFor();
       await settled(page);
       await shoot(page, "freigabe-kopf", width);
       await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-      // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
-      if (width === 390) {
-        await page.waitForFunction(() => {
-          const pane = document.querySelector(".k2-pane[data-detail]")!;
-          const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
-          return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
-        });
-        expect(await pane.getAttribute("data-head-rolled")).toBeNull();
-      } else await page.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
       await settled(page);
       const where = await pane.evaluate((element) => {
         const column = element.querySelector(":scope > .k2-scroll")!;
-        const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
-        return {
-          // the page itself scrolled, and its head went with it, out of the column's sight
-          scrolled: column.scrollTop > 0,
-          gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
-          // the line with the name is what stands on top at its name
-          line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
-        };
+        const head = element.querySelector(".k2-ohead")!.getBoundingClientRect();
+        return { scrolled: column.scrollTop > 0, head: Math.max(0, Math.round(head.bottom - column.getBoundingClientRect().top)) };
       });
-      // the phone's bar stays the way back, and no line comes there (no name to find on top)
-      expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+      expect(where).toEqual({ scrolled: true, head: width === 390 ? 0 : 56 });
+      expect(await pane.locator('[data-k2-part="Back"]').isVisible()).toBe(width === 390);
       // the revoke stays in reach: scrolled back up, it is there again
       await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 0));
       await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });

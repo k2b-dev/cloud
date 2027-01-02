@@ -278,22 +278,22 @@ attachments and activity. Avoid nested insets. Align a completion control
 with the first line of the title. Check a wrapped title in every control
 state. Use the owner tint for the head.
 
-On desktop and phone, names wrap between words. A word wider than the line ends in an ellipsis. The heading and tooltip keep the full text. In a pane's `head`,
-`RecordHead` folds actions into "…" first when the name needs more than
-two lines. In a head `Bar`, use `RecordHead wrap` to allow multiple lines.
-For long generated titles only, `clampName` limits either heading to two
-lines and shows the full text in its tooltip.
+Every head of a list and of a record has one height: 56 px, or 96 px with
+a row of 40 px for the tabs that do not fit beside the name. Panes beside
+each other share one lower line. The head stays while the content scrolls;
+on the phone only the tabs and the way back stay.
 
-- `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
-  on the phone 14 px above and below;
-- its sign as a 40 px mark (radius 6 px), the name in 600 18px/24px and
-  one meta line under it (12px/16px, muted);
-- three key facts (four at most) as label over value: the label 12px/16px meta, the value
-  500 13px/20px (the row step), 3 px under the label, 36 px between the
-  facts and 12 px between wrapped rows, 16 px under the name. On phones
-  use 12 px row and 16 px column gaps, 14 px under the name. Fit two facts
-  per row where possible. An unbreakable value can take the full row.
-- a problem stands right there in red: its icon, one line in weight 500
+- `RecordHead` in a pane's `head`: its sign as a 36 px mark (radius 6 px),
+  the name in 600 and one quiet line under it. The name takes up to two lines
+  where there is no quiet line, and on the phone also with tabs. What is cut is
+  whole in the tooltip and, on the phone, at the start of the white row. In a
+  head `Bar`, use `RecordHead wrap` or `clampName` for more than one line.
+- Three key facts (four at most): all beside the name as value over label, or
+  all in the white row under the head as label before value, 24 px apart. The
+  system chooses by the room. The row belongs to the content and scrolls away.
+- A name and its first tab stand 24 px apart, as two tabs do. Without room
+  the tabs move closer, down to 16 px, before the last one goes into "More".
+- A problem stands in the white row in red: its icon, one line in weight 500
   and a 12px/16px reason under it ("No values since 10:40 ·
   Timeout after 15 s");
 - Keep 6 px between actions. See [frame and actions](rules.md#before-building-a-screen).

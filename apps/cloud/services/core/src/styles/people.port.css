@@ -28,20 +28,13 @@
   text-overflow: ellipsis;
 }
 
-/* ── the hero ── */
+/* ── the hero: the first line of the content, under the tabs; it scrolls away with the rows ── */
 .pl-hero {
   display: flex;
   align-items: center;
   gap: 14px;
   min-height: 78px;
   padding: 14px var(--k2-edge) 12px;
-}
-.pl-hero[data-phone] {
-  display: none;
-}
-/* the drawer's button stands at the start of the first line */
-.pl-hero:not([data-phone]) {
-  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
 }
 .pl-fig {
   font: var(--k2-t-figure);
@@ -423,7 +416,7 @@ div.pl-line .pl-words > b {
 }
 
 /* ── an open account: its facts beside its groups and devices where there is much room; it scrolls with its pane, under
-   the head (`Pane headScrolls`) ── */
+   the head ── */
 .pl-kv {
   display: grid;
   gap: 8px 16px;
@@ -495,14 +488,14 @@ div.pl-line .pl-words > b {
 }
 
 /* ── an open group: everyone in it, and its details beside them where there is room, as a part of their own where not;
-   it scrolls with its pane, under the head (`Pane headScrolls`), and what sticks stands under the head's line ── */
+   it scrolls with its pane, and what sticks stands under what stays of the head ── */
 .pl-grp {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .pl-gtabs {
   position: sticky;
-  top: var(--k2-head-stick, 0px);
+  top: var(--k2-table-offset, 0px);
   z-index: 3;
   background: var(--k2-surface);
   display: flex;
@@ -539,7 +532,7 @@ div.pl-line .pl-words > b {
 }
 .pl-sec[data-kind="members"] > header {
   position: sticky;
-  top: calc(var(--k2-head-stick, 0px) + 44px);
+  top: calc(var(--k2-table-offset, 0px) + 44px);
   z-index: 3;
   min-height: 48px;
   padding: 8px var(--k2-edge);
@@ -568,11 +561,11 @@ div.pl-line .pl-words > b {
   .pl-grp[data-details] > .pl-gmem {
     display: block;
   }
-  /* the details stay beside the members while they scroll, under the head's line; taller than the room the column
+  /* the details stay beside the members while they scroll, under the head; taller than the room the column
      shows under it (`--k2-sticky-room` of the Canvas), they scroll on their own */
   .pl-grp > .pl-ctx {
     position: sticky;
-    top: var(--k2-head-stick, 0px);
+    top: var(--k2-table-offset, 0px);
     align-self: start;
     max-height: var(--k2-sticky-room);
     overflow-y: auto;
@@ -600,7 +593,7 @@ div.pl-line .pl-words > b {
     display: flex;
   }
   .pl-sec[data-kind="members"] > header {
-    top: var(--k2-head-stick, 0px);
+    top: var(--k2-table-offset, 0px);
   }
 }
 @container pl (min-width: 1000px) {
@@ -707,9 +700,6 @@ div.pl-line .pl-words > b {
   }
 }
 @media not all and (min-width: 1024px) {
-  .pl-hero[data-phone] {
-    display: flex;
-  }
   .pl-hero {
     flex-wrap: wrap;
     padding-block: 12px;
@@ -722,21 +712,12 @@ div.pl-line .pl-words > b {
     flex-basis: 100%;
     margin-left: 0;
   }
-  .pl-end[data-bare] {
-    display: none;
-  }
   .pl-strip,
   .pl-bars {
     width: 100%;
   }
   .pl-bars {
     justify-content: space-between;
-  }
-  .pl-action {
-    display: none;
-  }
-  .pl-hero:not([data-phone]) {
-    display: none;
   }
 }
 @container pl (min-width: 600px) and (max-width: 1079px) {

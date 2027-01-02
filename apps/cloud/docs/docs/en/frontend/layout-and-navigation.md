@@ -385,13 +385,13 @@ Do not reproduce Cloud chrome inside application content.
 ### Keep a record’s main value visible
 
 Give one short string or number in `RecordHead.facts` the flag `lead: true`.
-It uses the app color and stays in the compact desktop header when a
-`Pane headScrolls` scrolls over a split. On phones the title scrolls away.
-A condensing header uses this value unless you provide a `brief`.
+It uses the app color. All facts stand beside the name when they all fit, and
+the head stays in view while the content scrolls. Otherwise all facts stand in a
+white row below the head, which scrolls away with the content. On a phone they
+always stand in that row.
 
-The amount stays on one line, with its `hint` in small type after it. Where the
-two do not fit side by side, the hint moves below. On a phone the fact takes the
-whole row when it needs it. A text longer than the row wraps between its words.
+`headScrolls` of `Pane`, and `condense`, `brief` and `compact` of `RecordHead`
+are deprecated and have no effect.
 
 For groups of short attributes, pass `FactGrid` an array of `groups`.
 Each group has a `title` and `items` with a `label` and `value`.

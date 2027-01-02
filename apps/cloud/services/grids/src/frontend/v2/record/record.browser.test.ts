@@ -1684,11 +1684,11 @@ describe("Datensatz", () => {
       }
   }, 120_000);
 
-  test("the record's head scrolls away and leaves its line, on the phone it goes whole; its deeds stand once", async () => {
+  test("the record's head stays with its deeds while the record scrolls; on the phone it goes with it", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(), view);
       try {
-        // hydrated, the head holds each deed once (the line draws its own)
+        // hydrated, the head holds each deed once
         expect(await tab.getByRole("button", { name: "Löschen", exact: true }).filter({ visible: true }).count()).toBe(1);
         await shoot(tab, `record-head-top-light-${view.name}`);
         // a wide screen shows the whole record: lower, its column scrolls
@@ -1697,18 +1697,11 @@ describe("Datensatz", () => {
           column.scrollTop = column.scrollHeight;
         });
         await settled(tab);
-        // the head went above the column's edge
-        expect(
-          await tab
-            .getByRole("heading", { level: 1 })
-            .evaluate(
-              (heading) =>
-                heading.getBoundingClientRect().bottom <=
-                (heading.closest("[data-scroll-preserve]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY),
-            ),
-        ).toBe(true);
-        // in sight now: the line's deed, once; on the phone no line comes, and the record has no way back to carry its
-        // deeds, so they went with the head (Pane headScrolls)
+        const head = await tab.locator(".k2-ohead").evaluate((head) => {
+          const top = head.closest("[data-scroll-preserve]")!.getBoundingClientRect().top;
+          return Math.max(0, Math.round(head.getBoundingClientRect().bottom - top));
+        });
+        expect(head).toBe(view === phone ? 0 : 56);
         const inSight = await tab.getByRole("button", { name: "Löschen", exact: true }).evaluateAll(
           (all) =>
             all.filter((element) => {
@@ -1796,9 +1789,7 @@ describe("Datensatz", () => {
         // with them, the dialog names the number the record takes; the values go with the finalising write
         await tab.locator("#gv-f-ust").fill("41,29");
         await tab.locator("#gv-f-brutto").fill("258,61");
-        // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+        // leaving the field commits it
         await tab.locator("#gv-f-brutto").blur();
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
@@ -1866,9 +1857,7 @@ describe("Datensatz", () => {
       const { tab, errors } = first;
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      // leaving the field commits it
       await tab.locator("#gv-f-brutto").blur();
       await tab.getByRole("button", { name: "Finalisieren" }).click();
       const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
@@ -1942,9 +1931,7 @@ describe("Datensatz", () => {
     try {
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      // leaving the field commits it
       await tab.locator("#gv-f-brutto").blur();
       // the next number answers only when the test lets it
       let answer = () => {};

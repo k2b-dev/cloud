@@ -42,10 +42,6 @@ type Watched = {
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
-  /** Drawn by the server and not measured yet: the page shows the row as the server drew it. */
-  first: boolean;
-  /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
-  kept?: { width: number; words: string };
   /** The width of the start's "Mehr" when it last stood, in its language: its least counts it so while all tabs have room. */
   more?: { width: number; lang: string };
 };
@@ -105,18 +101,6 @@ const fold = (bars: Iterable<Watched>) => {
     if (now) entry.more = { width: now, lang };
     return entry.more?.lang === lang ? entry.more.width : 0;
   });
-  // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
-  // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
-  // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
-  // painted, so it keeps nothing.
-  const drawn = list.map(({ first, kept, parts, bar }) => {
-    if ((!first && !kept) || !parts.name) return;
-    const name = bar.querySelector<HTMLElement>(parts.name);
-    if (!name) return;
-    // Folding can free a line of metadata as well as a line of the title.
-    const height = first ? { name: name.getBoundingClientRect().height, bar: bar.getBoundingClientRect().height } : undefined;
-    return { name, height, width: bar.clientWidth, words: name.parentElement?.textContent ?? "" };
-  });
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
@@ -137,17 +121,6 @@ const fold = (bars: Iterable<Watched>) => {
       entry.folded = next;
     }
     entry.bar.toggleAttribute("data-k2-fitted", fitted);
-    const before = drawn[index];
-    if (before?.height) {
-      before.name.style.minHeight = `${before.height.name}px`;
-      entry.bar.style.setProperty("--k2-drawn-height", `${before.height.bar}px`);
-      entry.kept = { width: before.width, words: before.words };
-    } else if (before && entry.kept && (entry.kept.width !== before.width || entry.kept.words !== before.words)) {
-      before.name.style.removeProperty("min-height");
-      entry.bar.style.removeProperty("--k2-drawn-height");
-      entry.kept = undefined;
-    }
-    entry.first = false;
     // the words, the keycaps or the state of a button may have changed while it stayed folded
     const listed = next.filter(folds);
     const entries = listed.map(entryOf);
@@ -170,7 +143,7 @@ const fold = (bars: Iterable<Watched>) => {
       entry.shown = shown;
       entry.show(entries, host);
     }
-    // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
+    // the menu that holds the folded buttons says so, for the focus that returns to one of them (attach-live.tsx)
     for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
     // a "…" that has left the head takes no focus: the host's own "…" that stands for it does (`data-k2-host-menu-button`)
     const takes = away ? document.querySelector<HTMLElement>("[data-k2-host-menu-button]") : host;
@@ -278,8 +251,6 @@ const states = [
   "href",
   "data-filled",
   "data-overlay",
-  // a record's head that condenses folds every deed but its primary (record-head-condense.ts)
-  "data-k2-fold-all",
 ];
 
 /**
@@ -307,7 +278,7 @@ export type Fold = {
  * states in it. `served`: the server drew it, and the page shows it before it is first measured.
  */
 export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, served = false): Fold => {
-  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: served };
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set() };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();

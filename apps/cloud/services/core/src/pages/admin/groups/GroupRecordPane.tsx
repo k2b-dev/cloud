@@ -121,7 +121,6 @@ export default function GroupRecordPane(props: {
         return (
           <Pane
             detail
-            headScrolls
             label={name()}
             back={{ label: t().groups, href: back() }}
             head={

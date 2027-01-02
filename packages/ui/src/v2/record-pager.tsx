@@ -28,15 +28,13 @@ export type RecordPager = {
  * symbols stand. ← and → page as well, but not in a field, a dialog or a menu, not with a modifier, and never on a key
  * that is held (one press, one record).
  */
-export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean }) => {
+export const RecordPagerControls = (props: { pager: RecordPager }) => {
   const t = usePagerMessages();
   let nav: HTMLElement | undefined;
   let prev: HTMLElement | undefined;
   let next: HTMLElement | undefined;
   onMount(() => {
-    // one pager of a head takes the keys; the line of a head that scrolled away carries a copy (`keys={false}`). The
-    // keys load on their own, so a head without a pager carries none of them.
-    if (props.keys === false) return;
+    // the keys load on their own, so a head without a pager carries none of them
     let stop: (() => void) | undefined;
     let gone = false;
     onCleanup(() => {
@@ -49,13 +47,7 @@ export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean 
   });
   const locale = useLocale();
   return (
-    <nav
-      ref={(element) => (nav = element)}
-      class="k2-pager"
-      data-k2-part="RecordHead.pager"
-      data-keys={props.keys === false ? undefined : ""}
-      aria-label={t().pager}
-    >
+    <nav ref={(element) => (nav = element)} class="k2-pager" data-k2-part="RecordHead.pager" data-keys="" aria-label={t().pager}>
       <span ref={(element) => (prev = element)} class="k2-pager-step" data-step="prev">
         <Button
           variant="ghost"

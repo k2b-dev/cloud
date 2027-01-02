@@ -1343,13 +1343,13 @@ describe("measureV2Layout", () => {
   );
 
   test(
-    "a rolled head covers scrolled links but still shows collisions in the line and below it",
+    "a record's head covers scrolled links but still shows collisions in the head and below it",
     async () => {
       const page = await open(`
-        <main class="k2-pane" data-k2-column data-head-scrolls data-head-rolled style="height:300px">
-          <div class="k2-scroll" style="height:100%; overflow:auto">
+        <main class="k2-pane" data-k2-column style="height:300px">
+          <div class="k2-scroll" data-head style="height:100%; overflow:auto">
             <div data-slot="head" style="display:contents">
-              <div class="k2-ohead-line">
+              <div class="k2-ohead">
                 <button class="k2-btn">Edit</button><button class="k2-btn" style="margin-left:-30px">Save</button>
               </div>
             </div>
@@ -1368,13 +1368,14 @@ describe("measureV2Layout", () => {
           expect.stringMatching(/"Edit" and .*"Save" lie over each other/),
           expect.stringMatching(/"Partly covered" and .*"Visible" lie over each other/),
         ]);
-        // The narrow layout can also show the actions on a transparent background.
-        await page.locator(".k2-ohead-line").evaluate((line) => {
-          line.style.background = "none";
+        // a head that goes with the content covers nothing
+        await page.locator(".k2-ohead").evaluate((head) => {
+          head.style.position = "static";
         });
-        expect((await measureV2Layout(page)).problems).toContainEqual(
-          expect.stringMatching(/"Edit" and .*"Partly covered" lie over each other/),
-        );
+        await page.locator(".k2-scroll").evaluate((scroll) => {
+          scroll.scrollTop = 0;
+        });
+        expect((await measureV2Layout(page)).problems.filter((line) => line.includes("lie over each other"))).toHaveLength(2);
       } finally {
         await page.close();
       }

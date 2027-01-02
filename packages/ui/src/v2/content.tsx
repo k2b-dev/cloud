@@ -3762,11 +3762,10 @@ export function Table<T>(incoming: TableProps<T>) {
     );
   });
 
-  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
-  // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
-  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts). The head can come later than the table, so only
-  // the table's place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty
-  // state takes its place and gives the head back whole.
+  // A large table (windowed, or `sticky`) in a pane's column: under a record's head its scrolled rows stay in place as
+  // content above them comes and goes (pane-table-share.ts). The head can come later than the table, so only the table's
+  // place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty state takes
+  // its place.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const place = scroller();
@@ -3801,12 +3800,11 @@ export function Table<T>(incoming: TableProps<T>) {
     const rows = scroller();
     if (!rows || !large()) return;
     const column = rows.parentElement;
-    const pane = column?.parentElement;
-    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    if (!column?.matches(".k2-pane > .k2-scroll")) return;
     let stop: (() => void) | undefined;
     let gone = false;
     void import("./pane-table-share").then(({ watchTableShare }) => {
-      if (!gone) stop = watchTableShare(pane, column, rows, (phone) => (phone ? phoneWindow : windowed));
+      if (!gone) stop = watchTableShare(column, rows, (phone) => (phone ? phoneWindow : windowed));
     });
     onCleanup(() => {
       gone = true;

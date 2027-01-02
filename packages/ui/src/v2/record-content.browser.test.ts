@@ -56,7 +56,7 @@ for (const width of [390, 1024, 1440])
     }
   });
 
-test("only the chosen name and note change their line count, including in the server markup", async () => {
+test("a name over a quiet line keeps one line and only the chosen note changes its count, including in the server markup", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 1400 } });
   try {
     await page.setContent(`<!doctype html><style>${css}</style>${markup}`);
@@ -65,8 +65,7 @@ test("only the chosen name and note change their line count, including in the se
     const count = await titles.evaluateAll((elements) =>
       elements.map((title) => title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
     );
-    expect(count[0]).toBe(2);
-    expect(count[1]).toBeGreaterThan(2);
+    expect(count).toEqual([1, 1]);
     expect(await titles.first().getAttribute("title")).toBe(await titles.last().textContent());
     expect(await page.locator(".k2-ohead-meta").last().textContent()).toBe("Lager");
     expect((await page.locator(".k2-sh-end .k2-btn").first().boundingBox())!.height).toBe(28);

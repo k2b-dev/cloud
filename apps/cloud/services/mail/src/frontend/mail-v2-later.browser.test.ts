@@ -62,11 +62,7 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
   return { page, errors, sent };
 };
 
-/** On the phone the actions live on the line beside Back, even before scrolling. */
-const head = (page: Page) =>
-  page
-    .locator('[data-k2-part="Pane"][data-detail]')
-    .locator((page.viewportSize()?.width ?? 1024) < 768 ? ".k2-ohead-line-end" : '[data-k2-part="RecordHead"]');
+const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
 const reminder = (page: Page) => head(page).getByRole("button", { name: /^(Erinnere mich|Erinnerung ändern)/ });
 /** The open menus, outermost first (a submenu is a menu of its own). */
 const menus = (page: Page) => page.locator('.k2-menu[role="menu"]');

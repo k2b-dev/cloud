@@ -558,7 +558,6 @@ test("everything v2.css fixes or sticks to a bottom is a bar the SelectionBar st
     ".k2-codefield-num": "a number beside its line",
     ".k2-codefield-popfoot": "the foot of a popover",
     ".k2-calendar-tools": "the tools of a calendar, at its top",
-    ".k2-ohead-tabs": "tabs at the top",
     ".k2-signature": "a modal stage",
   };
   const unknown: string[] = [];

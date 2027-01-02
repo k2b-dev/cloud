@@ -1,16 +1,14 @@
 import { render } from "solid-js/web";
 import { Button, List, Pane, RecordHead, Row, Section, Workspace } from "../src/v2";
 
-// A record's head with a deed under its facts (src/v2/record-head-deeds.browser.test.ts): an open shared link, as the
-// approved Files mockup draws it, with its facts, "Widerrufen" in the row under them, its own deeds ("Kopieren" and
-// the way out) and a column of accesses long enough for the head to condense. `__deedsName` names the record,
-// `__deedsCondense` lets the head condense, `__deedsRevoked` counts the presses of "Widerrufen".
+// A record's head with a deed after its facts (src/v2/record-head-deeds.browser.test.ts): an open shared link with its
+// facts, "Widerrufen" beside them, its own deeds ("Kopieren" and the way out) and a column of accesses. `__deedsName`
+// names the record, `__deedsRevoked` counts the presses of "Widerrufen".
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __deedsName?: string;
-    __deedsCondense?: boolean;
     __deedsRevoked?: number;
   }
 }
@@ -25,7 +23,6 @@ render(
         label="Freigabe"
         head={
           <RecordHead
-            condense={window.__deedsCondense ?? false}
             mark={{ icon: "link", color: "#2563eb" }}
             name={window.__deedsName ?? "Front für Kundin"}
             meta="Download-Link · von dir am 01.12.2026"

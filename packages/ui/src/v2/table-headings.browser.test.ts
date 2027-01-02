@@ -297,19 +297,12 @@ const wide: HeadingsScene[] = [
   { place: "away" },
   { place: "away detail" },
 ];
-/** What sticks at the top of the column: the record's line and its tabs; and its padding. On a phone the head scrolls away whole. */
-const offsetOf = async (page: Page, scene: HeadingsScene, width: number) => {
+/** What sticks at the top of the column: a record's head, on a phone only its tabs; and the column's padding. */
+const offsetOf = (scene: HeadingsScene, width: number) => {
   if (scene.place === "padded area") return 12;
   if (scene.place === "center") return width >= 1024 ? 20 : 16;
-  // on a wide screen the column reaches up under this head
-  if (scene.place.startsWith("away") && width >= 1024)
-    return await page.evaluate(() => {
-      const pane = document.querySelector("[data-head-shrinks]")!;
-      return (
-        pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom - pane.querySelector(".k2-scroll")!.getBoundingClientRect().top
-      );
-    });
-  return scene.place.startsWith("head") && width >= 1024 ? 56 + 36 : 0;
+  if (scene.place.startsWith("head") || scene.place.startsWith("away")) return width >= 1024 ? 96 : 41;
+  return 0;
 };
 
 for (const width of [1440, 390]) {
@@ -317,7 +310,7 @@ for (const width of [1440, 390]) {
     test(`${width} px: ${name(scene)}`, () =>
       withPage(scene, { width }, async (page) => {
         await helpers(page);
-        await through(page, await offsetOf(page, scene, width));
+        await through(page, offsetOf(scene, width));
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await scroll(page, 333);
@@ -330,7 +323,7 @@ for (const width of [1440, 390]) {
     test(`${width} px, sideways too: ${name({ ...scene, wide: true })}`, () =>
       withPage({ ...scene, wide: true }, { width }, async (page) => {
         await helpers(page);
-        const offset = await offsetOf(page, scene, width);
+        const offset = offsetOf(scene, width);
         await through(page, offset);
         await scroll(page, 333);
         const end = await page.evaluate(() => {

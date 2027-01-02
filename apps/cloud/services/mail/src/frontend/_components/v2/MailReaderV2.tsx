@@ -889,14 +889,11 @@ export default function MailReaderV2(props: {
   return (
     <Pane
       detail
-      // Only the classic view scrolls the pane. In chat the messages have their own scroller.
-      headScrolls
       label={props.text.messageText}
       back={{ label: data().listTitle, href: listHref(), onNavigate: (nav) => c().closeConversation(nav) }}
       head={
         <RecordHead
           name={data().selectedSubject || c().t().noSubject}
-          compact
           clampName
           deeds={
             <Inline flow="facts">

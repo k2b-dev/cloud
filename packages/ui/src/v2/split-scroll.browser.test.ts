@@ -68,8 +68,7 @@ const where = (page: Page) =>
   }, RECORD);
 /**
  * Scrolls the one element that scrolls to `to`, and says where it stands and where the facts stand in its content (their
- * place under its top plus its scroll): the same before and after while they ride along with it. A head that condenses
- * over it moves the scroller itself, not the facts in it.
+ * place under its top plus its scroll): the same before and after while they ride along with it.
  */
 const ride = async (page: Page, to: number) => {
   await page.evaluate((top) => {
@@ -126,22 +125,6 @@ test("1440: the facts beside the document scroll on their own; the document and 
     // the document scrolls on its own too, and the facts keep their place
     await wheel(page, "Dokument", 200);
     expect(await where(page)).toMatchObject({ record: 0, facts: after.facts, head: before.head });
-  });
-}, 30_000);
-
-test("1440: the record's head condenses on the facts' own scroll, and the document stays at its top", async () => {
-  await withPage("split", 1440, async (page) => {
-    const condensed = () => page.locator(".k2-ohead").evaluate((head) => head.hasAttribute("data-condensed"));
-    expect(await condensed()).toBe(false);
-    await wheel(page, "Angaben zum Beleg", 600);
-    await page.waitForFunction(() => document.querySelector(".k2-ohead")?.hasAttribute("data-condensed"));
-    expect(await where(page)).toMatchObject({ record: 0, document: 0 });
-    // back up past 120 px: the head is whole again, and the document never moved
-    await page.locator('section.k2-pane[aria-label="Angaben zum Beleg"] > .k2-scroll').evaluate((column) => {
-      column.scrollTop = 0;
-    });
-    await page.waitForFunction(() => !document.querySelector(".k2-ohead")?.hasAttribute("data-condensed"));
-    expect(await where(page)).toMatchObject({ record: 0, document: 0, facts: 0 });
   });
 }, 30_000);
 

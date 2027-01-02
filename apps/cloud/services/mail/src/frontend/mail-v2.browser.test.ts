@@ -1286,20 +1286,19 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   for (const width of [320, 390])
-    test(`at ${width} px the reader keeps its subject whole and its actions in the phone bar`, async () => {
+    test(`at ${width} px the reader keeps its subject whole and its actions in its head`, async () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
       try {
         const pane = page.locator('[data-k2-part="Pane"][data-detail]');
         const title = pane.locator('[data-k2-part="RecordHead"] h1');
         await title.waitFor();
         await settled(page);
-        expect(await title.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(
-          true,
-        );
-        const controls = pane.locator(".k2-ohead-line-end button:visible");
+        // whole beside the actions, or at the start of the row under the head
+        const cut = await title.evaluate((node) => node.scrollHeight > node.clientHeight + 8 || node.scrollWidth > node.clientWidth + 1);
+        if (cut) expect(await pane.locator(".k2-ohead-whole > b").innerText()).toBe((await title.textContent())!);
+        const controls = pane.locator(".k2-ohead-end button:visible");
         expect(await controls.count()).toBeGreaterThan(0);
-        const back = pane.locator('[data-k2-part="Back"]').getByRole("link", { name: "Alle E-Mails" });
-        const edge = (await back.boundingBox())!;
+        const edge = (await title.boundingBox())!;
         expect(edge.x + edge.width).toBeLessThanOrEqual((await controls.first().boundingBox())!.x);
         expect(await controls.filter({ hasText: "Anhänge" }).innerText()).toContain("2");
         expect(
@@ -1943,10 +1942,7 @@ describe("Mail on the v2", () => {
       expect(await phone.getByRole("toolbar", { name: "Antworten" }).count()).toBe(0);
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
       const inMore = async (shot?: string) => {
-        await phone
-          .locator('[data-k2-part="Pane"][data-detail] .k2-ohead-line-end')
-          .getByRole("button", { name: "Weitere Aktionen" })
-          .click();
+        await phone.locator('[data-k2-part="Pane"][data-detail] .k2-ohead-end').getByRole("button", { name: "Weitere Aktionen" }).click();
         await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor();
         const count = {
           archive: await phone.getByRole("menuitem", { name: "Archivieren", exact: true }).count(),
