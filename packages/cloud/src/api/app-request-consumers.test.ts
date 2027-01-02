@@ -46,7 +46,7 @@ test("Core admission passes through the capability reader into Chat's bounded no
     appDescription: "Inventory",
     endpoint: "http://provider.test",
     manifest: compileCapabilityManifest("inventory", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "An item.", reader: "item.read", access: { readable: () => [] } } },
       queries: {
         "item.read": {

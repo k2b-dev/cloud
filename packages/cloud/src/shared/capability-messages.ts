@@ -10,6 +10,8 @@ const catalog = i18n.define({
       actionOutcomeUnknown: "The Action response was lost and its outcome is unknown; do not retry automatically",
       appCouldNotServe: ({ appId }: { appId: string }) => `App ${appId} could not serve the capability`,
       appUnavailable: ({ appId }: { appId: string }) => `App ${appId} is not currently available`,
+      appUpdateRequired: ({ appId }: { appId: string }) =>
+        `App ${appId} was built for another version of Cloud and must be updated. An administrator has to install a version built for this one.`,
       catalogLimit: ({ max }: { max: number }) => `Capability catalog limit must be between 1 and ${max}`,
       cloudUnavailable: "Cloud is unavailable",
       deadlineExceeded: "The capability deadline was exceeded",
@@ -47,6 +49,8 @@ const catalog = i18n.define({
       actionOutcomeUnknown: "Die Antwort der Action ging verloren und ihr Ergebnis ist unbekannt; nicht automatisch erneut ausführen",
       appCouldNotServe: ({ appId }) => `App ${appId} konnte die Capability nicht ausführen`,
       appUnavailable: ({ appId }) => `App ${appId} ist derzeit nicht verfügbar`,
+      appUpdateRequired: ({ appId }) =>
+        `App ${appId} wurde für eine andere Version von Cloud gebaut und muss aktualisiert werden. Die Administration muss eine Version einspielen, die für diese gebaut wurde.`,
       catalogLimit: ({ max }) => `Das Limit des Capability-Katalogs muss zwischen 1 und ${max} liegen`,
       cloudUnavailable: "Cloud ist nicht verfügbar",
       deadlineExceeded: "Das Zeitlimit der Capability wurde überschritten",

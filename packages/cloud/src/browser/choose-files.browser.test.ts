@@ -78,7 +78,7 @@ const providerApp = (appId: string, appName: string, appIcon: string) => ({
   manifest: compileCapabilityManifest(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": listQuery, "file.read": readQuery },
       fileProvider: { list: "folder.list", read: "file.read" },
     }),
@@ -91,7 +91,7 @@ const invoices = {
   manifest: compileCapabilityManifest(
     "invoices",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "folder.list": { ...listQuery, input: FileProviderContextListInputSchema }, "file.read": readQuery },
       fileProvider: { list: "folder.list", read: "file.read" },
     }),
@@ -104,7 +104,7 @@ const notes = {
   appName: "Notes",
   appIcon: "ti ti-notebook",
   appDescription: "Notes",
-  manifest: compileCapabilityManifest("notes", defineCapabilities({ protocolVersion: 2, queries: { "folder.list": listQuery } })),
+  manifest: compileCapabilityManifest("notes", defineCapabilities({ protocolVersion: 3, queries: { "folder.list": listQuery } })),
 };
 
 const folder = (id: string, name: string): FileProviderEntry => ({ kind: "folder", id, name, icon: "ti ti-folder" });
@@ -132,7 +132,7 @@ const scans = {
   manifest: compileCapabilityManifest(
     "scans",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "folder.list": { ...listQuery, input: FileProviderTreeListInputSchema },
         "file.read": { ...readQuery, stream: { direction: "read", maxBytes: 100_000, read: async () => new Response("") } },
@@ -219,7 +219,7 @@ const answer = async (request: Request): Promise<Response> => {
     catalogRequests++;
     await catalogGate;
     if (catalogStatus !== 200) return json({ code: "UNAUTHORIZED", message: "Sign in" }, catalogStatus);
-    return json({ protocolVersion: 2, apps: catalogApps, page: { hasMore: false } });
+    return json({ protocolVersion: 3, apps: catalogApps, page: { hasMore: false } });
   }
   const [, app = "", operation] = /^\/api\/capabilities\/v1\/queries\/(\w+)\/([\w.]+)$/.exec(url.pathname) ?? [];
   if (operation === "folder.list") {

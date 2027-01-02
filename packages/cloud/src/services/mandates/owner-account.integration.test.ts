@@ -29,6 +29,7 @@ import {
 import { historyActorLabel } from "../../shared";
 import { authorizeResourceEvent, subscribeResourceEvent } from "../app-events/resources";
 import { audit } from "../audit";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../identity/constants";
 import { personServiceAccounts } from "../person-service-accounts";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
 import { serviceAccounts } from "../service-accounts";
@@ -77,7 +78,7 @@ suiteFor(
   const opened: { box: string; authority: RequestAuthority }[] = [];
   const manifests = {
     [BOXES]: compileCapabilityManifest(BOXES, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { box: { title: "Box", description: "A box.", reader: "box.read" } },
       queries: {
         "box.read": {
@@ -91,7 +92,7 @@ suiteFor(
       },
     }),
     [MIDDLE]: compileCapabilityManifest(MIDDLE, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {},
       queries: {
         pass: {
@@ -277,6 +278,7 @@ suiteFor(
           icon: "ti ti-box",
           description: "Fixture",
           baseUrl: `http://${id}.test`,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [`/api/${id}`],
           access: appAccess.signedIn(),
         },

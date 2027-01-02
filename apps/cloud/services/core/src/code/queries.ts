@@ -80,9 +80,11 @@ export async function runCodeQuery<T>(context: CapabilityExecutionContext, run: 
     }
     if (error instanceof CodeOwnerUnavailableError)
       return fail({
-        code: "code_owner_unavailable",
+        ...(error.updateRequired ?? {
+          code: "code_owner_unavailable",
+          message: "Code owner is unavailable. Try again after its application recovers.",
+        }),
         status: 503 as const,
-        message: "Code owner is unavailable. Try again after its application recovers.",
       });
     if (!(error instanceof CodeDataError)) throw error;
     if (error.code === "code_guests_cannot_author") return fail({ code: error.code, status: 403 as const, message: error.message });

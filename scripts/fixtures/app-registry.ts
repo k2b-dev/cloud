@@ -2,6 +2,7 @@ import { afterAll, beforeAll, spyOn } from "bun:test";
 import * as registry from "../../packages/cloud/src/_internal/registry";
 import { appAccess } from "../../packages/cloud/src/contracts/app-access";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../../packages/cloud/src/contracts/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../packages/cloud/src/services/identity/constants";
 
 /** Supply finite live-app metadata without NATS; identity, entry and resource checks stay real. */
 export const useTestAppRegistry = (appIds: readonly string[]): void => {
@@ -11,6 +12,7 @@ export const useTestAppRegistry = (appIds: readonly string[]): void => {
     icon: "ti ti-test-pipe",
     description: "Integration fixture",
     baseUrl: `http://${id}.test:3000`,
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [`/api/${id}`],
     access: appAccess.signedIn(),
   }));
@@ -37,8 +39,9 @@ export const useTestCapabilityRegistry = (entries: readonly CapabilityRegistryEn
     icon: entry.appIcon,
     description: entry.appDescription,
     baseUrl: entry.endpoint,
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [`/${entry.appId}`],
-    capabilities: { protocolVersion: 2, manifestHash: entry.manifest.manifestHash },
+    capabilities: { protocolVersion: 3, manifestHash: entry.manifest.manifestHash },
   }));
   let spies: { mockRestore: () => void }[] = [];
   beforeAll(() => {

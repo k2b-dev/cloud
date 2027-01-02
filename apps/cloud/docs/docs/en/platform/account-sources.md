@@ -163,7 +163,7 @@ application to check it. Declare the source and its sign-in Actions in
 import { AccountSourceVerifyDataSchema, AccountSourceVerifyInputSchema } from "@k2b/cloud/contracts";
 
 export const capabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   actions: {
     "verify-sign-in": {
       title: "Check a sign-in", description: "Checks a password in the directory.",

@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "grids",
   "manifestHash": "cb5307aaf4d83882951b4c3302ec223a6b523b0c53448adc40db6f7aacdc4848",
   "types": [

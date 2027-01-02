@@ -21,7 +21,7 @@ const claims = (principal: "user" | "service_account"): CloudInvocationClaims =>
   scopes: [],
   op: "capability.query:messages",
   schema_hash: null,
-  ver: 1,
+  ver: 2,
   jti: "22222222-2222-4222-8222-222222222222",
   iat: 1_700_000_000,
   nbf: 1_700_000_000,

@@ -454,7 +454,7 @@ const ingestTarget = async (input: z.infer<typeof IngestWriteInputSchema>, conte
 };
 
 export const pulseCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: pulseCapabilityPresentation,
   // G1: Pulse data never reaches a page without sign-in, not even with audience "owner-data".
   code: { publicRoutes: false },

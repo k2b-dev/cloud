@@ -54,10 +54,10 @@ describe("public capability client", () => {
       limit: 10,
       fetch: async (input) => {
         url = String(input);
-        return Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+        return Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } });
       },
     });
-    expect(result).toEqual({ ok: true, data: { protocolVersion: 2, apps: [], page: { hasMore: false } } });
+    expect(result).toEqual({ ok: true, data: { protocolVersion: 3, apps: [], page: { hasMore: false } } });
     expect(url).toBe("/api/capabilities/v1/catalog?cursor=demo&limit=10");
   });
 
@@ -65,7 +65,7 @@ describe("public capability client", () => {
     const manifest = futureLibrary().manifest;
     const app = { appId: "library", appName: "Library", appIcon: "ti ti-books", appDescription: "Books", appAccent: "#0f766e", manifest };
     const result = await listCapabilityCatalog({
-      fetch: async () => Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false }, generatedAt: "2027-01-01T00:00:00Z" }),
+      fetch: async () => Response.json({ protocolVersion: 3, apps: [app], page: { hasMore: false }, generatedAt: "2027-01-01T00:00:00Z" }),
     });
     expect(result.ok).toBeTrue();
     const [read] = result.ok ? result.data.apps : [];
@@ -91,7 +91,7 @@ describe("public capability client", () => {
       appIcon: "ti ti-box",
       appDescription: "",
       manifest: {
-        protocolVersion: 2 as const,
+        protocolVersion: 3 as const,
         appId,
         manifestHash: "0".repeat(64),
         types: [],
@@ -100,7 +100,7 @@ describe("public capability client", () => {
         commands: [],
       },
     });
-    const payload = { protocolVersion: 2, apps: [app("one"), app("two")], page: { hasMore: false } };
+    const payload = { protocolVersion: 3, apps: [app("one"), app("two")], page: { hasMore: false } };
     expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeGreaterThan(256 * 1024);
 
     const result = await listCapabilityCatalog({ fetch: async () => Response.json(payload) });

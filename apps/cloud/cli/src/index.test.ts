@@ -594,7 +594,7 @@ describe("cloud CLI OAuth session handling", () => {
       openWorld: false,
     }));
     const catalog = {
-      protocolVersion: 2,
+      protocolVersion: 3,
       apps: [
         {
           appId: "large",
@@ -602,7 +602,7 @@ describe("cloud CLI OAuth session handling", () => {
           appIcon: "ti ti-box",
           appDescription: "Large capability catalog fixture.",
           manifest: {
-            protocolVersion: 2,
+            protocolVersion: 3,
             appId: "large",
             manifestHash: "1".repeat(64),
             types: [],

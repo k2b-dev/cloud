@@ -14,6 +14,7 @@ import { requireInvocation } from "@k2b/cloud/server/middleware/invocation";
 import * as services from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import {
+  CLOUD_INVOCATION_PROTOCOL_VERSION,
   clearIdentityKeyCachesForTest,
   clearInvocationVerifierCachesForTest,
   createIdentityPublicRoutes,
@@ -116,6 +117,7 @@ suiteFor(
           description: "Fixture",
           routes: [],
           baseUrl: "http://fixture.invalid",
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           access: { kind: "signedIn" },
         },
       });
@@ -625,6 +627,7 @@ suiteFor(
       description: "Fixture",
       routes: [],
       baseUrl: "http://fixture.invalid",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     };
     await appRegistry().upsert({ key: "apps/fixture2", value: { ...app, access: { kind: "roles", roles: ["admin"] } } });
     owner.mockClear();
@@ -952,7 +955,8 @@ suiteFor(
               routes: [],
               baseUrl: server.url.origin,
               access: { kind: "signedIn" },
-              capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+              invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+              capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
             },
           });
           await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest } });

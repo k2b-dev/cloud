@@ -4,7 +4,7 @@ import * as registry from "../../_internal/registry";
 import { codeOwnerKindTitle } from "./code-account-display";
 
 const compiled = compileCapabilities("mail", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { mailbox: { title: "Mailbox", description: "A shared mailbox." } },
   presentation: { baseLocale: "en", translations: { de: { types: { mailbox: { title: "Postfach" } } } } },
 });

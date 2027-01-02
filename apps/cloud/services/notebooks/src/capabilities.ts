@@ -1250,7 +1250,7 @@ const readableNote = async (input: ResourceReadableInput) => {
 
 export const notebooksCapabilities = defineCapabilities({
   events: notebooksEvents,
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     "note.compose": {
       title: "New note",

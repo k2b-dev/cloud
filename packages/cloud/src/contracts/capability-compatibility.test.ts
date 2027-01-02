@@ -27,7 +27,7 @@ const query = (definitions: CapabilityDefinitions, id: string) => {
 const suggestProvider = (input: z.ZodType, data: z.ZodType) =>
   query(
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "customer.suggest": { title: "Suggest", description: "Suggest.", input, data, openWorld: false, run } },
     }),
     "customer.suggest",
@@ -117,7 +117,7 @@ describe("capabilityContractIssues", () => {
     ).toEqual([{ code: "kind", path: "$", message: "Expected an Action" }]);
     const manifest = manifestOf(
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { book: { title: "Book", description: "Address book." } },
         actions: {
           "customer.create": {
@@ -154,7 +154,7 @@ describe("capabilityContractIssues", () => {
       .strict();
     const resolve = query(
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           "customer.resolve": {
             title: "Resolve",

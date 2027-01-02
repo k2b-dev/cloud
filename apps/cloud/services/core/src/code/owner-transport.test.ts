@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import * as cloud from "@k2b/cloud";
 import * as owner from "@k2b/cloud/capabilities/server";
 import { CAPABILITY_MAX_RESULT_BYTES } from "@k2b/cloud/contracts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { readCodeResourceOwnerTitle } from "./owner-transport";
 
 const principal = "22222222-2222-4222-8222-222222222222";
@@ -17,6 +18,7 @@ function inspect(response: () => Response) {
     icon: "ti ti-code",
     description: "Fixture",
     baseUrl: "http://example.internal",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: ["/example"],
   });
   const sign = spyOn(owner, "signCodeOwnerRead").mockResolvedValue("owner-token");

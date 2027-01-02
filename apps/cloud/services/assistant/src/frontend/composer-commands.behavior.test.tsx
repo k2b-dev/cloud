@@ -27,7 +27,7 @@ const catalogTags = [
   { tag: "notebook", title: "Notizbücher", description: "Notizbücher suchen", aliases: ["notebooks"] },
 ];
 const catalog = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps: [
     {
       appId: "notebooks",
@@ -38,7 +38,7 @@ const catalog = {
       manifest: compileCapabilityManifest(
         "notebooks",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           // An app needs a resource reader for its tags to reach the composer.
           types: { note: { title: "Note", description: "One note.", reader: "read" } },
           queries: {

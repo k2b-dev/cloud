@@ -30,7 +30,7 @@ const change = (title: string) => ({
 export const currentLibrary = compileCapabilities(
   "library",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       author: { title: "Author", description: "One author.", reader: "author.read" },
       book: { title: "Book", description: "One book.", reader: "book.read" },

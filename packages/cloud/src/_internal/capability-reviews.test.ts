@@ -193,7 +193,7 @@ describe("shared review validation at the producer", () => {
 
 describe("policy declarations and mixed manifests", () => {
   const definition = (): CapabilityActionDefinition => ({ ...compileReviewFixture().actions.get("send")!.definition });
-  const compile = (action: CapabilityActionDefinition) => compileCapabilities("demo", { protocolVersion: 2, actions: { send: action } });
+  const compile = (action: CapabilityActionDefinition) => compileCapabilities("demo", { protocolVersion: 3, actions: { send: action } });
   test("declaration guards", () => {
     const invalid = [
       { policy: { silent: "you" }, destructive: true },
@@ -258,7 +258,7 @@ describe("policy declarations and mixed manifests", () => {
   });
   test("derived approval, sorted policies, legacy hash, and an older strict reader", () => {
     const silent = { ...definition(), policy: { silent: "you" } as const };
-    const compiled = compileCapabilities("demo", { protocolVersion: 2, actions: { z: definition(), a: silent } });
+    const compiled = compileCapabilities("demo", { protocolVersion: 3, actions: { z: definition(), a: silent } });
     expect(Object.keys(compiled.manifest.policies ?? {})).toEqual(["a", "z"]);
     expect(compiled.manifest.actions.map((action) => action.approval)).toEqual(["rememberable", undefined]);
     for (const action of compiled.manifest.actions) expect(CapabilityActionManifestSchema.safeParse(action).success).toBe(true);
@@ -269,7 +269,7 @@ describe("policy declarations and mixed manifests", () => {
     expect(manifestHash).toBe(capabilityHash(base));
   });
   test("readers drop only unreadable or inconsistent Actions and unknown policy IDs", () => {
-    const source = compileCapabilities("demo", { protocolVersion: 2, actions: { a: definition(), b: definition() } }).manifest;
+    const source = compileCapabilities("demo", { protocolVersion: 3, actions: { a: definition(), b: definition() } }).manifest;
     for (const policy of [{ ask: "future" }, { silent: "you" }, { ask: "sends", extra: true }]) {
       const raw = { ...source, policies: { a: policy, b: { ask: "sends" }, missing: { ask: "sends" } } };
       const { manifestHash: _, ...base } = raw;

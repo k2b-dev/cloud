@@ -196,7 +196,7 @@ if (!testInfra.database) {
 
     test("real capability dispatch shares pool1 through signing, mandate validation and audit", async () => {
       const definitions = defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: {},
         queries: {
           read: {

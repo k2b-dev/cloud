@@ -17,7 +17,7 @@ const envelope = {
 const setup = (run: () => Promise<void> = async () => {}) => {
   const compiled = compileCapabilities(
     "subscriber",
-    defineCapabilities({ protocolVersion: 2, subscribes: { "producer.changed": { version: 1, schema: z.object({ id: z.uuid() }), run } } }),
+    defineCapabilities({ protocolVersion: 3, subscribes: { "producer.changed": { version: 1, schema: z.object({ id: z.uuid() }), run } } }),
   );
   const make = (authorized: boolean) => createAppEventDeliveryRoutes(compiled, async () => authorized);
   const send = (app: ReturnType<typeof make>, overrides: Record<string, unknown> = {}, token = true) =>
@@ -53,7 +53,7 @@ test("subscription handlers receive schema-inferred parsed data", async () => {
   let received = "";
   const schema = z.strictObject({ id: z.uuid(), label: z.string().max(40).optional() });
   const declarations = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     subscribes: {
       "producer.changed": {
         version: 1,

@@ -5,7 +5,7 @@ import { capabilityHash, parseCapabilityManifest } from "../_internal/capabiliti
 import { CapabilityCatalogSchema, CapabilityManifestSchema, resolveCapabilityResourceReader } from "./capabilities";
 
 const catalogPage = (manifest: unknown) => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   generatedAt: "2027-01-01T00:00:00Z",
   apps: [{ appId: "library", appName: "Library", appIcon: "ti ti-books", appDescription: "Books", appAccent: "#0f766e", manifest }],
   page: { hasMore: true, nextCursor: "c2", total: 40 },
@@ -67,7 +67,7 @@ test("a file provider is read as sent and left out as a whole when it has a newe
 
 test("tolerance stops at the protocol version and at invalid known fields", () => {
   const future = futureLibrary().manifest;
-  expect(CapabilityManifestSchema.safeParse({ ...future, protocolVersion: 3 }).success).toBeFalse();
+  expect(CapabilityManifestSchema.safeParse({ ...future, protocolVersion: future.protocolVersion - 1 }).success).toBeFalse();
   expect(CapabilityManifestSchema.safeParse({ ...future, appId: "Library" }).success).toBeFalse();
   expect(CapabilityManifestSchema.safeParse({ ...future, queries: "book.read" }).success).toBeFalse();
   expect(

@@ -34,7 +34,7 @@ const published = z.discriminatedUnion("type", [
 
 const sharing = (principal: z.ZodType): CapabilityDefinitions =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       "note.share": {
         title: "Share note",
@@ -68,6 +68,6 @@ describe("the recipient of an access entry", () => {
     );
     expect(actual).toEqual(expected!);
     // An application and its callers can run different versions, so the checksum has to stay the same.
-    expect(actual?.manifestHash).toBe("0d96bcdd9d242a935e64ae677a42a44c0ffff35f7c31efc783372d675d8b3d56");
+    expect(actual?.manifestHash).toBe("6eff96e2243464c847a5c33bcd55241645124116412d154695d7e2788cf75cf6");
   });
 });

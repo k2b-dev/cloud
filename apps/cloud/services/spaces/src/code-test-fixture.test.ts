@@ -32,7 +32,7 @@ const target = { type: "spaces.space", id: "Spc001" };
 const manifest = generateCodeSdk(
   [
     compileCapabilityManifest("spaces", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { space: { title: "Space", description: "A fictional Space." } },
       actions: {
         "task.create": {

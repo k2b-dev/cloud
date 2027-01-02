@@ -16,7 +16,7 @@ const reader = {
   run: async () => ({ ok: true as const, data: { data: { view: { title: "Item", permission: "read" as const } } } }),
 };
 const definitions: CapabilityDefinitions = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "An item.", reader: "item.read", access: { readable: () => [] } } },
   queries: { "item.read": reader },
   code: { owners: ["item"], pages: { item: "/app/inventory/{id}/code" } },

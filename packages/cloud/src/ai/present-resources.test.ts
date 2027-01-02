@@ -19,7 +19,7 @@ const app = (appId: string): CapabilityRegistryEntry => ({
   manifest: compileCapabilities(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "A provider resource.", reader: "item.read" } },
       queries: {
         "item.read": {

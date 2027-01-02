@@ -36,7 +36,7 @@ import { loadCodeArea } from "./load";
  */
 
 const catalog = compileCapabilityManifest("example", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "A fictional item." } },
   actions: {
     "item.change": {

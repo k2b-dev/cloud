@@ -283,6 +283,30 @@ Import generic utilities directly from `@k2b/stdlib`.
 
 Cloud-specific shared helpers remain on the Cloud path.
 
+## Capability protocol 3
+
+**Breaking:** Core works only with applications that were built with this release of `@k2b/cloud`. Capability manifests
+declare `protocolVersion: 3`, and the version of calls between applications rises to `2`. Both
+numbers come with `@k2b/cloud`. In your own code, only the line `protocolVersion` in
+`defineCapabilities(...)` changes. Build every application again with the new package, also one
+without capabilities. There is no adapter for an application with other numbers.
+
+Core does not offer the capabilities of such an application and passes no calls to it. It accepts no
+calls with the application's own sign-in, with a mandate or from its workloads, and does not ask it who
+may see an event. A caller gets `503` with the code `APP_UPDATE_REQUIRED`, and Code
+gets `app_update_required`. Treat it like an application that does not answer right now: keep what you
+stored about its objects, and try again later. The application's own pages stay reachable.
+
+A request that an application sends with the sign-in of the person who uses it counts as a request of
+this person. Core cannot see which application sent it, so it does not refuse it.
+
+The HTTP routes under `/capabilities/v1` keep their addresses. No database migration is required.
+Hashes of input and data schemas do not contain the number, so stored references to streams, views and
+mandates stay valid.
+
+[Rebuild applications from outside first](/en/docs/operations/deployment-upgrades#rebuild-applications-from-outside-first)
+describes the order for the person who runs the installation.
+
 ## Capability protocol 2
 
 Capability manifests now include a required `commands` array. Providers declare

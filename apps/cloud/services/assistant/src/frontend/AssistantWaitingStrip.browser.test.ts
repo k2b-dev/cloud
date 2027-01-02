@@ -423,7 +423,7 @@ const open = async (
     if (url.pathname === "/api/capabilities/v1/queries/core/code.attention.list")
       return route.fulfill({ json: { data: { items: [], nextCursor: null } } });
     if (url.pathname === "/api/capabilities/v1/catalog")
-      return route.fulfill({ json: { protocolVersion: 2, apps: [], page: { hasMore: false } } });
+      return route.fulfill({ json: { protocolVersion: 3, apps: [], page: { hasMore: false } } });
     // The rest of the chat's own loads answer empty, so the page shows nothing but the chat.
     const empty: Record<string, unknown> = {
       "/api/ai/resources/recent": { resources: [] },

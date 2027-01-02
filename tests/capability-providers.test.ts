@@ -82,7 +82,7 @@ const frozenManifests = new Map<string, CapabilityManifest>(
       async ({ appId }) =>
         [
           appId,
-          CapabilityManifestSchema.parse(await Bun.file(new URL(`./fixtures/capabilities/v2/${appId}.json`, import.meta.url)).json()),
+          CapabilityManifestSchema.parse(await Bun.file(new URL(`./fixtures/capabilities/v3/${appId}.json`, import.meta.url)).json()),
         ] as const,
     ),
   ),
@@ -101,14 +101,14 @@ const consumers = [
   ["Spaces to Mail server integration", "apps/cloud/services/spaces/src/service/mail-integration.ts"],
 ] as const;
 
-describe("Capability v2 provider conformance", () => {
+describe("Capability v3 provider conformance", () => {
   for (const provider of providers) {
     test(`${provider.appId} compiles the frozen manifest and focused searches`, () => {
       const manifest = compileCapabilityManifest(provider.appId, provider.definitions);
       const previous = frozenManifests.get(provider.appId);
       if (!previous) throw new Error(`Missing frozen manifest for ${provider.appId}`);
       assertCapabilityManifestEvolution(previous, manifest);
-      expect(manifest.protocolVersion).toBe(2);
+      expect(manifest.protocolVersion).toBe(3);
       expect(manifest.types.map((type) => type.localId)).toEqual(provider.types);
       expect(manifest.queries.filter((query) => query.universalSearch).map((query) => query.localId)).toEqual(provider.searches);
       expect(

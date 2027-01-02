@@ -36,7 +36,7 @@ const app = {
   appIcon: "box",
   appDescription: "Inventory",
   manifest: compileCapabilityManifest("inventory", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       collection: { title: "Collection", description: "Collection.", reader: "collection.read" },
       item: { title: "Item", description: "Item.", container: "collection", reader: "item.read", access: { readable: () => [] } },
@@ -57,7 +57,7 @@ const app = {
   }),
 };
 const page = (apps: unknown[], next?: string) =>
-  Response.json({ protocolVersion: 2, apps, page: next ? { hasMore: true, nextCursor: next } : { hasMore: false } });
+  Response.json({ protocolVersion: 3, apps, page: next ? { hasMore: true, nextCursor: next } : { hasMore: false } });
 const options = { deadline: now + 60_000 };
 test("discovers generic providers from the person catalog while preserving readability availability", async () => {
   const personApp = { ...app, manifest: { ...app.manifest, queries: app.manifest.queries.filter((query) => !query.appOnly) } };
@@ -91,7 +91,7 @@ test("bounds raw response bytes and aborts a stalled transport at cancellation",
         transport: async () => {
           calls++;
           return Response.json({
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: [],
             page: { hasMore: true, nextCursor: `cursor-${calls}` },
             extra: "x".repeat(1_000_000),

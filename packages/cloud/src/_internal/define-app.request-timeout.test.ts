@@ -57,7 +57,7 @@ test("forwards the Bun server and owns capability JSON timeouts until success or
     return ok({ data: {} });
   };
   const capabilities = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       read: {
         title: "Read",

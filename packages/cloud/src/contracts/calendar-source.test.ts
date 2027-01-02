@@ -2,12 +2,13 @@ import { expect, spyOn, test } from "bun:test";
 import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as calendar from "./calendar-source";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
 const run = async () => ({ ok: false as const, error: { code: "INTERNAL", message: "Unused", status: 500 as const } });
 const definitions = (): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     calendars: {
       title: "Calendars",
@@ -133,7 +134,8 @@ test("registry ignores incompatible declarations and logs once per manifest", ()
     description: "Calendar",
     baseUrl: "http://calendar:3000",
     routes: ["/app/calendar"],
-    capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+    capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
   };
   const log = spyOn(console, "error").mockImplementation(() => {});
   try {

@@ -116,7 +116,7 @@ suite("resource-derived app entry and discovery", () => {
         }),
       ];
       const capabilities = defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "Fictional item" } },
         queries: {
           search: {

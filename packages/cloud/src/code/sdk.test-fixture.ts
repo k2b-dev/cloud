@@ -7,7 +7,7 @@ export function sdkFixture(appId = "work-shop") {
   return compileCapabilityManifest(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {
         workshop: { title: "Workshop", description: "A workshop.", reader: "workshop.read", access: { readable: async () => [] } },
         item: { title: "Item", description: "An item." },

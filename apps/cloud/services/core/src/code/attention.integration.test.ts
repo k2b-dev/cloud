@@ -6,6 +6,7 @@ import type { User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
@@ -418,6 +419,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
             description: "Fixture",
             routes: ["/attention"],
             baseUrl: "http://attention.test",
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             access: { kind: "grants" },
           }
         : original(id),

@@ -74,7 +74,7 @@ const action = {
   }),
 };
 const definitions = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { book: { title: "Book", description: "A contact book." } },
   actions: { move: action },
 });
@@ -156,7 +156,7 @@ describe("normalized capability calls", () => {
 
   test("legacy app-wide operations keep their input and wire shape", async () => {
     const legacy = compileCapabilities("fixture", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: { move: { ...action, target: undefined, refs: undefined, code: undefined } },
     });
     const op = legacy.manifest.actions[0]!;
@@ -212,7 +212,7 @@ describe("normalized capability calls", () => {
     };
     expect(() =>
       compileCapabilities("fixture", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { book: { title: "Book", description: "A book.", reader: "read" } },
         queries: { read: { ...query, target: "book" } },
       }),
@@ -223,7 +223,7 @@ describe("normalized capability calls", () => {
     ])
       expect(() =>
         compileCapabilities("fixture", {
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: definitions.types,
           queries: { read: { ...query, ...special, target: "book" } },
         }),

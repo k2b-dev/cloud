@@ -10,7 +10,7 @@ import { compileScript } from "./compile";
 import { createServiceCalls, type RuntimeSdkCallOptions } from "./services";
 
 const manifest = compileCapabilityManifest("grids", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { table: { title: "Table", description: "A fictional table." } },
   queries: {
     "record.list": {

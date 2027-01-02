@@ -21,7 +21,7 @@ export async function resolveCodeOwner(input: CodeAuthoringInput<"ownerResolve">
   if (!catalog.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code))
       throw new CodeDataError("NOT_FOUND", t.ownerLookupMissing);
-    throw new CodeOwnerUnavailableError("Code owner catalog unavailable");
+    throw new CodeOwnerUnavailableError("Code owner catalog unavailable", catalog.error);
   }
   const manifest = catalog.data?.manifest;
   const lookup = manifest?.code?.ownerLookup;
@@ -34,7 +34,7 @@ export async function resolveCodeOwner(input: CodeAuthoringInput<"ownerResolve">
   if (!result.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(result.error.code))
       throw new CodeDataError("NOT_FOUND", t.ownerLookupMissing);
-    throw new CodeOwnerUnavailableError(`Code owner lookup unavailable: ${result.error.code}`);
+    throw new CodeOwnerUnavailableError(`Code owner lookup unavailable: ${result.error.code}`, result.error);
   }
   const { items, hasMore } = result.data.data;
   if (hasMore && !items.length) throw new CodeOwnerUnavailableError("Incomplete Code owner lookup without candidates");

@@ -35,7 +35,7 @@ const app = (appId: string, tags: CapabilitySearchTagManifest[] = [note], reader
   };
 };
 const page = (apps: CapabilityCatalog["apps"], nextCursor?: string): CapabilityCatalog => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps,
   page: nextCursor ? { hasMore: true, nextCursor } : { hasMore: false },
 });

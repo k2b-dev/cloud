@@ -84,7 +84,7 @@ test("every declared Type has a reader fixture", () => {
 
 describe("Venue capabilities", () => {
   test("declares the curated agent surface", () => {
-    expect(venueCapabilities.protocolVersion).toBe(2);
+    expect(venueCapabilities.protocolVersion).toBe(3);
     expect(Object.keys(venueCapabilities.types ?? {}).sort()).toEqual(["assignment", "venue"]);
     expect(Object.keys(venueCapabilities.queries ?? {}).sort()).toEqual([
       "assignment.mine",

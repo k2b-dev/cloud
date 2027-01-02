@@ -2516,7 +2516,7 @@ const readableItem = async (input: ResourceReadableInput) => {
 export const runSpaceActivity = withSpaceContext(readSpaceActivity);
 export const spacesCapabilities = defineCapabilities({
   events: spacesEvents,
-  protocolVersion: 2,
+  protocolVersion: 3,
   calendarSource: { calendars: "calendar.list", events: "calendar.events" },
   presentation: spacesCapabilityPresentation,
   commands: {

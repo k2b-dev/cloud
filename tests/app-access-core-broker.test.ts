@@ -22,6 +22,7 @@ import { requireAppAccess } from "../packages/cloud/src/server/middleware/app-ac
 import { type AuthContext, auth, type RequestAuthority } from "../packages/cloud/src/server/middleware/auth";
 import { canUseApp } from "../packages/cloud/src/services/app-access";
 import * as management from "../packages/cloud/src/services/app-access-management";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 import { issueInvocationToken } from "../packages/cloud/src/services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../packages/cloud/src/services/identity/key-ring";
 import {
@@ -41,7 +42,7 @@ useUnitClients();
 const capabilities = compileCapabilities(
   "notebooks",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     commands: { compose: { title: "Compose", description: "Open a notebook", path: "/app/notebooks", input: z.object({}).strict() } },
     queries: {
       get: {
@@ -61,11 +62,12 @@ const entries: AppRegistryEntry[] = ["notebooks", "mail"].map((id) => ({
   description: `${id} fixture`,
   icon: "ti ti-book",
   baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   routes: [`/api/${id}`, `/app/${id}`],
   access: appAccess.signedIn(),
   nav: { href: `/app/${id}`, section: "primary" },
   cliModules: [id],
-  capabilities: { protocolVersion: 2, manifestHash: capabilities.manifest.manifestHash },
+  capabilities: { protocolVersion: 3, manifestHash: capabilities.manifest.manifestHash },
 }));
 const managed: AppRegistryEntry = {
   ...entries[0]!,

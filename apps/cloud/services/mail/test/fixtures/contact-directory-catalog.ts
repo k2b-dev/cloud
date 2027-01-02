@@ -1,5 +1,6 @@
 import { spyOn } from "bun:test";
 import type { CapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import * as registry from "../../../../../../packages/cloud/src/_internal/registry";
 
 /** Real catalog readers with only their live registry replaced. */
@@ -12,7 +13,8 @@ export const contactDirectoryCatalogFixture = (catalog: CapabilityCatalogApp) =>
     baseUrl: "http://directory.test",
     routes: [],
     access: { kind: "roles" as const, roles: ["user" as const] },
-    capabilities: { protocolVersion: 2 as const, manifestHash: catalog.manifest.manifestHash },
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+    capabilities: { protocolVersion: 3 as const, manifestHash: catalog.manifest.manifestHash },
   };
   return [
     spyOn(registry, "getApp").mockResolvedValue(entry),

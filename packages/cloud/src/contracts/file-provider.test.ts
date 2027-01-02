@@ -4,6 +4,7 @@ import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentat
 import previousFilesManifest from "../_internal/fixtures/filesv2-manifest-cloud-v0.29.0.json";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import {
   type CapabilityActionDefinition,
   type CapabilityDefinitions,
@@ -71,7 +72,7 @@ const save: CapabilityActionDefinition = {
 
 const provider = (overrides: Partial<CapabilityDefinitions> = {}): CapabilityDefinitions =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: { "folder.list": list, "file.read": read },
     actions: { "file.save": save },
     fileProvider: { list: "folder.list", read: "file.read", save: "file.save" },
@@ -107,7 +108,7 @@ describe("file-provider contract", () => {
 
   test("a definition without a provider compiles to the hash of the previous release", () => {
     const notes = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { note: { title: "Note", description: "One note.", icon: "ti ti-note", reader: "note.read" } },
       queries: {
         "note.read": {
@@ -134,8 +135,8 @@ describe("file-provider contract", () => {
       },
     });
     const manifest = compileCapabilityManifest("notes", notes);
-    // Recorded by compiling this definition with cloud-v0.29.0. A changed hash makes earlier Cores reject every app.
-    expect(manifest.manifestHash).toBe("1aa4b6ae51cb52d80a9b80ad4a80edd306b06ed5f8e1daf5ccd84da862deb4ac");
+    // Recorded with the first release of this protocol number. A changed hash makes other releases of it reject every app.
+    expect(manifest.manifestHash).toBe("1f327fd449029412fa57d49260b3955c747a46bd65ed184c286ec223c613128b");
     expect(Object.keys(manifest)).toEqual(["protocolVersion", "appId", "manifestHash", "types", "queries", "actions", "commands"]);
   });
 
@@ -207,7 +208,8 @@ describe("file providers in Core", () => {
     description: "Drive",
     baseUrl: "http://drive:3000",
     routes: ["/app/drive"],
-    capabilities: { protocolVersion: 2, manifestHash },
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+    capabilities: { protocolVersion: 3, manifestHash },
   });
   let errors: ReturnType<typeof spyOn> | undefined;
   let warnings: ReturnType<typeof spyOn> | undefined;
@@ -224,7 +226,7 @@ describe("file providers in Core", () => {
       { ...liveApp(manifest.manifestHash), id: "filesv2" },
     );
     expect(entry?.manifest).toEqual(manifest);
-    const frozenHash = "c0ccc3b2c8736e8a9a94e3d4bf37a48ce6f9bfd084bb79a48bd3015c90f04822";
+    const frozenHash = "8f2957662998d46be81fbde85a52549f795bab465f38428c2889d503930f65dc";
     expect(manifest.manifestHash).toBe(frozenHash);
     expect(entry?.manifest.manifestHash).toBe(frozenHash);
     const { manifestHash: _hash, ...parsed } = entry!.manifest;
@@ -322,7 +324,8 @@ describe("file-provider source name and icon", () => {
       description: "Warehouse",
       baseUrl: "http://warehouse:3000",
       routes: ["/app/warehouse"],
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const entry = resolveLiveCapabilityRegistryEntry(
       "capabilities/warehouse",

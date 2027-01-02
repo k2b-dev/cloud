@@ -27,7 +27,7 @@ const limits = { requestBytes: 2 * 1024 * 1024, outputBytes: 64 * 1024, cases: 1
 const sdk = generateCodeSdk(
   [
     compileCapabilityManifest("work-shop", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { workshop: { title: "Workshop", description: "A fixture workshop." } },
       queries: {
         "stock.list": {

@@ -555,7 +555,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       request.ownerUserId === owner.user.id ? checkConversation(request.conversationId, owner.user.id) : null,
     );
     const definitions = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         write: {
           title: "Write item",
@@ -808,7 +808,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
 
   test("code capabilities honor an approval remembered for their chat, and only there", async () => {
     const definitions = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: {
         write: {
           title: "Write item",
@@ -885,7 +885,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const manifest = compileCapabilityManifest(
       "binary",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           read: {
             title: "Read bytes",
@@ -946,7 +946,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     const manifest = compileCapabilityManifest(
       "access",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           read: {
             title: "Read",

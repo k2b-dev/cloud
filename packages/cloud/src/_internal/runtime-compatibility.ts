@@ -1,7 +1,8 @@
 import type { AppRegistryEntry } from "../contracts/registry";
+import { hasOtherProtocolVersion } from "./app-protocol-version";
 
 export type RuntimeCompatibilityIssue = {
-  code: "invalid-sync-version" | "mixed-sync-generation" | "mixed-sync-version";
+  code: "other-protocol-version" | "invalid-sync-version" | "mixed-sync-generation" | "mixed-sync-version";
   severity: "warn" | "error";
   message: string;
   appIds: string[];
@@ -21,6 +22,16 @@ const isLegacyGeneration = (version: ParsedVersion): boolean => version.major < 
 export const assessRuntimeCompatibility = (apps: readonly AppRegistryEntry[]): RuntimeCompatibilityIssue[] => {
   const issues: RuntimeCompatibilityIssue[] = [];
   const known: Array<{ id: string; version: string; parsed: ParsedVersion }> = [];
+
+  const otherProtocol = apps.filter(hasOtherProtocolVersion);
+  if (otherProtocol.length > 0) {
+    issues.push({
+      code: "other-protocol-version",
+      severity: "warn",
+      message: "Built for another version of Cloud. Install a version of the app that was built with this release.",
+      appIds: otherProtocol.map(({ id }) => id),
+    });
+  }
 
   for (const app of apps) {
     const version = app.runtime?.syncVersion;

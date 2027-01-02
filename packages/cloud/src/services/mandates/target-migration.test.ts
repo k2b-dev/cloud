@@ -191,7 +191,7 @@ describe("legacy target migration", () => {
     // a saved call of the old Grids never turns into a call of the new one.
     expect(legacyTargetOperations.filter((operation) => operation.appId === "grids")).toEqual([]);
     for (const appId of ["spaces", "contacts", "mail", "notebooks", "pulse", "venue", "weather"]) {
-      const frozen = await Bun.file(new URL(`../../../../../tests/fixtures/capabilities/v2/${appId}.json`, import.meta.url)).json();
+      const frozen = await Bun.file(new URL(`../../../../../tests/fixtures/capabilities/v3/${appId}.json`, import.meta.url)).json();
       for (const kind of ["queries", "actions"] as const)
         for (const operation of frozen[kind]) {
           if (!operation.target && !operation.refs) continue;

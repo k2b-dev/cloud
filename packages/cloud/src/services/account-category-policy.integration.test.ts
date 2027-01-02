@@ -239,7 +239,7 @@ suite("isolated account category policy", () => {
       scopes: [],
       op: "capability.query:messages",
       schema_hash: null,
-      ver: 1,
+      ver: 2,
       jti: crypto.randomUUID(),
       iat: 1,
       nbf: 1,

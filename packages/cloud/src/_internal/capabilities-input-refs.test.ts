@@ -7,7 +7,7 @@ import { compileCapabilities } from "./capabilities";
 const str = () => z.string().describe("A value.");
 const definitions = (input: z.ZodType, extra: Record<string, unknown> = {}): CapabilityDefinitions =>
   ({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       base: { title: "Base", description: "A base.", reader: "base.read" },
     },

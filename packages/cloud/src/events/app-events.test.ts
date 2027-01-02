@@ -25,7 +25,7 @@ const event = {
 };
 const capabilities = () =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { user: { title: "User", description: "An account." } },
     events: { "user.created": event },
   });
@@ -54,7 +54,7 @@ test("historical event resolvers must name a declared source query and survive m
 });
 
 test("event declarations compile deterministically and preserve old manifest shapes", () => {
-  const original = compileCapabilities("core", { protocolVersion: 2 });
+  const original = compileCapabilities("core", { protocolVersion: 3 });
   expect(Object.hasOwn(original.manifest, "events")).toBe(false);
   expect(Object.hasOwn(original.manifest, "subscribes")).toBe(false);
   const compiled = compileCapabilities("core", capabilities());
@@ -155,7 +155,7 @@ test("publisher enqueues validated original JSON with the transaction clock desp
 
 test("publisher rejects non-JSON originals rather than silently normalizing them", async () => {
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { value: { title: "Value", description: "A value." } },
     events: {
       changed: { ...event, subject: "value", schema: z.strictObject({ value: z.union([z.string().max(50), z.number()]).optional() }) },
@@ -227,7 +227,7 @@ test("dispatcher owns identity, source and time and topic budget is frozen", () 
 test("test harness executes the production validator with a tolerant subscriber", async () => {
   const received: unknown[] = [];
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     subscribes: {
       "core.user.created": {
         version: 1,
@@ -283,7 +283,7 @@ test("producer fixture and delivery helpers share production validation", async 
   ).toThrow();
   let calls = 0;
   const subscriber = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     subscribes: {
       "core.user.created": {
         version: 1,

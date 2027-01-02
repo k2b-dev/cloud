@@ -4,6 +4,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readCatalogSubscriptions } from "../_internal/app-event-catalog";
 import { isOwnAppPath } from "../_internal/app-path";
+import { appUpdateRequiredBody, findOtherProtocolVersion } from "../_internal/app-protocol-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -73,8 +74,6 @@ import {
   capabilityActionPolicy,
   capabilityResultJsonSchema,
   NormalizedCapabilityCallSchema,
-  type ResourcePrincipal,
-  ResourceReadableInputSchema,
 } from "../contracts/capabilities";
 import { CapabilityStreamSchema } from "../contracts/capability-streams";
 import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLevel } from "../contracts/capability-view-level";
@@ -114,7 +113,6 @@ import {
   nestedLeaseTurnMatches,
   nestedSourceDeadline,
 } from "../services/identity/nested-invocation";
-import { withoutOwnAccountsOfPeople } from "../services/identity/resource-readers";
 import type { AuthenticatedWorkload } from "../services/identity/workload-auth";
 import { logger } from "../services/logging";
 import { withMandateIssueAuthority } from "../services/mandates";
@@ -395,6 +393,19 @@ const runCapabilityDispatch = async (
   let entry: CapabilityRegistryEntry | null;
   try {
     entry = await deadline.wait(() => registryEntry(params.appId));
+    const outdated = await deadline.wait(() =>
+      findOtherProtocolVersion(
+        [
+          ...(entry ? [] : [params.appId]),
+          params.appCaller?.appId,
+          params.workload?.appId,
+          params.callingAppId,
+          params.mandate?.ownerAppId,
+        ],
+        params.dependencies?.getApp ?? getApp,
+      ),
+    );
+    if (outdated) return { body: appUpdateRequiredBody(outdated, params.locale ?? preferredLocale(params.request.headers)), status: 503 };
   } catch (error) {
     deadline.check();
     log.warn("Capability registry unavailable", {
@@ -561,20 +572,6 @@ const runCapabilityDispatch = async (
       issues: input.error.issues.slice(0, 20).map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     });
     return invalid;
-  }
-  if (params.workload && params.capabilityId.endsWith(".readable")) {
-    const question = ResourceReadableInputSchema.safeParse(input.data);
-    if (!question.success) return errorResponse("VALIDATION_FAILED", messages.inputSchemaMismatch, 400);
-    const { principals } = question.data;
-    let asked: ResourcePrincipal[];
-    try {
-      asked = await deadline.wait(() => withoutOwnAccountsOfPeople(principals));
-    } catch {
-      deadline.check();
-      return errorResponse("APP_UNAVAILABLE", "Accounts of the reader check unavailable", 503);
-    }
-    if (!asked.length && principals.length) return { status: 200, body: { data: { readable: [] } } };
-    input.data = { ...question.data, principals: asked };
   }
 
   let call: ReturnType<typeof normalizeCapabilityCall>;
@@ -1511,6 +1508,8 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
           return c.json({ code: error.code, app: error.app.id, message: error.message }, 503);
         }
         const entry = await (dependencies.getCapability ?? getCapability)(appId);
+        const outdated = entry ? null : await findOtherProtocolVersion([appId], async () => target ?? null);
+        if (outdated) return c.json(appUpdateRequiredBody(outdated, getLocale(c)), 503);
         const command = entry?.manifest.commands.find((command) => command.localId === c.req.param("capabilityId"));
         if (!command)
           return c.json(
@@ -1805,12 +1804,11 @@ export async function dispatchCodeSdkCall({
   const split = operationId.indexOf(".");
   const appId = operationId.slice(0, split);
   const capabilityId = operationId.slice(split + 1);
-  const entry = await (dependencies.dispatch?.getCapability ?? getCapability)(appId);
+  const lookup = dependencies.dispatch?.getCapability ?? getCapability;
+  const entry = await lookup(appId);
   const query = entry?.manifest.queries.find((op) => op.localId === capabilityId);
   const action = entry?.manifest.actions.find((op) => op.localId === capabilityId);
   const operation = query ?? action;
-  const kind = query ? "query" : "action";
-  const policy = entry && kind === "action" ? capabilityActionPolicy(entry.manifest, capabilityId) : undefined;
   const objectInput = z.record(z.string(), z.unknown()).safeParse(sdk.data.call.input);
   const file =
     operation?.stream?.direction === "write" ? CodeFileRefSchema.safeParse(objectInput.success ? objectInput.data.file : null) : null;
@@ -1828,11 +1826,22 @@ export async function dispatchCodeSdkCall({
       }
     : sdk.data.call;
   const continuation = codeFileBinding(claims);
+  // Found before the call is recorded and before a file reference is spent. An unreadable reference has its own answer below.
+  const fileAppId = file?.success ? (await inspectCodeStream(file.data.id, continuation).catch(() => null))?.appId : undefined;
+  const missing = [entry ? undefined : appId, fileAppId && !(await lookup(fileAppId)) ? fileAppId : undefined];
+  const outdated = await findOtherProtocolVersion(missing, dependencies.dispatch?.getApp ?? getApp);
+  // Nothing is sent to such an application, so the call is no effect and the run can be tried again.
+  const kind = query || outdated ? "query" : "action";
+  const policy = entry && kind === "action" ? capabilityActionPolicy(entry.manifest, capabilityId) : undefined;
   const execute = async (authority: CodeBridgeAuthority) => {
     const refusePolicy = (code: string) => {
       authority.onRefusal?.(codeBridgeLocalRefusalKind(code));
       return codeBridgeError(code);
     };
+    if (outdated) {
+      authority.onRefusal?.("bridge");
+      return codeBridgeError(CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired.toLowerCase(), 200, 503);
+    }
     if (!entry || !operation) return codeBridgeError("code_operation_not_found");
     if (capabilityId.startsWith("code.access.")) return refusePolicy("code_access_forbidden");
     if (operation.stream?.direction === "write" && !hasFileInput(operation.inputSchema)) return refusePolicy("code_stream_forbidden");

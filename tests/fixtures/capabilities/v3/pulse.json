@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "pulse",
-  "manifestHash": "bdd390b0911f8016cd3282ef284d244975acc79d4fd66d68496b9357e87e70d9",
+  "manifestHash": "55aafb4571b793bd168fb77d031006593beefb2a863dcaf73fe4d26d698104ef",
   "types": [
     {
       "localId": "base",

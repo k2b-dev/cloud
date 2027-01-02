@@ -39,7 +39,7 @@ const CustomerId = z.uuid();
 const customer = { contactId: CustomerId, bookId: z.literal("customers"), customerNumber: z.string() };
 const crmCapabilities = (overrides: Partial<Record<"suggestData", z.ZodType>> = {}): CapabilityDefinitions =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { book: { title: "Book", description: "Address book." } },
     queries: {
       "customer.suggest": {
@@ -163,7 +163,7 @@ afterAll(() => client.close());
 const dependencies = (overrides: Partial<ContactDirectoryDependencies> = {}) => {
   const writes: Array<[string, string]> = [];
   const deps: ContactDirectoryDependencies = {
-    listCatalog: async () => ({ ok: true, data: { protocolVersion: 2, apps: [catalogApp()], page: { hasMore: false } } }),
+    listCatalog: async () => ({ ok: true, data: { protocolVersion: 3, apps: [catalogApp()], page: { hasMore: false } } }),
     getCatalogApp: async (appId) => ({ ok: true, data: appId === "crm" ? catalogApp() : null }),
     isAdmin: async () => true,
     readSetting: async (key) => ({

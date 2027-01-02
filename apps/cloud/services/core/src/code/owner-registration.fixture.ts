@@ -11,7 +11,7 @@ export function codeOwnerCatalogFixture(appId: string, localType: string, batch 
     appIcon: "ti ti-box",
     appDescription: "Fixture owner provider",
     manifest: compileCapabilityManifest(appId, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { [localType]: { title: "Item", description: "Fixture item.", reader } },
       code: { owners: [localType], ...(batch ? { ownerRead: "owner.read" } : {}) },
       queries: {

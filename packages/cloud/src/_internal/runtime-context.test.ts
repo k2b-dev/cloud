@@ -68,7 +68,7 @@ describe("buildRuntimeFromRegistry", () => {
     const manifest = compileCapabilities(
       "example",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           search: {
             title: "Search examples",

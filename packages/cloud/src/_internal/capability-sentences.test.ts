@@ -21,7 +21,7 @@ const Recipient = z.object({
 /** One Action whose sentences are under test; everything else about the app stays minimal. */
 const app = (presentation?: unknown) =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     presentation: presentation as CapabilityPresentationCatalog,
     queries: {
       list: {
@@ -240,7 +240,7 @@ describe("sentence rendering", () => {
     const { manifest, presentation } = compileCapabilities(
       "acme",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: {
           update: {
             title: "Update note",
@@ -306,7 +306,7 @@ describe("one contract for every app", () => {
     compileCapabilities(
       appId,
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         presentation: {
           baseLocale: "en",
           sentences: { [actionId]: draftSentences("en") },

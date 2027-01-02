@@ -49,7 +49,7 @@ const query = (extra: Record<string, unknown> = {}) => ({
 });
 const definitions = (extra: Record<string, unknown> = {}, presentation?: CapabilityPresentationCatalog) =>
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { space: { title: "Space", description: "One space." } },
     queries: { overview: query(extra) },
     ...(presentation ? { presentation } : {}),
@@ -221,7 +221,7 @@ describe("widget Query declaration", () => {
   test("Actions cannot declare widgets and manifests strictly reject unsupported widget fields", () => {
     const action = { ...query(), inputRefs: undefined, destructive: false, idempotency: "none" as const };
     const { inputRefs: _refs, ...withoutRefs } = action;
-    expect(() => compileCapabilities("example", defineCapabilities({ protocolVersion: 2, actions: { overview: withoutRefs } }))).toThrow(
+    expect(() => compileCapabilities("example", defineCapabilities({ protocolVersion: 3, actions: { overview: withoutRefs } }))).toThrow(
       'Action overview contains unsupported field "widget"',
     );
     const manifest = compile().manifest.queries[0]!;

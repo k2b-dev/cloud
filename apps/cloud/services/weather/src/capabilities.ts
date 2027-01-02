@@ -504,7 +504,7 @@ const runLocationDelete = async (_input: z.infer<typeof LocationTargetInputSchem
   );
 
 export const weatherCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: weatherCapabilityPresentation,
   types: {
     location: {

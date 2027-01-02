@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import {
+  CAPABILITY_FRAMEWORK_ERROR_CODES,
   CAPABILITY_MAX_RESULT_BYTES,
   type CapabilityActionCallReview,
   CapabilityActionCallReviewSchema,
@@ -171,7 +172,13 @@ async function validateOperationRows(
   for (const appId of new Set(manifest.permissions.map((permission) => permission.operation.split(".")[0]!))) {
     context.signal?.throwIfAborted();
     const catalog = await getCapabilityCatalogApp(appId, context.locale, context.authority);
-    if (!catalog.ok) throw new CodeVersionError("code_version_unavailable", "Operation catalog is unavailable. Retry submission.");
+    if (!catalog.ok)
+      throw new CodeVersionError(
+        "code_version_unavailable",
+        catalog.error.code === CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired
+          ? catalog.error.message
+          : "Operation catalog is unavailable. Retry submission.",
+      );
     if (!catalog.data) throw new CodeVersionError("code_manifest_invalid", "Operation catalog is unavailable.");
     for (const permission of manifest.permissions.filter((permission) => permission.operation.startsWith(`${appId}.`))) {
       const localId = permission.operation.slice(appId.length + 1);

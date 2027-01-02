@@ -159,6 +159,7 @@ export const appsPageMessages = i18n.define({
       hintAccessUnmanagedLead: "Nobody manages access.",
       hintAccessUnmanagedText: "Set at least one person who may “Manage access”.",
       hintAccessUnmanagedShort: "Access: nobody manages it",
+      otherProtocolVersion: "Built for another version of Cloud. Install a version of the app that was built with this release.",
       hintRuntimeShort: ({ message }: { message: string }) => message,
       providerDownLead: ({ provider }: { provider: string }) => `${provider} is not answering right now.`,
       providerDownText: "Traffic and “last seen” are missing. Everything else is accurate.",
@@ -405,6 +406,8 @@ export const appsPageMessages = i18n.define({
       hintAccessUnmanagedLead: "Niemand verwaltet den Zugriff.",
       hintAccessUnmanagedText: "Lege mindestens eine Person mit „Zugriff verwalten“ fest.",
       hintAccessUnmanagedShort: "Zugriff: niemand verwaltet ihn",
+      otherProtocolVersion:
+        "Für eine andere Version von Cloud gebaut. Installiere eine Version der App, die mit dieser Ausgabe gebaut wurde.",
       hintRuntimeShort: ({ message }: { message: string }) => message,
       providerDownLead: ({ provider }: { provider: string }) => `${provider} antwortet gerade nicht.`,
       providerDownText: "Verkehr und „zuletzt gesehen“ fehlen. Alles andere stimmt.",

@@ -2,15 +2,16 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { futureLibrary } from "../../test/future-capability-manifest";
-import { defineCapabilities } from "../contracts/capabilities";
+import { CAPABILITY_PROTOCOL_VERSION, defineCapabilities } from "../contracts/capabilities";
 import type { AppRegistryEntry } from "../contracts/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "./capabilities";
 import { type AppRegistrySnapshot, dashboardWidgetsOf, requireUsableAppRegistry, resolveLiveCapabilityRegistryEntry } from "./registry";
 
 const compiled = compileCapabilities(
   "demo",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       ping: {
         title: "Ping",
@@ -32,7 +33,8 @@ const liveApp = {
   appearance: { accent: "#0f766e" as const },
   baseUrl: "http://demo:3000/custom/path",
   routes: ["/app/demo"],
-  capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+  capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
 };
 
 describe("requireUsableAppRegistry", () => {
@@ -63,6 +65,17 @@ describe("requireUsableAppRegistry", () => {
 });
 
 describe("resolveLiveCapabilityRegistryEntry", () => {
+  test("both protocol numbers count", () => {
+    const record = { appId: "demo", manifest: compiled.manifest };
+    const read = (app: AppRegistryEntry) => resolveLiveCapabilityRegistryEntry("capabilities/demo", record, app);
+    expect(read(liveApp)).not.toBeNull();
+    expect(read({ ...liveApp, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 })).toBeNull();
+    const { invocationVersion: _none, ...without } = liveApp;
+    expect(read(without)).toBeNull();
+    const protocolVersion = CAPABILITY_PROTOCOL_VERSION - 1;
+    expect(read({ ...liveApp, capabilities: { ...liveApp.capabilities, protocolVersion } as AppRegistryEntry["capabilities"] })).toBeNull();
+  });
+
   test("derives metadata and the fixed endpoint from the matching live app", () => {
     expect(resolveLiveCapabilityRegistryEntry("capabilities/demo", { appId: "demo", manifest: compiled.manifest }, liveApp)).toMatchObject({
       appId: "demo",
@@ -107,7 +120,8 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
       ...liveApp,
       id: "library",
       // The newer app announces the hash of what it sent.
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const entry = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest, presentation }, libraryApp);
     expect(entry).not.toBeNull();
@@ -131,7 +145,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
 
   test("checks a newer manifest's hash against what the app sent, including ignored fields", () => {
     const { manifest } = futureLibrary();
-    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash } };
+    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } };
     const tampered = { ...manifest, fileProvider: { list: "book.read", read: "book.read" } };
     expect(resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest: tampered }, libraryApp)).toBeNull();
 
@@ -151,7 +165,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
       return { ...query, inputSchema, schemaHash: capabilityHash({ inputSchema, dataSchema: query.dataSchema }) };
     });
     const sent = { ...base, queries, manifestHash: capabilityHash({ ...base, queries }) };
-    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 2, manifestHash: sent.manifestHash } };
+    const libraryApp = { ...liveApp, id: "library", capabilities: { protocolVersion: 3, manifestHash: sent.manifestHash } };
     const entry = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest: sent }, libraryApp);
     expect(entry?.manifest.manifestHash).toBe(sent.manifestHash);
     expect(entry?.manifest.queries.map((query) => query.localId)).toEqual([]);
@@ -163,7 +177,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
     // An app id of its own, so no other test has logged this manifest already.
     const { manifestHash: _library, ...base } = { ...futureLibrary().manifest, appId: "archive" };
     const manifest = { ...base, manifestHash: capabilityHash(base) };
-    const archiveApp = { ...liveApp, id: "archive", capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash } };
+    const archiveApp = { ...liveApp, id: "archive", capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } };
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       for (let read = 0; read < 3; read += 1) {
@@ -194,7 +208,7 @@ describe("dashboardWidgetsOf", () => {
     const widgetCapabilities = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           weather: {
             title: "Weather",
@@ -231,7 +245,7 @@ describe("dashboardWidgetsOf", () => {
           },
         },
       },
-      { ...liveApp, capabilities: { protocolVersion: 2, manifestHash: widgetCapabilities.manifest.manifestHash } },
+      { ...liveApp, capabilities: { protocolVersion: 3, manifestHash: widgetCapabilities.manifest.manifestHash } },
     );
     expect(entry).not.toBeNull();
     expect(dashboardWidgetsOf([liveApp], "de", [entry!])).toMatchObject([

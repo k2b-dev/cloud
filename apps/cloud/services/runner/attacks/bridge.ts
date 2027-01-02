@@ -72,7 +72,7 @@ const entry: CapabilityRegistryEntry = {
   appIcon: "ti ti-folder",
   endpoint: "http://127.0.0.1:1/must-never-execute",
   manifest: compileCapabilityManifest("example", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {},
     actions: {
       // Raw write streams without the generic FileRef input remain unavailable to Code.
@@ -315,7 +315,7 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
       if (context.accessSubject.type !== "user" || context.accessSubject.userId !== userId) throw err.forbidden("No fixture file access");
     };
     const compiled = compileCapabilities("example", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "file.read": {
           ...operation,

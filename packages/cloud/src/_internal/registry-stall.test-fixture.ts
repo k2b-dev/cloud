@@ -26,7 +26,7 @@ const app = defineApp({
 const started = await app.start({
   fetch: () => new Response("application"),
   capabilities: defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "One test item.", reader: "get" } },
     queries: {
       get: {

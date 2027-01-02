@@ -4,6 +4,7 @@ import { resourceEnded, sql } from "@k2b/cloud";
 import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { z } from "zod";
@@ -277,6 +278,7 @@ suiteFor(
       description: "Fixture",
       routes: ["/mail"],
       baseUrl: "http://mail.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     }));
     const title = spyOn(transport, "readCodeResourceOwnerTitle").mockResolvedValue(null);
@@ -420,7 +422,7 @@ suiteFor(
     let exists = false,
       calls = 0;
     const compiled = compileCapabilities("example", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "Fixture item.", reader: "read", access: { readable: () => [] } } },
       queries: {
         read: {

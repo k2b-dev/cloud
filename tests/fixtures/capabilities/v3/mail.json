@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "mail",
-  "manifestHash": "526c4b8f3740e32fe9fdc17579c1b93b971cb319ed1e28ba7818a8eae88790fe",
+  "manifestHash": "79ab27ccd1b88cb74f50cc3899f3c94a7383b19d4de7d5bb9392e0ba81d70851",
   "types": [
     {
       "localId": "attachment",

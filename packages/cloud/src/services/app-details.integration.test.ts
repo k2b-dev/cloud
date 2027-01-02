@@ -41,7 +41,7 @@ const capabilities: CapabilityRegistryEntry = {
   appIcon: app.icon,
   endpoint: app.baseUrl,
   manifest: compileCapabilities("demo", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "Item" } },
     events: {
       changed: { version: 1, title: "Changed", description: "Item changed", subject: "item", schema: z.strictObject({ id: z.uuid() }) },

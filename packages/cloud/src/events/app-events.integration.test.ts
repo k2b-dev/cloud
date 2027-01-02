@@ -36,7 +36,7 @@ afterAll(async () => {
 suiteFor("database")("transactional app event publisher", () => {
   test("domain rollback leaves no event; commit stores the original envelope", async () => {
     const definitions = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "An item." } },
       events: {
         changed: {
@@ -72,7 +72,7 @@ suiteFor("database")("transactional app event publisher", () => {
   test("a supplied event ID is unique per app: a retry adds nothing, another app with the same ID publishes its own", async () => {
     const declare = () =>
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         types: { item: { title: "Item", description: "An item." } },
         events: {
           changed: {
@@ -124,7 +124,7 @@ testFor("database", "nats")(
   async () => {
     await db`TRUNCATE events.outbox`;
     const definitions = defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { item: { title: "Item", description: "An item." } },
       events: {
         changed: {

@@ -6,7 +6,7 @@ import { ChatReadDataSchema, ChatReadInputSchema, readAssistantChat } from "./ch
 import { ChatComposeInputSchema } from "./commands";
 import { searchAssistant, searchAssistantProjects } from "./search";
 export const assistantCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     project: { title: "Project", description: "An accessible Assistant project with shared context and chats.", icon: "ti ti-folders" },
     chat: {

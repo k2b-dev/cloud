@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import * as registry from "../../_internal/registry";
 import { sql } from "../../runtime/clients";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../identity/constants";
 import { parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { serviceAccounts } from "../service-accounts";
 import { MANDATE_MAX_PENDING_PER_USER, mandates } from ".";
@@ -29,6 +30,7 @@ suite("mandates", () => {
             icon: "ti ti-test-pipe",
             description: "Fixture",
             baseUrl: `http://${id}.test:3000`,
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
             routes: [`/api/${id}`],
           }
         : null,
