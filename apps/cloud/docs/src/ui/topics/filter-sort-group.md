@@ -39,7 +39,7 @@ In this file browser, search opens from a button in the header. The second row c
 
 - **Statements.** Each filter is a sentence in the app's tint: "Status is Received or Checked", "and", "Price from €500". More than three values read "A, B or 2 more". Pressing the words opens the field's editor; the small × removes the filter, and the focus moves to the next statement.
 - **Filter** opens the fields with common ones first. A field without a value stays a draft until the person confirms it.
-- **Two rows when needed.** With `statements="below"`, the list starts directly below the search row until a condition is active. The filter button stays beside the input.
+- **Two rows when needed.** With `statements="below"`, the list starts directly below the search row until a condition is active. The filter button stays beside the input. A query without `fields` shows the search alone.
 - **A quick filter** (`quick`) is a pressable chip for a state that matters now, such as "● 2 failed". To keep it in sight on a phone, see [FilterBar](#filterbar).
 - **A note about the list** (`note`) is a quiet line that is no filter, such as where a document's numbers come from. It follows the filters: in the head's row while nothing is set, after the statements once one is, cut with "…" where the row is short and gone where fewer than ten signs have room. The phone leaves it out. It holds words only; a link that belongs to it, such as "Edit template", stands whole at the bar's `end`.
 - **Nothing to filter.** While the list could not be loaded, or there is none to show (a folder the person may not read), `off` keeps the bar's place in the head without any control, so the head does not move when the list comes and the bar shows again.
@@ -80,7 +80,7 @@ A page shows its tabs first, then notices, figures and charts, then the search w
 
 Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. Hand such parts to `above`, or to `status` for a `StatusRow`. The pane draws everything where you put it, so the content begins with the list.
 
-A filter can change the figures above it, such as a period. Give each figure its room before its value is there, also while it loads and after it failed. Then the search and the rows stay where they are. What replaces the list, such as its own failure, belongs in the content.
+A filter can change the figures above it, such as a period. Once a word or a filter changes, the pane keeps the room above the search, so the search and the first row stay where they are when a figure gets shorter or goes. The room closes when nobody sees it: after the person has scrolled past it. Keep a chart or figures without data in place and say so in one short sentence, such as "No job matches these filters." Give each figure its room before its value is there, also while it loads and after it failed. What replaces the list, such as its own failure, belongs in the content.
 
 A view whose filters change several tables, or only figures and charts, has no single list. Put its `FilterBar` into `status`, above all of them.
 

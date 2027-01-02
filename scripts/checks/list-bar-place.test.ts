@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { rule } from "./list-bar-place";
+import { ruleWith } from "./list-bar-place";
 
-const UI = `import { Bar, Canvas, Cells, Empty, FilterBar, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";`;
+const UI = `import { Bar, Button, Canvas, Cells, Empty, FilterBar, Notice, Pane, Section, StatusRow, Table, Text } from "@k2b/ui/v2";`;
 
-const check = async (files: Record<string, string>) => {
+/** `searchInHead`: the pages of the demo application that may keep their search in the head. */
+const check = async (files: Record<string, string>, searchInHead: string[] = []) => {
+  const rule = ruleWith(searchInHead.map((name) => `apps/cloud/services/demo/src/${name}`));
   const root = await mkdtemp(join(tmpdir(), "cloud-list-bar-place-"));
   const lines: string[] = [];
   const log = console.log;
@@ -134,6 +136,100 @@ test("the bar is followed through the frames and the parts of an application", a
     "Top.tsx": `${UI}\nimport { Filters } from "./Filters";\nexport const Top = () => <Pane label="C"><Filters /><Table label="C" /></Pane>;\n`,
   });
   expect(findings.sort()).toEqual(["Bad.tsx:5 `Notice`", "Top.tsx:3 `Pane`"]);
+});
+
+test("the bar is found behind another name, a result taken apart and a plain property; where the trail ends, the rule says so", async () => {
+  const page = (bar: string, lines: string[] = [], more = "") =>
+    [UI, ...lines, `export const Page = () => {`, more, `  return <Pane label="A" ${bar}><Cells /><Table label="A" /></Pane>;`, "};"].join(
+      "\n",
+    );
+  const { findings, messages } = await check({
+    "Taken.tsx": page("status={bar}", [], "const tools = () => ({ bar: <FilterBar query={query} /> }); const { bar } = tools();"),
+    "Renamed.tsx": page("status={own}", [], "const tools = () => ({ bar: <FilterBar query={query} /> }); const { bar: own } = tools();"),
+    "Called.tsx": page(
+      "status={bar()}",
+      ["function tools() { return { bar: () => <FilterBar query={query} /> }; }"],
+      "const { bar } = tools();",
+    ),
+    "Plain.tsx": page("above={parts.bar}", [], "const parts = { bar: <FilterBar query={query} /> };"),
+    "Alias.tsx": page("status={<Filters query={query} />}", ['import { FilterBar as Filters } from "@k2b/ui/v2";']),
+    "Constant.tsx": page("status={<Filters query={query} />}", ["const Filters = FilterBar;"]),
+    "Lost.tsx": page("", [], "keep(<FilterBar query={query} />);"),
+  });
+  expect(findings.sort()).toEqual([
+    "Alias.tsx:5 `Pane status`",
+    "Called.tsx:5 `Pane status`",
+    "Constant.tsx:5 `Pane status`",
+    "Lost.tsx:3 `Pane controls`",
+    "Plain.tsx:4 `Pane above`",
+    "Renamed.tsx:4 `Pane status`",
+    "Taken.tsx:4 `Pane status`",
+  ]);
+  expect(messages.find((message) => message.startsWith("This rule cannot read"))).toContain("write it into `Pane controls` itself");
+});
+
+test("nothing stands beside the bar or before the list, whatever draws it", async () => {
+  const more = `import { Chart, Disclosure, Input, Row } from "@k2b/ui/v2";\nconst bar = () => <FilterBar query={query} />;`;
+  const between = (part: string) =>
+    `${UI}\n${more}\nexport const Page = () => <Pane label="A" controls={bar()}>${part}<Table label="A" /></Pane>;`;
+  const beside = (part: string) =>
+    `${UI}\n${more}\nexport const Page = () => <Pane label="A" controls={<>{bar()}${part}</>}><Table label="A" /></Pane>;`;
+  const late = "const late = () => <Notice>Late</Notice>;\nconst Late = () => <Notice>Late</Notice>;\n";
+  const wrong = {
+    "Chart.tsx": between('<Canvas label="Days"><Chart kind="line" /></Canvas>'),
+    "OwnChart.tsx": `${between("<Days />")}\nconst Days = () => <Section><Canvas label="Days"><div class="days"><Chart kind="line" /></div></Canvas></Section>;`,
+    "Disclosure.tsx": between('<Disclosure title="More"><Text>12 runs</Text></Disclosure>'),
+    "Row.tsx": between('<Row lines={["12 runs"]} />'),
+    "Input.tsx": between('<Input label="Year" />'),
+    "Map.tsx": between("{notes().map((note) => <Notice>{note}</Notice>)}"),
+    "BesideShow.tsx": beside("<Show when={late()}><Notice>Late</Notice></Show>"),
+    "BesideCall.tsx": late + beside("{late()}"),
+    "BesideOwn.tsx": late + beside("<Late />"),
+  };
+  const { findings } = await check(wrong);
+  expect([...new Set(findings.map((finding) => finding.split(":")[0]))].sort()).toEqual(Object.keys(wrong).sort());
+  // rows and groups that repeat are the list
+  const right = await check({
+    "Rows.tsx": `${UI}\n${more}\nexport const Page = () => <Pane label="A" controls={bar()}>{rows().map((row) => <Row lines={[row.name]} />)}</Pane>;`,
+    "Groups.tsx": `${UI}\n${more}\nexport const Page = () => <Pane label="A" controls={bar()}><For each={days()}>{(day) => <Disclosure title={day}><Table label="A" /></Disclosure>}</For></Pane>;`,
+  });
+  expect(right.findings).toEqual([]);
+});
+
+test("a search in the head has its list right below it; only a page that is named may still keep something permanent between them", async () => {
+  const more = `import { Figures, HeadSearch, Input, VirtualList, Workspace } from "@k2b/ui/v2";\nimport { Hero, Late } from "./parts";`;
+  const page = (between: string, head = '<HeadSearch label="Search" />') =>
+    `${UI}\n${more}\nexport const Page = () => <Pane label="A" head={<Bar end={${head}} />}>${between}<Table label="A" /></Pane>;`;
+  const parts = `${UI}\nexport const Hero = () => <Canvas label="A"><p>{total()}</p></Canvas>;\nexport const Late = () => <Show when={late()}><Notice>Late</Notice></Show>;\n`;
+  const wrong = {
+    "Books.tsx": page("<Figures />"),
+    "Mailboxes.tsx": page('<Section title="Overview"><Text>12</Text></Section>'),
+    "Own.tsx": page("<Show when={admin()}><Hero /></Show>"),
+    "Field.tsx": page("<Cells />", '<Input type="search" label="Search" />'),
+    "Shell.tsx": `${UI}\n${more}\nconst head = () => <Bar end={<HeadSearch label="Search" />} />;\nexport const Page = () => <Workspace head={head()}><Pane label="A"><Cells /><VirtualList label="A" /></Pane></Workspace>;`,
+  };
+  const { findings, messages } = await check({ ...wrong, "parts.tsx": parts });
+  expect(findings.map((finding) => finding.split(":")[0]).sort()).toEqual(Object.keys(wrong).sort());
+  expect(messages[0]).toContain("put the search into a `FilterBar` in `Pane controls`");
+
+  // what passes may stand there, and so may anything on a page without a list
+  const right = await check({
+    "parts.tsx": parts,
+    "Right.tsx": page(""),
+    "Passing.tsx": page(
+      '<Late /><Notice>Late</Notice><Show when={offset() > 0}><Bar start={<Button href="/">From the start</Button>} /></Show>',
+    ),
+    "NoList.tsx": page("<Cells />").replace('<Table label="A" />', '<Empty text="Nothing" />'),
+  });
+  expect(right.findings).toEqual([]);
+
+  // one page is named: it passes, the next one does not, and a name that is no longer needed does not either
+  const files = { "Books.tsx": wrong["Books.tsx"], "parts.tsx": parts };
+  expect((await check(files, ["Books.tsx"])).findings).toEqual([]);
+  expect((await check({ ...files, "Seventh.tsx": wrong["Own.tsx"] }, ["Books.tsx"])).findings).toEqual(["Seventh.tsx:4 `<Hero>`"]);
+  const changed = await check({ "Books.tsx": page("") }, ["Books.tsx", "Gone.tsx"]);
+  expect(changed.messages).toHaveLength(2);
+  expect(changed.messages[0]).toContain("remove this page from `SEARCH_IN_HEAD`");
 });
 
 test("a view with several lists or none says so at its place, and is counted", async () => {

@@ -771,6 +771,58 @@ for (const width of [1440, 390]) {
         }
       });
   }, 60_000);
+
+  test(`${width}: what gets shorter, goes or comes above the bar with a filter moves neither it nor the first row`, async () => {
+    for (const noSearch of [false, true])
+      await withPage({ address: "/orders", drawn: true, noSearch }, width, async (page) => {
+        const seen = async () => {
+          const { bar, rows, held, tiles, offset } = await look(page);
+          return { bar: bar.top, first: rows[0]!.top - (bar.bottom - bar.top), held, tiles, offset };
+        };
+        const start = await seen();
+        const same = async (what: string) => {
+          const now = await seen();
+          expect({ bar: now.bar, first: now.first }, what).toEqual({ bar: start.bar, first: start.first });
+        };
+        await page
+          .locator(".k2-filters")
+          .getByRole("button", { name: /Filter/ })
+          .filter({ visible: true })
+          .first()
+          .focus();
+        for (const [key, value, what] of [
+          ["status", "open", "a line less"],
+          ["year", "2026", "no chart any more"],
+          ["owner", "mira", "goals that come"],
+        ] as const) {
+          await set(page, key, value);
+          await same(`${what}, with the bar in use`);
+          await leave(page);
+          await same(`${what}, after the bar was used`);
+        }
+        // nobody uses the bar as the next answer comes, as when it took a while
+        for (const key of ["owner", "year", "status"] as const) {
+          await set(page, key);
+          await same(`without ${key}`);
+        }
+      });
+  }, 60_000);
+
+  test(`${width}: the empty room above the bar goes once nobody sees it, and no row moves`, async () => {
+    await withPage({ address: "/orders", drawn: true }, width, async (page) => {
+      const { bar } = await look(page);
+      await set(page, "status", "open");
+      await set(page, "year", "2026");
+      expect((await look(page)).bar.top).toBe(bar.top);
+      if (!(await page.evaluate(() => "onscrollend" in window))) return;
+      await wheel(page, 6000);
+      const down = await look(page);
+      expect(down.rows[0]!.top).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.querySelector<HTMLElement>(".k2-above")!.style.minHeight)).toBe("");
+      await wheel(page, -30000);
+      expect((await look(page)).bar.top).toBe(bar.top - 90 - 160);
+    });
+  }, 30_000);
 }
 
 test("a bar that an application hands to `Pane status`, as before, keeps its place above the list", async () => {

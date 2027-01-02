@@ -49,9 +49,14 @@ no notice and no heading. Put them in `above`. The pane draws everything where
 you put it, so the `children` begin with the table, and `controls` holds the bar
 alone.
 
-A filter often changes the figures above it, such as a period. Give each figure
-its room before its value is there, also while it loads and after it failed.
-Then neither the bar nor the first row moves.
+A filter often changes the figures above it, such as a period. Once a word or a
+filter changes, the pane keeps the room above the bar, so neither the bar nor
+the first row moves when a figure gets shorter or goes. Keep a chart or figures
+without data in place and say so in one short sentence. Give each figure its
+room before its value is there, also while it loads and after it failed.
+
+A list that offers a search alone uses a query with `fields: {}`. The bar then
+shows no "+ Filter".
 
 A view whose filters change several tables, or only figures and charts, keeps
 its bar in `Pane status`, above all of them.

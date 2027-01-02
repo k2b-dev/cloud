@@ -1,7 +1,6 @@
 import { formatDate, groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { type InfiniteQueryCause, mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -20,6 +19,7 @@ import {
   Facts,
   Failed,
   Field,
+  FilterBar,
   Icon,
   Illustration,
   Inline,
@@ -39,7 +39,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import type { LookupItem } from "@k2b/ui/v2/list-query";
+import { defineListQuery, type LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { ClientConnections, OAuthClient, OAuthScope } from "@/contracts";
@@ -704,24 +704,64 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     );
   };
 
-  const clients = () => (
-    <Pane label={t().clients} scrollKey="oauth-clients" width={props.open ? { min: 480, default: 640 } : undefined}>
-      <Show when={!nothingYet()}>{hero()}</Show>
-      <Show when={!editing() && failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-      <Show when={listRefreshFailed() && !secret()}>
-        <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
-          {t().listLoadFailed}
-        </Notice>
-      </Show>
-      <Show when={props.paging.page > 1}>
-        <Bar
-          start={
-            <Button icon="arrow-up" href={href({ page: 1 })}>
-              {t().fromStart}
-            </Button>
-          }
+  const clientsQuery = createMemo(() =>
+    defineListQuery({
+      key: "oauth-clients",
+      fields: {},
+      search: { label: t().searchClientsLabel },
+      sort: { fixed: { field: "created", direction: "desc", label: t().created } },
+    }),
+  );
+  /** Another word opens the list from its start, without the open client; Enter sends it also before the page is alive. */
+  const search = (text: string) => void swapPage(href({ search: text.trim(), client: null }), { replace: true });
+  const searchBar = () => (
+    <FilterBar
+      history="manual"
+      statements="below"
+      search={
+        <Input
+          type="search"
+          icon="search"
+          name="search"
+          label={t().searchClientsLabel}
+          placeholder={t().searchClients}
+          value={props.search}
+          send={{ action: PATH, params: new URLSearchParams(), onSearch: search, clearOnEscape: true }}
         />
-      </Show>
+      }
+      query={clientsQuery()}
+      state={{ ...clientsQuery().reset(), search: props.search || undefined }}
+      onChange={(next) => search(next.search ?? "")}
+    />
+  );
+
+  const clients = () => (
+    <Pane
+      label={t().clients}
+      scrollKey="oauth-clients"
+      width={props.open ? { min: 480, default: 640 } : undefined}
+      above={
+        <>
+          <Show when={!nothingYet()}>{hero()}</Show>
+          <Show when={!editing() && failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
+          <Show when={listRefreshFailed() && !secret()}>
+            <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
+              {t().listLoadFailed}
+            </Notice>
+          </Show>
+          <Show when={props.paging.page > 1}>
+            <Bar
+              start={
+                <Button icon="arrow-up" href={href({ page: 1 })}>
+                  {t().fromStart}
+                </Button>
+              }
+            />
+          </Show>
+        </>
+      }
+      controls={nothingYet() ? undefined : searchBar()}
+    >
       {/* one line per client: its mark, name and badge; who is connected; its 30 days; when it was used last */}
       <Table
         label={t().clients}
@@ -884,21 +924,6 @@ export default function OAuthScreen(props: OAuthScreenProps) {
           }
           end={
             <>
-              <Show when={showActions()}>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().searchClientsLabel}
-                  placeholder={t().searchClients}
-                  value={props.search}
-                  onKeyDown={(event) => {
-                    if (isComposingKey(event)) return;
-                    const input = event.currentTarget as HTMLInputElement;
-                    if (event.key === "Enter") void swapPage(href({ search: input.value.trim(), client: null }), { replace: true });
-                    if (event.key === "Escape" && input.value) void swapPage(href({ search: "", client: null }), { replace: true });
-                  }}
-                />
-              </Show>
               <Show when={showActions()}>
                 <Button variant="primary" icon="plus" floats onClick={() => start("new")}>
                   {t().newClient}

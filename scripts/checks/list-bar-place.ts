@@ -12,7 +12,22 @@ import type { Finding, Rule } from "./rule";
  *
  * A view whose filters change several lists, or only figures and charts, keeps its bar above all of them. It says so
  * once, in a comment right above that place: `list-bar: several lists – <which>` or `list-bar: no list – <what>`.
+ *
+ * The rule reads the syntax and runs nothing. It does not see a bar that reaches its place through a `let` set later, a
+ * spread object, a namespace import or `Dynamic`. Where it loses a bar on any other way, it says so and fails.
+ *
+ * A search field in the head of a page is fine while its list follows right below. With something permanent between
+ * them, such as figures, it goes to `Pane controls` too. A notice or a way back to the start, which pass, may stand there.
  */
+/** Pages that still have the search in their head and something permanent below it. They change with issue #7897. */
+const SEARCH_IN_HEAD = [
+  "apps/cloud/services/contacts/src/frontend/_components/AdminBooks.island.tsx",
+  "apps/cloud/services/core/src/pages/admin/groups/GroupsScreen.tsx",
+  "apps/cloud/services/filesv2/src/frontend/admin-v2/Storages.tsx",
+  "apps/cloud/services/mail/src/frontend/_components/v2/MailAdminKeptList.island.tsx",
+  "apps/cloud/services/mail/src/frontend/_components/v2/MailAdminMailboxes.island.tsx",
+  "apps/cloud/services/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx",
+];
 const MARKER = /list-bar: (?:several lists|no list) [–—-] \S.*\S/;
 const PLACE = "hand it to `Pane controls`, which draws it right above the list; figures, charts and notices go into `Pane above`";
 
@@ -37,23 +52,34 @@ const SAYS = new Set([
   "Bar",
   "Button",
   "Cells",
+  "Chart",
+  "ChartSnapshotView",
+  "Check",
   "Chip",
+  "Choice",
+  "Disclosure",
   "FactGrid",
   "Facts",
+  "Field",
   "Figures",
   "Inline",
+  "Input",
   "ListOrder",
   "Notice",
   "Pending",
   "Progress",
   "Prose",
   "RangeBar",
+  "Row",
+  "Select",
   "Spark",
   "StatusRow",
   "Tabs",
   "Text",
   "Tools",
 ]);
+/** Parts that are a piece of the list where they repeat: its rows and its groups. */
+const REPEATS = new Set([undefined, "Disclosure", "Row", "Section"]);
 /** The application's own markup that is no list and holds none. */
 const SAYS_MARKUP = new Set([
   "a",
@@ -193,8 +219,29 @@ const program = (files: readonly string[]) => {
   /** A part of `@k2b/ui`, by the name it has there; undefined for the application's own and for markup. */
   const part = (node: Jsx): string | undefined => {
     const [name = "", ...rest] = tagOf(node).split(".");
-    const origin = imports(node.getSourceFile().fileName).get(name);
-    return origin?.from.startsWith("@k2b/ui") ? [origin.name, ...rest].join(".") : undefined;
+    if (/^[a-z]/.test(name)) return undefined;
+    const origin = partNamed(node, name, 0);
+    return origin && [origin, ...rest].join(".");
+  };
+  /** Also under another name: `import { FilterBar as Filters }`, `const Filters = FilterBar`, or handed on by a file. */
+  const partNamed = (at: ts.Node, name: string, depth: number): string | undefined => {
+    if (depth > 4) return undefined;
+    const own = declared(at, name);
+    if (own) return ts.isIdentifier(own) ? partNamed(own, own.text, depth + 1) : undefined;
+    const origin = imports(at.getSourceFile().fileName).get(name);
+    if (!origin) return undefined;
+    if (origin.from.startsWith("@k2b/ui")) return origin.name;
+    const root = origin.file ? source(origin.file) : undefined;
+    for (const statement of root?.statements ?? []) {
+      if (!ts.isExportDeclaration(statement) || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+      const entry = statement.exportClause.elements.find((element) => element.name.text === origin.name);
+      if (!entry) continue;
+      const there = (entry.propertyName ?? entry.name).text;
+      const from = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
+      if (from?.startsWith("@k2b/ui")) return there;
+      if (!from) return partNamed(entry, there, depth + 1);
+    }
+    return undefined;
   };
   /** A function the name stands for, in this file or in the one it comes from. */
   const functionOf = (at: ts.Node, name: string): Component | undefined => {
@@ -254,14 +301,19 @@ const program = (files: readonly string[]) => {
   return { texts, source, part, functionOf, declared, uses, unreadable };
 };
 
-export const rule: Rule = {
+/** The rule, with the pages that may keep their search in the head for now. */
+export const ruleWith = (searchInHead: readonly string[]): Rule => ({
   name: "list-bar-place",
   description: "The search and the filters of a list stand in `Pane controls`, right above the list and below all figures",
   run: async ({ workspaceRoot }) => {
     const roots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src"].map((dir) => join(workspaceRoot, dir));
     const library = join(workspaceRoot, "packages/ui/src/");
     const files = [...new Set(roots.flatMap((root) => listFiles(root, /\.tsx?$/)))]
-      .filter((file) => !isTestFile(file) && !/\.(?:fixture|d)\.tsx?$/.test(file) && !file.startsWith(library))
+      // the showcase draws one part alone, as its example
+      .filter(
+        (file) =>
+          !isTestFile(file) && !/\.(?:fixture|d)\.tsx?$/.test(file) && !file.startsWith(library) && !file.includes("/src/ui/showcase/"),
+      )
       .sort();
     const app = program(files);
     const findings = new Map<string, Finding>();
@@ -383,38 +435,84 @@ export const rule: Rule = {
       }
       return [];
     };
-    const placesOfMember = (declaration: ts.Node, name: string, seen: Set<ts.Node>): Place[] => {
+    /** Every use of a name that `declaration` gives to a value, as the expression that stands for it. */
+    const usesOf = (declaration: ts.Node, name: ts.Node | undefined) => {
+      if (!name || !ts.isIdentifier(name)) return [];
+      let scope: ts.Node = declaration.parent;
+      while (!ts.isBlock(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+      return app.uses(declaration, name.text, scope).filter((use) => use !== name);
+    };
+    const calledOr = (node: ts.Node) => (ts.isCallExpression(node.parent) && node.parent.expression === node ? node.parent : node);
+    /** Where the member `name` of the object at `node` is read: `tools().bar`, `own.bar()`, `const { bar } = tools()`. */
+    const readsOf = (node: ts.Node, name: string, seen: Set<ts.Node>): ts.Node[] => {
+      if (seen.has(node)) return [];
+      const next = new Set(seen).add(node);
+      const on = (other: ts.Node) => readsOf(other, name, next);
+      const parent = node.parent;
+      if (
+        ts.isParenthesizedExpression(parent) ||
+        ts.isAsExpression(parent) ||
+        ts.isSatisfiesExpression(parent) ||
+        ts.isNonNullExpression(parent) ||
+        ts.isConditionalExpression(parent) ||
+        ts.isBinaryExpression(parent)
+      )
+        return on(parent);
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return parent.name.text === name ? [calledOr(parent)] : [];
+      if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+        if (ts.isIdentifier(parent.name)) return usesOf(parent, parent.name).flatMap(on);
+        if (!ts.isObjectBindingPattern(parent.name)) return [];
+        const taken = parent.name.elements.find((entry) => (entry.propertyName ?? entry.name).getText() === name);
+        return usesOf(parent, taken?.name).map(calledOr);
+      }
+      let around: ts.Node | undefined;
+      if (ts.isArrowFunction(parent) && parent.body === node) around = parent;
+      if (ts.isReturnStatement(parent)) for (around = parent; around && !isFunction(around); ) around = around.parent;
+      if (!around) return [];
+      // `const tools = () => ({ … })`, `createMemo(on(key, () => ({ … })))`, `function tools() { return { … } }`
+      let holder = around.parent;
+      while (ts.isCallExpression(holder)) holder = holder.parent;
+      const declaration = ts.isFunctionDeclaration(around) ? around : ts.isVariableDeclaration(holder) ? holder : undefined;
+      return usesOf(declaration ?? around, declaration?.name).flatMap((use) => {
+        const call = calledOr(use);
+        return call === use ? [] : on(call);
+      });
+    };
+    const placesOfMember = (declaration: ts.ObjectLiteralElementLike, name: string, seen: Set<ts.Node>): Place[] => {
       if (seen.has(declaration)) return [];
       const next = new Set(seen).add(declaration);
-      const found: Place[] = [];
-      const visit = (node: ts.Node) => {
-        const called = ts.isPropertyAccessExpression(node) && ts.isCallExpression(node.parent) && node.parent.expression === node;
-        if (called && node.name.text === name && node.expression.getText() !== "props") found.push(...places(node.parent, next));
-        ts.forEachChild(node, visit);
-      };
-      visit(declaration.getSourceFile());
-      return found;
+      return readsOf(declaration.parent, name, new Set()).flatMap((read) => places(read, next));
     };
 
     // ── 2. What the pane draws first under the bar is the list ──────────────────────────────────────────────────────
     /** The elements that use the components around a pane, the innermost first: they say what its `props` hold. */
     type Calls = readonly Jsx[];
     /** What is drawn there that is no list, in any state; `goes`: no state draws the list, so what follows may still
-     * stand before it. */
-    type Drawn = { first: Leaf[]; goes: boolean };
-    type Leaf = { node: ts.Node; text?: string };
-    const nothing: Drawn = { first: [], goes: true };
-    /** A list, what stands in its place, or something this rule cannot read. */
-    const list: Drawn = { first: [], goes: false };
-    const either = (...ways: Drawn[]): Drawn => ({ first: ways.flatMap((way) => way.first), goes: ways.every((way) => way.goes) });
+     * stand before it; `rows`: a state draws a list, and not only an empty or failed state in its place. */
+    type Drawn = { first: Leaf[]; goes: boolean; rows: boolean };
+    /** `over`: a list follows it. `of`: what a component draws there. */
+    type Leaf = { node: ts.Node; text?: string; over?: boolean; of?: Leaf[] };
+    const nothing: Drawn = { first: [], goes: true, rows: false };
+    const list: Drawn = { first: [], goes: false, rows: true };
+    /** Something this rule cannot read: it may be the list, so nothing below it is looked at. */
+    const unknown: Drawn = { first: [], goes: false, rows: false };
+    const either = (...ways: Drawn[]): Drawn => ({
+      first: ways.flatMap((way) => way.first),
+      goes: ways.every((way) => way.goes),
+      rows: ways.some((way) => way.rows),
+    });
     const inOrder = (nodes: readonly ts.Node[], calls: Calls, depth: number): Drawn => {
-      const first: Leaf[] = [];
+      let first: Leaf[] = [];
+      let rows = false;
+      let goes = true;
       for (const node of nodes) {
         const drawn = draws(node, calls, depth);
-        first.push(...drawn.first);
-        if (!drawn.goes) return { first, goes: false };
+        if (drawn.rows) first = first.map((leaf) => ({ ...leaf, over: true }));
+        rows ||= drawn.rows;
+        if (goes) first.push(...drawn.first);
+        goes &&= drawn.goes;
       }
-      return { first, goes: true };
+      return { first, goes, rows };
     };
     /** Out of sight, or only for the eye, such as the headings of a list's columns. */
     const unread = (node: Jsx) =>
@@ -437,11 +535,28 @@ export const rule: Rule = {
       visit(node);
       return words && !more;
     };
+    /** `content().body(List)`: the functions under that name in this file. */
+    const membersNamed = (called: ts.PropertyAccessExpression) => {
+      const members: ts.Expression[] = [];
+      const visit = (child: ts.Node) => {
+        if (ts.isPropertyAssignment(child) && child.name.getText() === called.name.text && isFunction(child.initializer))
+          members.push(child.initializer);
+        ts.forEachChild(child, visit);
+      };
+      visit(called.getSourceFile());
+      return members;
+    };
+    /** What repeats is the list itself (a `Section` is a group of it), unless it repeats notices or other such parts. */
+    const repeated = (row: Drawn) =>
+      row.first.length > 0 && row.first.every(({ node }) => isJsx(node) && !REPEATS.has(app.part(node)))
+        ? row
+        : // the application's own markup that repeats may be a drawing, such as the lines of a graph
+          { ...list, rows: row.rows || row.first.some(({ node }) => isJsx(node) && app.part(node) !== undefined) };
     /** What a pane, a fragment or a component draws first, in each of its states. */
     const draws = (node: ts.Node, calls: Calls, depth: number): Drawn => {
-      if (depth > 24) return list;
+      if (depth > 24) return unknown;
       const into = (next: ts.Node, with_ = calls) => draws(next, with_, depth + 1);
-      if (ts.isJsxText(node)) return node.text.trim() ? { first: [{ node, text: "words" }], goes: true } : nothing;
+      if (ts.isJsxText(node)) return node.text.trim() ? { first: [{ node, text: "words" }], goes: true, rows: false } : nothing;
       if (ts.isJsxExpression(node)) return node.expression ? into(node.expression) : nothing;
       if (ts.isJsxFragment(node)) return inOrder(node.children, calls, depth + 1);
       if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node))
@@ -451,51 +566,47 @@ export const rule: Rule = {
         if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return either(into(node.right), nothing);
         return either(into(node.left), into(node.right));
       }
-      if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) return { first: [{ node, text: "words" }], goes: true };
+      if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node))
+        return { first: [{ node, text: "words" }], goes: true, rows: false };
       if (node.kind === ts.SyntaxKind.NullKeyword || node.kind === ts.SyntaxKind.FalseKeyword) return nothing;
       if (isFunction(node)) return either(...results(node).map((result) => into(result)), ...(results(node).length ? [] : [nothing]));
       if (ts.isIdentifier(node)) {
         if (node.text === "undefined") return nothing;
         const value = app.declared(node, node.text);
-        return value ? into(value) : list;
+        return value ? into(value) : unknown;
       }
       if (ts.isCallExpression(node)) {
         const called = node.expression;
         if (ts.isIdentifier(called)) {
           const value = app.declared(called, called.text);
-          if (!value) return list;
+          if (!value) return unknown;
           // `const list = createMemo(() => …)`
           const made = ts.isCallExpression(value) ? value.arguments.find(isFunction) : value;
-          return made && isFunction(made) ? into(made) : list;
+          const drawn = made && isFunction(made) ? into(made) : unknown;
+          // `paged(rows, (list) => <Table … />)`
+          return { ...drawn, rows: drawn.rows || node.arguments.some((given) => isFunction(given) && into(given).rows) };
         }
-        if (!ts.isPropertyAccessExpression(called) || called.expression.getText() === "props") return list;
-        // `content().body(List)`: the member of that name in this file
-        const members: ts.Expression[] = [];
-        const visit = (child: ts.Node) => {
-          if (ts.isPropertyAssignment(child) && child.name.getText() === called.name.text && isFunction(child.initializer))
-            members.push(child.initializer);
-          ts.forEachChild(child, visit);
-        };
-        visit(node.getSourceFile());
-        return members.length > 0 ? either(...members.map((member) => into(member))) : list;
+        // `notes().map((note) => <Notice …>)`
+        const draw = ts.isPropertyAccessExpression(called) && called.name.text === "map" ? node.arguments[0] : undefined;
+        if (draw) return isFunction(draw) ? repeated(into(draw)) : unknown;
+        if (!ts.isPropertyAccessExpression(called) || called.expression.getText() === "props") return unknown;
+        const members = membersNamed(called);
+        return members.length > 0 ? either(...members.map((member) => into(member))) : unknown;
       }
       if (ts.isPropertyAccessExpression(node)) {
         const [call, ...outer] = calls;
         const around = functionAround(node);
         const props = around && isFunction(around) ? around.parameters[0]?.name.getText() : undefined;
-        if (!call || node.expression.getText() !== props) return list;
+        if (!call || node.expression.getText() !== props) return unknown;
         if (node.name.text === "children") return inOrder(childrenOf(call), outer, depth + 1);
         const given = valueOf(attribute(call, node.name.text));
         return given ? into(given, outer) : nothing;
       }
-      if (!isJsx(node)) return list;
+      if (!isJsx(node)) return unknown;
       const tag = tagOf(node);
       const inside = () => inOrder(childrenOf(node), calls, depth + 1);
       if (tag === "For" || tag === "Index") {
-        // what repeats is the list itself (a `Section` is a group of it), unless it repeats notices or other such parts
-        const row = inside();
-        const says = (leaf: Leaf) => isJsx(leaf.node) && ![undefined, "Section"].includes(app.part(leaf.node));
-        return row.first.length > 0 && row.first.every(says) ? row : list;
+        return repeated(inside());
       }
       if (unread(node)) return nothing;
       if (tag === "Show" || tag === "Switch" || tag === "Suspense" || tag === "ErrorBoundary") {
@@ -509,20 +620,65 @@ export const rule: Rule = {
         const [name = ""] = part.split(".");
         if (LAYERS.has(name)) return nothing;
         if (part === "Section" && !attribute(node, "title")) return inside();
-        if (part === "Section" || SAYS.has(name)) return { first: [{ node, text: `\`${part}\`` }], goes: true };
+        if (part === "Section" || SAYS.has(name)) return { first: [{ node, text: `\`${part}\`` }], goes: true, rows: false };
         if (part === "Canvas") return inside();
+        if (part === "Empty" || part === "Failed") return { first: [], goes: false, rows: false };
         return list;
       }
       if (/^[a-z]/.test(tag)) {
-        if (SAYS_MARKUP.has(tag)) return { first: [{ node, text: `\`<${tag}>\`` }], goes: true };
-        if (!["article", "aside", "div", "main", "section"].includes(tag)) return list;
-        return onlyWords(node) ? { first: [{ node, text: `\`<${tag}>\`` }], goes: true } : inside();
+        if (SAYS_MARKUP.has(tag)) return { first: [{ node, text: `\`<${tag}>\`` }], goes: true, rows: false };
+        if (!["article", "aside", "div", "main", "section"].includes(tag)) return { ...list, rows: ["ol", "table", "ul"].includes(tag) };
+        return onlyWords(node) ? { first: [{ node, text: `\`<${tag}>\`` }], goes: true, rows: false } : inside();
       }
       const component = app.functionOf(node, tag);
-      if (!component) return list;
+      if (!component) return unknown;
       const drawn = draws(component.node, [node, ...calls], depth + 1);
       // named where the page uses it: a shared part is right, and its place on this page is not
-      return { ...drawn, first: drawn.first.length > 0 ? [{ node, text: `\`<${tag}>\`` }] : [] };
+      const over = drawn.first.some((leaf) => leaf.over);
+      return { ...drawn, first: drawn.first.length > 0 ? [{ node, text: `\`<${tag}>\``, over, of: drawn.first }] : [] };
+    };
+    /** What `Pane controls` draws that is no bar, in any state and through functions and components of the application. */
+    const beside = (node: ts.Node | undefined, calls: Calls, depth = 0): Leaf[] => {
+      if (!node || depth > 24) return [];
+      const into = (next: ts.Node | undefined, with_ = calls) => beside(next, with_, depth + 1);
+      if (ts.isJsxText(node) || ts.isStringLiteralLike(node) || ts.isTemplateExpression(node))
+        return node.getText().trim() ? [{ node, text: "words" }] : [];
+      if (ts.isJsxExpression(node)) return into(node.expression);
+      if (ts.isJsxFragment(node)) return node.children.flatMap((child) => into(child));
+      if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node))
+        return into(node.expression);
+      if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse].flatMap((way) => into(way));
+      if (ts.isBinaryExpression(node))
+        return node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+          ? into(node.right)
+          : [...into(node.left), ...into(node.right)];
+      if (isFunction(node)) return results(node).flatMap((result) => into(result));
+      if (ts.isIdentifier(node)) return into(app.declared(node, node.text));
+      if (ts.isCallExpression(node)) {
+        const called = node.expression;
+        if (ts.isPropertyAccessExpression(called))
+          return called.name.text === "map" ? into(node.arguments[0]) : membersNamed(called).flatMap((member) => into(member));
+        const value = ts.isIdentifier(called) ? app.declared(called, called.text) : undefined;
+        return into(value && ts.isCallExpression(value) ? value.arguments.find(isFunction) : value);
+      }
+      if (ts.isPropertyAccessExpression(node)) {
+        const [call, ...outer] = calls;
+        const around = functionAround(node);
+        const props = around && isFunction(around) ? around.parameters[0]?.name.getText() : undefined;
+        if (!call || node.expression.getText() !== props) return [];
+        if (node.name.text === "children") return childrenOf(call).flatMap((child) => into(child, outer));
+        return into(valueOf(attribute(call, node.name.text)), outer);
+      }
+      if (!isJsx(node)) return [];
+      const tag = tagOf(node);
+      if (FLOW.has(tag) || tag.endsWith(".Provider"))
+        return [...childrenOf(node).flatMap((child) => into(child)), ...into(valueOf(attribute(node, "fallback")))];
+      const part = app.part(node);
+      if (part === "FilterBar" || (part !== undefined && LAYERS.has(part))) return [];
+      const component = part === undefined && /^[A-Z]/.test(tag) ? app.functionOf(node, tag) : undefined;
+      if (component) return beside(component.node, [node, ...calls], depth + 1).length > 0 ? [{ node, text: `\`<${tag}>\`` }] : [];
+      // a component of another package is not read
+      return part === undefined && /^[A-Z]/.test(tag) ? [] : [{ node, text: `\`<${tag}>\`` }];
     };
     /** The uses of the component around a pane that takes its parts from its `props`. */
     const callsOf = (pane: Jsx, depth = 0): Calls[] => {
@@ -546,15 +702,89 @@ export const rule: Rule = {
       return found.length > 0 || given ? found : [[]];
     };
 
+    // ── 3. A search in the head of a page stands over its list, without figures between them ────────────────────────
+    const isSearch = (node: ts.Node) =>
+      isJsx(node) &&
+      (app.part(node) === "HeadSearch" ||
+        (app.part(node) === "Input" && attribute(node, "type")?.initializer?.getText().includes("search") === true));
+    const holdsSearch = (node: ts.Node, depth = 0): boolean => {
+      if (isSearch(node)) return true;
+      if (depth < 4 && ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        const value = app.declared(node, node.expression.text);
+        if (value && isFunction(value) && holdsSearch(value, depth + 1)) return true;
+      }
+      const component = depth < 4 && isJsx(node) && /^[A-Z]/.test(tagOf(node)) ? app.functionOf(node, tagOf(node)) : undefined;
+      if (component && holdsSearch(component.node, depth + 1)) return true;
+      return ts.forEachChild(node, (child) => holdsSearch(child, depth) || undefined) ?? false;
+    };
+    /** The first pane of a workspace: its list. What opens beside it follows. */
+    const firstPane = (node: ts.Node, depth = 0): Jsx | undefined => {
+      if (depth > 12) return undefined;
+      const among = (nodes: readonly (ts.Node | undefined)[]) => {
+        for (const next of nodes) {
+          const pane = next && firstPane(next, depth + 1);
+          if (pane) return pane;
+        }
+        return undefined;
+      };
+      if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return among([node.expression]);
+      if (ts.isConditionalExpression(node)) return among([node.whenTrue, node.whenFalse]);
+      if (ts.isBinaryExpression(node)) return among([node.left, node.right]);
+      if (isFunction(node)) return among(results(node));
+      if (ts.isCallExpression(node))
+        return ts.isIdentifier(node.expression) ? among([app.declared(node, node.expression.text)]) : undefined;
+      if (ts.isJsxFragment(node)) return among(node.children);
+      if (!isJsx(node)) return undefined;
+      const part = app.part(node);
+      if (part === "Pane") return node;
+      if (part !== undefined && LAYERS.has(part)) return undefined;
+      return among([...childrenOf(node), part === undefined ? app.functionOf(node, tagOf(node))?.node : undefined]);
+    };
+
+    /** It passes: a notice, or the button back to the start of a long list. */
+    const passes = (leaf: Leaf): boolean => {
+      if (leaf.of) return leaf.of.every(passes);
+      const part = isJsx(leaf.node) ? app.part(leaf.node) : undefined;
+      if (part === "Notice" || part === "Pending") return true;
+      for (let around = leaf.node.parent; (part === "Bar" || part === "Button") && around && !isFunction(around); around = around.parent)
+        if (isJsx(around) && tagOf(around) === "Show") return true;
+      return false;
+    };
+    const inHead = new Set<string>();
+    const searchOver = (node: Jsx) => {
+      const head = valueOf(attribute(node, "head"));
+      if (!head || !holdsSearch(head)) return;
+      const pane =
+        app.part(node) === "Pane" ? node : childrenOf(node).reduce<Jsx | undefined>((found, child) => found ?? firstPane(child), undefined);
+      if (!pane || attribute(pane, "controls")) return;
+      const above = valueOf(attribute(pane, "above"));
+      const drawn = inOrder([...(above ? [above] : []), ...childrenOf(pane)], [], 0);
+      const file = relative(workspaceRoot, node.getSourceFile().fileName);
+      for (const leaf of drawn.first.filter((entry) => entry.over && !passes(entry))) {
+        inHead.add(file);
+        if (!searchInHead.includes(file))
+          report(
+            leaf.node,
+            `${leaf.text} stands between the search in the head and its list: put the search into a \`FilterBar\` in \`Pane controls\`, and this into \`Pane above\`.`,
+          );
+      }
+    };
+
     for (const [file, text] of app.texts) {
-      if (!text.includes("FilterBar") && !/\bcontrols=/.test(text)) continue;
+      if (!/FilterBar|HeadSearch|\bcontrols=|\btype="search"|\bhead=/.test(text)) continue;
       const root = app.source(file);
       if (!root) continue;
       const visit = (node: ts.Node) => {
         if (isJsx(node) && app.part(node) === "FilterBar") {
           // `statements="only"` says what is set in a row of the page's own; the page offers its filters elsewhere
           const only = attribute(node, "statements")?.initializer?.getText() === '"only"';
-          for (const place of only ? [] : places(node, new Set())) {
+          const found = only ? [] : places(node, new Set());
+          if (!only && found.length === 0)
+            report(
+              node,
+              `This rule cannot read where this bar is drawn: write it into \`Pane controls\` itself, or into a function, a constant or a component that stands there.`,
+            );
+          for (const place of found) {
             const reason = marker(node) ?? marker(place.node);
             if (place.good && !reason) continue;
             if (place.good) report(place.node, "This bar stands in `Pane controls`, so the comment `list-bar: …` says nothing: remove it.");
@@ -566,6 +796,7 @@ export const rule: Rule = {
               );
           }
         }
+        if (isJsx(node)) searchOver(node);
         if (isJsx(node) && app.part(node) === "Pane") {
           const controls = valueOf(attribute(node, "controls"));
           if (controls)
@@ -573,23 +804,21 @@ export const rule: Rule = {
               for (const leaf of inOrder(childrenOf(node), calls, 0).first)
                 report(leaf.node, `${leaf.text} stands between the search and its list: put it into \`Pane above\`, or into the list.`);
               // the place holds the bar alone
-              for (const part of ts.isJsxFragment(controls) ? controls.children : [controls])
-                if (
-                  isJsx(part) &&
-                  !FLOW.has(tagOf(part)) &&
-                  app.part(part) !== "FilterBar" &&
-                  (app.part(part) || /^[a-z]/.test(tagOf(part)))
-                )
-                  report(
-                    part,
-                    `\`<${tagOf(part)}>\` stands beside the bar in \`Pane controls\`: put it into \`Pane above\`, or into the bar.`,
-                  );
+              for (const leaf of beside(controls, calls))
+                report(leaf.node, `${leaf.text} stands beside the bar in \`Pane controls\`: put it into \`Pane above\`, or into the bar.`);
             }
         }
         ts.forEachChild(node, visit);
       };
       visit(root);
     }
+    for (const file of searchInHead)
+      if (!inHead.has(file))
+        findings.set(file, {
+          file: join(workspaceRoot, file),
+          message:
+            "Nothing permanent stands between a search in the head and its list here any more: remove this page from `SEARCH_IN_HEAD`.",
+        });
     const kept = [...new Set(marked)];
     if (kept.length > 0)
       console.log(
@@ -597,4 +826,6 @@ export const rule: Rule = {
       );
     return [...app.unreadable, ...findings.values()];
   },
-};
+});
+
+export const rule = ruleWith(SEARCH_IN_HEAD);

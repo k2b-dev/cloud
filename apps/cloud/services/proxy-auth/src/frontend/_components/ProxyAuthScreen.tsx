@@ -1,7 +1,6 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -15,6 +14,7 @@ import {
   Empty,
   Facts,
   Field,
+  FilterBar,
   Illustration,
   Input,
   Menu,
@@ -30,7 +30,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import type { LookupItem } from "@k2b/ui/v2/list-query";
+import { defineListQuery, type LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { CLIENTS_PER_PAGE } from "../../contracts";
@@ -366,23 +366,65 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
   /** The room of a name in a quiet line beside other words. */
   const NAME_IN_LINE = 32;
 
+  const clientsQuery = createMemo(() =>
+    defineListQuery({
+      key: "proxy-auth-clients",
+      fields: {},
+      search: { label: t().searchLabel },
+      sort: { fixed: { field: "created", direction: "desc", label: t().created } },
+    }),
+  );
+  /** Another word opens the list from its start, without the open client; Enter sends it also before the page is alive. */
+  const search = (text: string) => {
+    const word = text.trim();
+    void swapPage(word ? `${LIST}?${new URLSearchParams({ search: word })}` : LIST, { replace: true });
+  };
+  const searchBar = () => (
+    <FilterBar
+      history="manual"
+      statements="below"
+      search={
+        <Input
+          type="search"
+          icon="search"
+          name="search"
+          label={t().searchLabel}
+          placeholder={t().searchPlaceholder}
+          value={props.search}
+          send={{ action: LIST, params: new URLSearchParams(), onSearch: search, clearOnEscape: true }}
+        />
+      }
+      query={clientsQuery()}
+      state={{ ...clientsQuery().reset(), search: props.search || undefined }}
+      onChange={(next) => search(next.search ?? "")}
+    />
+  );
+
   /** The clients with their figures, one open beside them. */
   const list = () => (
     <Pane.Split>
-      <Pane label={t().appName} scrollKey="proxy-auth-clients">
-        <Canvas label={t().clients}>
-          <h1 class="sr-only">{t().clients}</h1>
-        </Canvas>
-        <Show when={!nothingYet()}>{hero()}</Show>
-        <Show when={props.paging.page > 1}>
-          <Bar
-            start={
-              <Button icon="arrow-up" href={listHref(1)}>
-                {t().fromStart}
-              </Button>
-            }
-          />
-        </Show>
+      <Pane
+        label={t().appName}
+        scrollKey="proxy-auth-clients"
+        above={
+          <>
+            <Canvas label={t().clients}>
+              <h1 class="sr-only">{t().clients}</h1>
+            </Canvas>
+            <Show when={!nothingYet()}>{hero()}</Show>
+            <Show when={props.paging.page > 1}>
+              <Bar
+                start={
+                  <Button icon="arrow-up" href={listHref(1)}>
+                    {t().fromStart}
+                  </Button>
+                }
+              />
+            </Show>
+          </>
+        }
+        controls={nothingYet() ? undefined : searchBar()}
+      >
         <Table
           label={t().clients}
           rows={rows()}
@@ -530,21 +572,6 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
           }
           end={
             <Show when={props.tab === "clients" && !nothingYet()}>
-              <Input
-                type="search"
-                icon="search"
-                label={t().searchLabel}
-                placeholder={t().searchPlaceholder}
-                value={props.search}
-                onKeyDown={(event) => {
-                  if (isComposingKey(event)) return;
-                  const input = event.currentTarget as HTMLInputElement;
-                  const text = input.value.trim();
-                  if (event.key === "Enter")
-                    void swapPage(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST, { replace: true });
-                  if (event.key === "Escape" && input.value) void swapPage(LIST, { replace: true });
-                }}
-              />
               {/* `Workspace primary` repeats it as the floating button, so on the phone the head lets it go */}
               <Button variant="primary" icon="plus" floats onClick={() => start("new")}>
                 {t().newClient}

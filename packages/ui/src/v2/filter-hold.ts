@@ -2,7 +2,7 @@ import { layerOrigin } from "./behavior/layer-origin";
 import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } from "./behavior/search-use";
 
 /**
- * A FilterBar with its own search line above a table or a list (`Pane status`): what the stylesheet cannot know.
+ * A FilterBar above a table or a list (`Pane controls`): what the stylesheet cannot know.
  *
  * The bar keeps its place in the column's flow, whatever it does. While it is held (`data-filters="held"` on the
  * column: a word or a filter is set, or somebody uses the bar) it sticks to the column's top; else it scrolls away. So
@@ -12,6 +12,10 @@ import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } fr
  * - writes its height (`--k2-filters-h`), below which the column heads and the rows stand;
  * - keeps the search on its place while what stands above it (`Pane above`) comes, goes or changes, and the rows on
  *   theirs while the bar over them grows or shrinks;
+ * - keeps the room above the search once a person changes a word or a filter. What stands there is drawn from the
+ *   filtered data, so it may get shorter or go: then the room stays empty, and more of it moves the column, not the
+ *   search. That holds also when nobody uses the bar any more and the answer comes late. The empty room goes when
+ *   nobody sees it: once the person has scrolled past it, with Back and Forward, and with another width;
  * - brings the list back to its first row when somebody types a word further down;
  * - keeps the search on its place when the server's answer brings a new pane, whatever scrolls around it;
  * - tells the list below that a person changes its search or filters (`setSearchUsed`), so it stays where it is and does
@@ -20,6 +24,8 @@ import { followList, handSearch, searchUsedAbove, setSearchUsed, takeSearch } fr
 
 /** The keys that scroll a list, on the page or through its rows. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+/** A press on one of these goes on to something else than the answer to the filter. */
+const DEEDS = 'a[href], button, [role="button"], [data-virtual-index]';
 
 /** What scrolls the column: the column itself, or the page of a stacked split around it. */
 const scrollerOf = (column: HTMLElement): HTMLElement => {
@@ -31,6 +37,10 @@ const scrollerOf = (column: HTMLElement): HTMLElement => {
 export type FilterHold = {
   /** The query or an editor changed: whether the bar is needed is read again. */
   update: () => void;
+  /** The page's state holds another word or another filter. */
+  changed: () => void;
+  /** The person asked for another result in the bar. Its page may answer with a new pane. */
+  ask: () => void;
   stop: () => void;
 };
 
@@ -39,6 +49,8 @@ export const holdFilters = (
   options: {
     /** A word or a filter is set. */
     set: () => boolean;
+    /** The word and the filters as text, without the order and the grouping. */
+    query: () => string;
     /** An editor, the filter sheet or a dialog of the bar is open. */
     editing: () => boolean;
     /** The bar stays although nothing is set: while somebody uses it, and until they scroll on. */
@@ -61,6 +73,18 @@ export const holdFilters = (
   let room = above.getBoundingClientRect().height;
   /** The place the browser leaves as it brings the focus into the bar; it goes back there until the person moves on. */
   let leaving: number | undefined;
+  /** A word or a filter changed here: the room above the bar gets no smaller (`drop` ends that). */
+  let kept = false;
+  /** The answer to that change may still come, also when nobody uses the bar any more. */
+  let due = false;
+  /** The person asked for another result and did nothing else since, so a new pane with it takes over the place. */
+  let sent = false;
+  /** Back or Forward changes the query now, not the bar. */
+  let travelling = false;
+  /** The query when nobody used the bar last. */
+  let rest = options.query();
+  /** The width `room` belongs to. */
+  let width = above.getBoundingClientRect().width;
   /** The offset at the last scroll, or as this module left it. */
   let last = scroller.scrollTop;
   const scrollTo = (top: number) => {
@@ -84,20 +108,38 @@ export const holdFilters = (
   const uses = () => {
     return options.editing() || bar.querySelector('[aria-expanded="true"]') !== null || belongs(document.activeElement);
   };
+  const pin = () => {
+    above.style.minHeight = `${room}px`;
+  };
+  const changed = () => {
+    if (travelling) return;
+    kept = true;
+    due = true;
+    pin();
+  };
+  /** What stands above the bar takes its own height again. */
+  const drop = () => {
+    kept = false;
+    due = false;
+    if (!used) above.style.minHeight = "";
+  };
   const failed = () => above.querySelector('.k2-notice[data-tone="bad"]') !== null;
-  /** Nobody uses the bar any more: what stands above it takes its own height again. */
+  /** Nobody uses the bar any more. */
   const settle = () => {
     if (used) return;
-    above.style.minHeight = "";
-    // what came above the search meanwhile comes into view now, unless the person scrolled on or a filter is set
-    if (pushed > 0 && Math.abs(scroller.scrollTop - pushed) < 1 && (!options.set() || failed())) scrollTo(0);
+    const same = options.query() === rest;
+    if (same) due = false;
+    if (!kept) above.style.minHeight = "";
+    // what came above the search meanwhile comes into view now, unless the person scrolled on, or it came with a filter
+    if (pushed > 0 && Math.abs(scroller.scrollTop - pushed) < 1 && ((same && !options.set()) || failed())) scrollTo(0);
     pushed = 0;
+    rest = options.query();
   };
   // after the click that ends the use, so nothing moves between a press and its release
   const later = () => setTimeout(settle);
   const update = () => {
     const now = uses();
-    if (now && !used) above.style.minHeight = `${room}px`;
+    if (now && !used) pin();
     if (!now && used && !pressed) later();
     used = now;
     if (now || options.set()) {
@@ -120,11 +162,13 @@ export const holdFilters = (
     const turned = next !== scroller;
     if (turned) {
       scroller.removeEventListener("scroll", scrolled);
+      scroller.removeEventListener("scrollend", ended);
       scroller.style.overflowAnchor = "";
       sizes.unobserve(scroller);
       scroller = next;
       scroller.style.overflowAnchor = "none";
       scroller.addEventListener("scroll", scrolled, { passive: true });
+      scroller.addEventListener("scrollend", ended, { passive: true });
       // from the next frame: it stands around the bar, and a delivery that adds such an element ends in an error
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => sizes.observe(scroller));
@@ -135,10 +179,16 @@ export const holdFilters = (
     height = box.getBoundingClientRect().height;
     room = above.getBoundingClientRect().height;
     write();
-    if (used) above.style.minHeight = `${room}px`;
+    if (used || kept) pin();
+    const wide = above.getBoundingClientRect().width;
+    if (wide !== width) {
+      width = wide;
+      // not in this delivery, which would change a box it has just delivered
+      if (kept) requestAnimationFrame(drop);
+    }
     const offset = scroller.scrollTop;
     let moved = 0;
-    if (room !== before.room && (offset > 0 || (held() && (used || !failed())))) moved += room - before.room;
+    if (room !== before.room && (offset > 0 || ((held() || due) && (used || !failed())))) moved += room - before.room;
     // over the rows, a line more or less of the bar would move them
     if (height !== before.height && offset > natural() - moved) moved += height - before.height;
     // another scroller has an offset of its own
@@ -161,21 +211,40 @@ export const holdFilters = (
     if (last <= 0) column.style.removeProperty("--k2-filters-view");
   };
 
+  // Past the bar nobody sees the empty room above it, so the rows stay where they are as it goes.
+  const ended = () => {
+    if (kept && !used && scroller.scrollTop > natural()) drop();
+  };
+
   const byHand = () => {
     own = true;
+    due = false;
+    sent = false;
     leaving = undefined;
     setSearchUsed(column, false);
   };
   // Back and Forward lead to the place of that entry, also with the focus still in the search
-  const travelled = () => setSearchUsed(column, false);
+  const travelled = () => {
+    setSearchUsed(column, false);
+    sent = false;
+    travelling = true;
+    setTimeout(() => {
+      travelling = false;
+      rest = options.query();
+      drop();
+    });
+  };
   const keyed = (event: KeyboardEvent) => {
     if (event.target instanceof Element && belongs(event.target)) setSearchUsed(column, true);
     else if (SCROLL_KEYS.has(event.key)) byHand();
+    else if (event.key === "Enter") sent = false;
   };
   // a press on the scroller itself: its scrollbar
   const press = (event: Event) => {
     pressed = true;
-    setSearchUsed(column, event.target instanceof Element && belongs(event.target));
+    const inBar = event.target instanceof Element && belongs(event.target);
+    setSearchUsed(column, inBar);
+    if (!inBar && event.target instanceof Element && event.target.closest(DEEDS)) sent = false;
     if (event.target === scroller) byHand();
   };
   const release = () => {
@@ -196,10 +265,15 @@ export const holdFilters = (
     requestAnimationFrame(back);
   };
   const left = () => queueMicrotask(update);
+  const ask = () => {
+    sent = true;
+    changed();
+  };
   // A word typed further down: the first result stands right under the bar, which stays where it is.
   const typed = (event: Event) => {
     setSearchUsed(column, true);
     if (!(event.target instanceof HTMLInputElement) || event.target.type !== "search") return;
+    ask();
     leaving = undefined;
     const top = natural();
     if (scroller.scrollTop > top) scrollTo(top);
@@ -211,10 +285,12 @@ export const holdFilters = (
   // moment nobody can tell. This module does it alone, so no change counts twice.
   scroller.style.overflowAnchor = "none";
   // the pane before this one had the search in use: the bar stays in view, as if it were still that one
-  const past = takeSearch(column);
-  if (past !== undefined) {
+  const before = takeSearch(column);
+  const past = before?.past;
+  if (before) {
     setSearchUsed(column, true);
     options.stay(true);
+    if (before.query !== options.query()) kept = due = true;
   }
   if (options.set() || past !== undefined) needed = true;
   if (needed) view();
@@ -223,6 +299,7 @@ export const holdFilters = (
   sizes.observe(scroller);
   menus.observe(bar, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
   scroller.addEventListener("scroll", scrolled, { passive: true });
+  scroller.addEventListener("scrollend", ended, { passive: true });
   column.addEventListener("wheel", byHand, { passive: true });
   column.addEventListener("touchmove", byHand, { passive: true });
   document.addEventListener("pointerdown", press, true);
@@ -235,23 +312,28 @@ export const holdFilters = (
   window.addEventListener("popstate", travelled, true);
   window.addEventListener("ssr:nav-popstate", travelled, true);
   if (past !== undefined) {
-    // less stands above the search now than before: its room stays while somebody uses the search
+    // less stands above the search now than before: its room stays
     const short = -(natural() + past);
-    if (short > 0 && uses()) {
+    if (short > 0 && (kept || uses())) {
       above.style.minHeight = `${room + short}px`;
       room = above.getBoundingClientRect().height;
     }
     scrollTo(natural() + past);
   }
+  if (kept) pin();
   update();
   return {
     update,
+    changed,
+    ask,
     stop: () => {
-      if (used && searchUsedAbove(column) && box.getClientRects().length > 0) handSearch(column, scroller.scrollTop - natural());
+      if ((sent || (used && searchUsedAbove(column))) && box.getClientRects().length > 0)
+        handSearch(column, { past: scroller.scrollTop - natural(), query: options.query() });
       cancelAnimationFrame(frame);
       sizes.disconnect();
       menus.disconnect();
       scroller.removeEventListener("scroll", scrolled);
+      scroller.removeEventListener("scrollend", ended);
       scroller.style.overflowAnchor = "";
       column.removeEventListener("wheel", byHand);
       column.removeEventListener("touchmove", byHand);

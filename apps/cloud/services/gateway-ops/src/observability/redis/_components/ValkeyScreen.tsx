@@ -69,9 +69,15 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
                   </Notice>
                 )}
               </For>
-              {/* without a prefix the table under it says so, once */}
-              <Show when={props.prefixes.length > 0}>
-                <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noRedisPrefixes} />
+              {/* without any prefix the table under it says so, once; a search that finds none keeps the room of the chart */}
+              <Show when={changed() || props.prefixes.length > 0}>
+                <OpsChartSection
+                  chart={props.chart}
+                  icon="chart-bar"
+                  height={320}
+                  motif={changed() ? "filter" : "welcome"}
+                  empty={changed() ? t().noMatchingRedisPrefixes : t().noRedisPrefixes}
+                />
               </Show>
             </Show>
           </>

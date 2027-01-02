@@ -257,3 +257,36 @@ for (const [name, { path, word }] of Object.entries(pages))
           await page.close();
         }
       });
+
+// The chart of the prefixes is drawn from the result. Without a match it keeps its place and says so.
+for (const width of [390, 1440])
+  test(`${width}: Valkey: a word without a match moves the search neither while it is used nor after`, async () => {
+    const page = await app.browser.newPage({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(10_000);
+    const errors = pageErrors(page);
+    /** A press beside everything: nobody uses the search any more. */
+    const elsewhere = async () => {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await still(page);
+    };
+    try {
+      await page.goto(app.origin + pages.Valkey.path);
+      await columnMounted(page);
+      await settled(page);
+      await field(page).click();
+      await page.keyboard.type("nothing-like-this");
+      const typed = await top(page);
+      await answered(page, "Enter");
+      expect(await top(page)).toBe(typed);
+      await elsewhere();
+      expect(await top(page)).toBe(typed);
+      await field(page).click();
+      await answered(page, "Escape");
+      expect(await top(page)).toBe(typed);
+      await elsewhere();
+      expect(await top(page)).toBe(typed);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });

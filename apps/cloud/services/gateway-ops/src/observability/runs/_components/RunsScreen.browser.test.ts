@@ -507,6 +507,56 @@ describe("the runs list on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [desktop, { width: 390, height: 844, touch: true }])
+    for (const status of [200, 503])
+      test(`${view.width} px, answer ${status}: a filter without jobs moves neither the search nor the rows, before, while and after it loads`, async () => {
+        const held = Promise.withResolvers<void>();
+        const { context, tab, errors } = await open(view, "/admin/observability/runs", {
+          answer: () => ({ until: held.promise, status: status === 200 ? undefined : status }),
+        });
+        try {
+          const search = tab.getByRole("searchbox", { name: "Search runs" });
+          await search.scrollIntoViewIfNeeded();
+          await tab.evaluate(() => {
+            const bar = window.document.querySelector<HTMLElement>(".k2-filters")!;
+            // the bar in the middle of a phone's screen, with half of the figures above it in view
+            if (innerWidth < 1024) bar.parentElement!.scrollTop += bar.getBoundingClientRect().top - 400;
+          });
+          await settled(tab);
+          const top = async () => {
+            await settled(tab);
+            return search.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+          };
+          const before = await top();
+          await tab.getByRole("button", { name: "Filter", exact: true }).filter({ visible: true }).click();
+          await tab
+            .getByRole("menuitem", { name: "Kind" })
+            .or(tab.locator(".k2-fsheet-row", { hasText: "Kind" }))
+            .click();
+          const requested = tab.waitForRequest(listRequest);
+          await tab
+            .getByRole("option", { name: "Deliveries" })
+            .or(tab.getByRole("checkbox", { name: "Deliveries" }))
+            .first()
+            .click();
+          await requested;
+          await tab.keyboard.press("Escape");
+          const places = [await top()];
+          // nobody uses the bar any more when the answer comes
+          await tab.evaluate(() => (window.document.activeElement as HTMLElement | null)?.blur());
+          places.push(await top());
+          held.resolve();
+          await tab.waitForFunction(() => !window.document.querySelector('.gw-rn-listhead[aria-busy="true"]'));
+          places.push(await top());
+          expect(places).toEqual([before, before, before]);
+          if (status === 200) await tab.getByText("No job matches these filters.").waitFor({ state: "attached" });
+          expect(errors).toEqual([]);
+        } finally {
+          held.resolve();
+          await context.close();
+        }
+      }, 60_000);
+
   test("show all narrows to one kind; a job run opens its record beside the list and closes back", async () => {
     const { context, tab, errors } = await open(desktop, "/admin/observability/runs");
     try {

@@ -765,7 +765,7 @@ export type PaneProps = {
   /**
    * What stands above the search and the filters of the list and scrolls away with them: figures, a chart, `Pending`, a
    * `Notice`, the heading of the list. While somebody uses the search it stays on its place, whatever comes or goes
-   * here. What replaces the list, such as a failure to load it, belongs in the `children`.
+   * here. Once a word or a filter changes, this part gets no shorter until the person has scrolled past it. What replaces the list, such as a failure to load it, belongs in the `children`.
    */
   above?: JSX.Element;
   /**

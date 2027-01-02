@@ -45,6 +45,11 @@ export type SearchAboveScene = {
   noSearch?: boolean;
   /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
   figures?: boolean;
+  /**
+   * What stands above the bar is drawn from the filtered orders: a line per status gets shorter, a chart goes with any
+   * filter, and the goals of one person exist only while that person is set.
+   */
+  drawn?: boolean;
 };
 
 declare global {
@@ -190,6 +195,23 @@ export function SearchAbove(props: SearchAboveScene) {
                   value={figures() === "failed" ? "–" : rows().length}
                   meta={figures() === "failed" ? "The total could not be loaded." : "In all warehouses"}
                 />
+              </Show>
+              <Show when={props.drawn}>
+                <Canvas label="Orders by status">
+                  <For each={[...new Set(rows().map((order) => order.status))]}>
+                    {(status) => <div style={{ height: "90px" }}>{status}</div>}
+                  </For>
+                </Canvas>
+                <Show when={state().filters.owner === undefined && state().filters.year === undefined}>
+                  <Canvas label="Orders by day" height={160}>
+                    <div>Chart</div>
+                  </Canvas>
+                </Show>
+                <Show when={state().filters.owner !== undefined}>
+                  <Canvas label="Goals" height={240}>
+                    <div>Goals</div>
+                  </Canvas>
+                </Show>
               </Show>
               <Pending
                 label="Upcoming work"
