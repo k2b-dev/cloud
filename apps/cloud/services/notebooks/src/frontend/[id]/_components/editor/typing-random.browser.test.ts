@@ -69,7 +69,7 @@ test.each([1, 2])(
     };
     const formulaIsOpen = () =>
       page.evaluate((open) => [...document.querySelectorAll(open)].some((field) => field.textContent!.startsWith("=")), OPEN_CELL);
-    /** The middle of a cell, for a formula that is open then. */
+    /** The start of a cell, for a formula that is open then. Its middle can hold a tag, which opens where no address fits. */
     const aim = async () => {
       if (!(await formulaIsOpen())) {
         await actions.cell();
@@ -79,7 +79,7 @@ test.each([1, 2])(
       await settled(page);
       const spot = async () => {
         const box = (await cell().boundingBox())!;
-        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+        return [box.x + 14, box.y + 12] as const;
       };
       return { from: await spot(), to: await spot() };
     };

@@ -253,6 +253,20 @@ test("a title wins over an address, and a click on that cell still names the cel
   expect((await colors(page)).frames).toEqual(["1 B3", "2 C3", "3 C2"]);
 });
 
+test("a click on a tag adds its cell and does not open the tag", async () => {
+  await using opened = await open(note.replace("Booth", "#booth"));
+  const { page } = opened;
+  await write(page, "cell", "=");
+  const before = page.url();
+  const tag = page.locator(".k2b-ste-table a").first();
+  expect(await tag.textContent()).toContain("booth");
+  await tag.click();
+  await shows(page, "B4 open =A2");
+  await page.keyboard.type("&1");
+  await shows(page, "B4 open =A2&1");
+  expect(page.url()).toBe(before);
+});
+
 test("a click into another table closes the formula and chooses there", async () => {
   await using opened = await open();
   const { page } = opened;
@@ -333,6 +347,7 @@ test.skipIf(browserName !== "chromium")("a click in the middle of a word of an i
     await shows(page, "B4 open =1+D3");
     await page.keyboard.type("*2");
     await shows(page, "B4 open =1+D3*2");
+    await page.keyboard.press("Enter");
   }
 });
 
