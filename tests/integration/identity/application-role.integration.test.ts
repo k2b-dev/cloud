@@ -550,13 +550,13 @@ databaseSuite()("an application with a database role of its own", () => {
     try {
       const userId = await people.addPerson();
       await sql`INSERT INTO ai.gateways (user_id) VALUES (${userId}::uuid)`;
-      const add = async () => {
-        const serviceAccountId = valueOf(await serviceAccounts.createStandalone({ name: "Robot" })).id;
+      const add = async (name: string) => {
+        const serviceAccountId = valueOf(await serviceAccounts.createStandalone({ name })).id;
         const { id } = valueOf(await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "read" }));
         await sql`INSERT INTO ai.gateway_access (access_id, user_id) VALUES (${id}::uuid, ${userId}::uuid)`;
         return { id, serviceAccountId };
       };
-      const [grant, account, last] = [await add(), await add(), await add()];
+      const [grant, account, last] = [await add("Reports"), await add("Invoices"), await add("Archive")];
       const left = async () => (await sql<{ id: string }[]>`SELECT access_id AS id FROM ai.gateway_access`).map(({ id }) => id).sort();
       for (const name of GATEWAY_TABLES)
         for (const statement of [`SELECT 1 FROM ${name}`, `DELETE FROM ${name}`])
