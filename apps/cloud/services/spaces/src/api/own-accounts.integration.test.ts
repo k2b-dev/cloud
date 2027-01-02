@@ -161,6 +161,7 @@ suiteFor(
       principal: { type: "service_account", serviceAccountId: account },
       displayName: "Night script",
       permission: "read",
+      serviceAccountOwner: "person",
       atRest: true,
     });
 

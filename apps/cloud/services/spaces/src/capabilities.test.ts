@@ -3038,7 +3038,12 @@ test("declares compatible discussions and standard reader views", () => {
   expect(discussionsIssues(manifest)).toEqual([]);
   for (const type of ["space", "item"]) expect(typeViewIssues(manifest, type)).toEqual([]);
   expect(manifest.discussions).toEqual({ item: "item", containers: "space.containers", activity: "space.activity" });
-  expect(manifest.resourceTypes).toContainEqual({ type: "space", view: true, readable: true });
+  expect(manifest.resourceTypes).toContainEqual({
+    type: "space",
+    view: true,
+    readable: true,
+    serviceAccountLevels: ["read", "write", "admin"],
+  });
   expect(manifest.resourceTypes).toContainEqual({ type: "item", container: "space", view: true, readable: true });
 });
 
