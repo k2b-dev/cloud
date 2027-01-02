@@ -1585,6 +1585,130 @@ suiteFor(
       data: { data: { message: { status: "failed", reason: "code_run_gone" } } },
     });
   });
+  const whileOwnerIs = async (state: "locked" | "expired", run: () => Promise<void>) => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires='2020-01-01T00:00:00Z' WHERE id=${owner}::uuid`);
+    try {
+      await run();
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
+  };
+  test.each(["locked", "expired"] as const)("Code writes nothing while its person is %s", async (state) => {
+    await setup();
+    await whileOwnerIs(state, async () => {
+      expect(await invoke()).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    });
+    expect(await sql`SELECT 1 FROM ai.chat_send_receipts WHERE conversation_id=${chat.id}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM ai.queued_messages WHERE conversation_id=${chat.id}::uuid`).toHaveLength(0);
+    // The refused attempt leaves nothing behind, so the same key works as soon as the account counts.
+    expect((await invoke()).ok).toBeTrue();
+  });
+  /** Starts what waits. Returns the turns that this started, and expects that nobody asked for a model when there is none. */
+  const drain = async (selectModel: Awaited<ReturnType<typeof setup>>["selectModel"]) => {
+    const started: string[] = [];
+    selectModel.mockClear();
+    await drainQueuedMessages(async ({ turnId }) => started.push(turnId), chat.id, validateQueuedChatStart);
+    if (!started.length) {
+      expect(selectModel).not.toHaveBeenCalled();
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${chat.id}::uuid AND status='queued'`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM ai.inference_calls WHERE user_id=${owner}::uuid`).toHaveLength(0);
+    }
+    return started;
+  };
+  test.each(["locked", "expired"] as const)(
+    "an accepted message does not start while its person is %s, and is sent once when they try again",
+    async (state) => {
+      const { selectModel } = await setup();
+      const sent = await invoke(chat.shortId, personContext(), "My own words.");
+      if (!sent.ok) throw new Error(sent.error.message);
+      const { id } = dataSchema.parse(sent.data.data);
+      const file = { type: "file", path: "/notes.txt", mediaType: "text/plain", size: 5, version: 1 };
+      await sql`UPDATE ai.queued_messages SET content=content || ${JSON.stringify([file])}::text::jsonb WHERE id=${id}::uuid`;
+      await sql`INSERT INTO ai.queued_message_files(message_id,path,bytes,media_type,size,origin,updated_at,version)
+      VALUES(${id}::uuid,${file.path},convert_to('notes','UTF8'),${file.mediaType},${file.size},'user',now(),${file.version})`;
+      const kept = async () => {
+        const [row] = await sql<{ status: string; error: string | null; content: unknown; submission: unknown; files: number }[]>`
+        SELECT status,error,content,submission,(SELECT count(*)::int FROM ai.queued_message_files WHERE message_id=q.id) AS files
+        FROM ai.queued_messages q WHERE id=${id}::uuid`;
+        return row;
+      };
+      const accepted = await kept();
+      expect(accepted).toMatchObject({ status: "pending", files: 1 });
+      await whileOwnerIs(state, async () => {
+        expect(await drain(selectModel)).toEqual([]);
+      });
+      expect(await kept()).toEqual({ ...accepted, status: "failed", error: "source_restricted" });
+      const [message] = await listQueuedMessages(chat.id);
+      expect(message).toMatchObject({ id, failed: true });
+      expect(message?.text).toContain("My own words.");
+      // It waits for the person, also when the account counts again.
+      expect(await drain(selectModel)).toEqual([]);
+      expect(await updateQueuedMessage(chat.id, id, "retry")).toBe(true);
+      expect(await drain(selectModel)).toHaveLength(1);
+      await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE conversation_id=${chat.id}::uuid`;
+      expect(await drain(selectModel)).toEqual([]);
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id=${chat.id}::uuid`).toHaveLength(1);
+    },
+  );
+  test.each(["locked", "expired"] as const)(
+    "accepted messages of Code and of another chat end while their person is %s, and later ones go on",
+    async (state) => {
+      const { selectModel } = await setup();
+      const source = await aiConversations.createConversation({ ownerUserId: owner });
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId: source.id,
+        modelId: "fixture",
+        userMessage: { role: "user", content: [{ type: "text", text: "Delegate" }] },
+        runConfig: {
+          kind: "chat",
+          input: "Delegate",
+          writerOrigin: { kind: "person", id: owner },
+          turnTrigger: { kind: "person", id: owner },
+          actor: { kind: "user", user },
+        },
+      });
+      await sql`UPDATE ai.turns SET status='running' WHERE id=${turn.id}::uuid`;
+      spyOn(nestedInvocationLeases, "read").mockResolvedValue({
+        appId: "core",
+        origin: "assistant",
+        deadline: 9999999999999,
+        assistantTurn: { conversationId: source.id, turnId: turn.id },
+      });
+      const fromChat: CapabilityExecutionContext = {
+        ...ctx("from-chat"),
+        origin: "assistant",
+        actor: {
+          kind: "user",
+          user,
+          delegation: { kind: "invocation", credentialKind: "session", callingAppId: "core", invocationId: "source" },
+        },
+      };
+      const ids: string[] = [];
+      for (const context of [ctx(), fromChat]) {
+        const sent = await invoke(chat.shortId, context);
+        if (!sent.ok) throw new Error(sent.error.message);
+        ids.push(dataSchema.parse(sent.data.data).id);
+      }
+      await whileOwnerIs(state, async () => {
+        expect(await drain(selectModel)).toEqual([]);
+      });
+      for (const id of ids)
+        expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "source_restricted" } } } });
+      expect(await listQueuedMessages(chat.id)).toEqual([]);
+      // Nothing of them starts on its own, and they hold back nothing that comes after them.
+      expect(await drain(selectModel)).toEqual([]);
+      const later = await invoke(chat.shortId, ctx("later"));
+      if (!later.ok) throw new Error(later.error.message);
+      expect(await drain(selectModel)).toHaveLength(1);
+      const latest = await aiConversations.getLatestTurn({ conversationId: chat.id });
+      expect(await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId: latest!.id })).toMatchObject({
+        send: { id: dataSchema.parse(later.data.data).id },
+      });
+      await sql`UPDATE ai.turns SET status='completed',completed_at=clock_timestamp() WHERE id=${turn.id}::uuid`;
+    },
+  );
   test("a refused Code message lets the person finish and archive the chat", async () => {
     await setup();
     const sent = await invoke();
