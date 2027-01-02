@@ -78,7 +78,7 @@ A page shows its tabs first, then notices, figures and charts, then the search w
 </Pane>
 ```
 
-Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. If you place such a part of this library there, the pane draws it above the search. Your own markup stays where you put it, so hand it to `above`.
+Nothing stands between the search and the column headings: no count, no sort control, no notice and no heading. Hand such parts to `above`, or to `status` for a `StatusRow`. The pane draws everything where you put it, so the content begins with the list.
 
 A filter can change the figures above it, such as a period. Give each figure its room before its value is there, also while it loads and after it failed. Then the search and the rows stay where they are. What replaces the list, such as its own failure, belongs in the content.
 

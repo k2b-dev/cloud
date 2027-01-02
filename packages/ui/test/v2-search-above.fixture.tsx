@@ -13,10 +13,8 @@ import {
   Pending,
   Row,
   Section,
-  StatusRow,
   Table,
   Tabs,
-  Text,
   VirtualList,
   Workspace,
 } from "../src/v2";
@@ -45,8 +43,6 @@ export type SearchAboveScene = {
   place?: "filters" | "status";
   /** The bar holds filters alone. */
   noSearch?: boolean;
-  /** The application puts a notice, figures, words and a count before the list, among the children of the pane. */
-  between?: boolean;
   /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
   figures?: boolean;
 };
@@ -210,12 +206,6 @@ export function SearchAbove(props: SearchAboveScene) {
           }
           {...(props.place === "status" ? old : own)}
         >
-          <Show when={props.between}>
-            <Notice tone="warn">Two orders wait for an answer.</Notice>
-            <Figures label="Orders" value={rows().length} />
-            <StatusRow lead={`${rows().length} orders`} />
-            <Text>Sorted by number</Text>
-          </Show>
           <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
             <Show when={props.list === "drawing"}>
               <Canvas label="Orders">

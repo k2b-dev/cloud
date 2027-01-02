@@ -519,7 +519,10 @@ export const rule: Rule = {
         return onlyWords(node) ? { first: [{ node, text: `\`<${tag}>\`` }], goes: true } : inside();
       }
       const component = app.functionOf(node, tag);
-      return component ? draws(component.node, [node, ...calls], depth + 1) : list;
+      if (!component) return list;
+      const drawn = draws(component.node, [node, ...calls], depth + 1);
+      // named where the page uses it: a shared part is right, and its place on this page is not
+      return { ...drawn, first: drawn.first.length > 0 ? [{ node, text: `\`<${tag}>\`` }] : [] };
     };
     /** The uses of the component around a pane that takes its parts from its `props`. */
     const callsOf = (pane: Jsx, depth = 0): Calls[] => {
@@ -569,22 +572,18 @@ export const rule: Rule = {
             for (const calls of callsOf(node)) {
               for (const leaf of inOrder(childrenOf(node), calls, 0).first)
                 report(leaf.node, `${leaf.text} stands between the search and its list: put it into \`Pane above\`, or into the list.`);
-              const beside = (part: ts.Node) => {
-                if (isJsx(part)) {
-                  const name = app.part(part);
-                  if (name !== undefined && name !== "FilterBar") return [part];
-                  if (name === undefined && /^[a-z]/.test(tagOf(part))) return [part];
-                  return [];
-                }
-                return [];
-              };
-              const given = ts.isJsxFragment(filters) ? [...filters.children] : [];
-              const bar = given.some((part) => part.getText().includes("FilterBar"));
-              for (const part of bar ? given.flatMap(beside) : [])
-                report(
-                  part,
-                  `\`<${isJsx(part) ? tagOf(part) : ""}>\` stands beside the bar in \`Pane filters\`: put it into \`Pane above\`, or into the bar.`,
-                );
+              // the place holds the bar alone
+              for (const part of ts.isJsxFragment(filters) ? filters.children : [filters])
+                if (
+                  isJsx(part) &&
+                  !FLOW.has(tagOf(part)) &&
+                  app.part(part) !== "FilterBar" &&
+                  (app.part(part) || /^[a-z]/.test(tagOf(part)))
+                )
+                  report(
+                    part,
+                    `\`<${tagOf(part)}>\` stands beside the bar in \`Pane filters\`: put it into \`Pane above\`, or into the bar.`,
+                  );
             }
         }
         ts.forEachChild(node, visit);

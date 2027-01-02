@@ -4,8 +4,8 @@ import { type Accessor, createContext, type JSX, onCleanup, useContext } from "s
 export const ListFiltersContext = createContext(false);
 
 /**
- * A FilterBar with its own search line, or any in `Pane filters`, as it tells its pane: the pane stands it in the column, right above the table or
- * the list, where it scrolls away while nothing is set.
+ * A FilterBar with its own search line, or any in `Pane filters`, as it tells its pane: it stands in the column, right
+ * above the table or the list, where it scrolls away while nothing is set.
  */
 export type StatusSearch = {
   /** What the bar renders: the pane finds it among the parts of its status by this, the same on the server. */

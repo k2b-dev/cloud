@@ -45,8 +45,9 @@ it directly above the table, below everything else. Every pane has this order:
 ```
 
 Nothing stands between the search and the table: no count, no sort control,
-no notice and no heading. The pane moves such parts of this library above the
-bar. Your own markup stays where it is, so put it in `above` yourself.
+no notice and no heading. Put them in `above`. The pane draws everything where
+you put it, so the `children` begin with the table, and `filters` holds the bar
+alone.
 
 A filter often changes the figures above it, such as a period. Give each figure
 its room before its value is there, also while it loads and after it failed.

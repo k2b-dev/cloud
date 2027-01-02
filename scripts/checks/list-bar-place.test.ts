@@ -94,7 +94,6 @@ test("nothing stands between the bar and the list, also not in a component, a fu
       '  <Pane label="F" filters={<>',
       "    {bar()}",
       '    <StatusRow lead="12 runs" />',
-      "    <FilterBar query={query} />",
       "  </>}>",
       '    <Table label="F" />',
       "  </Pane>",
@@ -103,12 +102,12 @@ test("nothing stands between the bar and the list, also not in a component, a fu
     "Note.tsx": "export default function Note() {\n  return <p>12 runs</p>;\n}\n",
   });
   expect(findings.sort()).toEqual([
+    "Between.tsx:14 `<Note>`",
     "Between.tsx:15 `<div>`",
     "Between.tsx:16 `Section`",
     "Between.tsx:20 `<StatusRow>`",
     "Between.tsx:3 `Text`",
     "Between.tsx:8 `Notice`",
-    "Note.tsx:2 `<p>`",
   ]);
 });
 

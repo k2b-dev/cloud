@@ -646,42 +646,29 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
-  test(`${width}: what an application puts before the list is drawn above the bar, the same in the server's picture`, async () => {
-    /** The parts of the column from the top, each with its place. */
-    const order = (page: Page) =>
-      page.evaluate(() => {
-        const column = document.querySelector(".k2-pane > .k2-scroll")!;
-        const top = column.getBoundingClientRect().top;
-        return [...column.querySelectorAll(".k2-notice, .k2-figures, .k2-bar, .k2-text, .k2-fbar, .k2-table-scroll, .k2-table-phone")]
-          .filter((part) => part.getClientRects().length > 0 && !part.parentElement!.closest(".k2-notice, .k2-figures, .k2-bar, .k2-fbar"))
-          .map((part) => ({ part: part.classList[0], top: Math.round(part.getBoundingClientRect().top - top) }));
-      });
+  test(`${width}: the server's picture has the bar where the browser draws it, with and without a search`, async () => {
     for (const noSearch of [false, true]) {
-      const scene = { address: "/orders", between: true, noSearch };
+      const scene = { address: "/orders", tiles: 2, figures: true, noSearch };
+      const places = (page: Page) =>
+        page.evaluate(() =>
+          [".k2-figures", ".k2-pending-tile", ".k2-filters", ".k2-table-scroll, .k2-table-phone"].map((selector) => {
+            const part = [...document.querySelectorAll(selector)].find((each) => each.getClientRects().length > 0);
+            return part && Math.round(part.getBoundingClientRect().top);
+          }),
+        );
       const page = await browser.newPage({ viewport: { width, height: 800 } });
-      let server: Awaited<ReturnType<typeof order>>;
+      let server: Awaited<ReturnType<typeof places>>;
       try {
         await page.setContent(html(scene, false));
         await settled(page);
-        server = await order(page);
+        server = await places(page);
       } finally {
         await page.close();
       }
       await withPage(scene, width, async (live) => {
-        const seen = await order(live);
-        expect(seen.map(({ part }) => part)).toEqual([
-          "k2-notice",
-          "k2-figures",
-          "k2-bar",
-          "k2-text",
-          "k2-fbar",
-          wide ? "k2-table-scroll" : "k2-table-phone",
-        ]);
+        const seen = await places(live);
         expect(seen).toEqual(server);
-        // a notice that comes later takes its place above the bar too
-        await live.evaluate(() => window.__searchAbove.problem(true));
-        await settled(live);
-        expect((await order(live)).map(({ part }) => part)).toEqual(["k2-notice", ...seen.map(({ part }) => part)]);
+        expect(seen).toEqual([...seen].sort((a, b) => a! - b!));
       });
     }
   }, 30_000);
