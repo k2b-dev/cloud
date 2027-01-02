@@ -93,6 +93,12 @@ in the browser or in the mobile app. A service account, an API key and the perso
 manager get at most **Use**. At least one person or group keeps **Manage**. See
 [who can get access to a shared agent](/en/docs/reference/migrations-ai#shared-agents).
 
+Whoever manages a shared agent finds it by its name in the access dialog of every application, and
+shares an object with it there as with a person. The dialog calls it **Agent** and offers every
+level except **Manage**. Nobody else finds it, and administrators do not either. Everyone who may
+see who has access to the object sees its name there. See
+[The account of a shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent).
+
 There is no dialog yet to create an account with rights of its own or to add it to an object. For
 the route that creates one and the functions that add it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).

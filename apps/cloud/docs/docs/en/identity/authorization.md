@@ -619,7 +619,11 @@ their own older check; see
 Call `resolveDisplayNames()` when adapter entries do not include names. It also
 accepts `{principal}` records for a proposed grant, preserves supplied fields,
 and adds optional `displayName`, optional `avatarHash`, and, for service-account
-principals, `serviceAccountKind`. A person's `displayName` is their display
+principals, `serviceAccountKind`. Entries of an account that an application manages also have
+`serviceAccountManagedByApp: true`, and the account of a
+[shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) is shown with the
+kind `agent` and the description `Agent`. So never decide about rights with a resolved entry.
+A person's `displayName` is their display
 name, or their login name when they have none, so every permission editor names
 people the same way. Authorize the resource operation
 before resolving names. Finish the grant transaction before calling the resolver:

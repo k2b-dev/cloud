@@ -336,7 +336,8 @@ No other application needs rights on these tables.
 
 A shared agent belongs to nobody. It goes on when the person who created it leaves. There are
 two kinds: a **team** agent, and an agent with **private chats**. Core has the functions that
-create, share, rename and delete them. No page uses these functions yet.
+create, share, rename and delete them, and the routes and the dialog that share them. No page uses
+them yet.
 
 These accounts and groups can get access to a shared agent:
 
@@ -352,6 +353,32 @@ Only a person manages an agent, and only in the browser or in the mobile app. An
 program, a background mandate or the personal agent of this person gets "Use" where the person has
 "Manage". The same holds for a service account in a group that has "Manage". At an agent with
 private chats, a service account gets nothing through a group.
+
+Somebody who manages the agent reads and changes its access over these routes of Core:
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/ai/agents/{id}/access` | Lists the entries with names, and a `revision` of the whole list |
+| `POST /api/ai/agents/{id}/access` | Gives `principal` the `permission` `read` ("Use") or `admin` ("Manage") |
+| `PATCH /api/ai/agents/{id}/access/{accessId}` | Changes the `permission` of an entry |
+| `DELETE /api/ai/agents/{id}/access/{accessId}` | Removes an entry |
+
+Each change answers with the new `revision`. Send the last one as `expectedRevision` in the body, or
+in the query of `DELETE`. Then Core answers `409` and changes nothing if somebody else changed the
+access meanwhile. `409` with `retryable: true` means that somebody is changing access at this
+moment, so send the same request again. Somebody with "Use", and a key or a program of a manager,
+get `403`. Everybody else gets `404`, as for an agent that does not exist. So does everybody for a
+personal agent, which has no entries.
+
+On a page built with `@k2b/ui/v2`, `openAgentAccess({ id, name, privateChats }, { locale })` from
+`@k2b/cloud/access/agent` opens the access dialog with these routes. It resolves `true` when a
+change was stored.
+
+Other applications read an agent as the type `core.agent`. The reader `core.agent.read` returns the
+name, a description, the kind (`personal`, `team` or `private_chats`), the picture, and in
+`view.permission` what the caller may do: `read` for "Use" and `admin` for "Manage". It never
+returns the instructions, the model, the rules, the places, the people or the account. Everybody
+who may not use the agent gets `NOT_FOUND`. The type has no action.
 
 At least one person or group keeps "Manage". The database refuses every change that takes the
 last one away, whoever writes, also when two transactions change the access at the same moment.
