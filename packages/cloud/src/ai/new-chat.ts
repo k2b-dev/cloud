@@ -3,7 +3,7 @@ import { capabilityRequestHash } from "../capabilities/claims";
 import { sql } from "../runtime/clients";
 import { ensureDefaultAgent } from "./agents/personal-agents";
 import { chatsOfAskerSql, identityOfAsker } from "./chat-asker";
-import type { AiChatAsker, AiChatAskerInput } from "./types";
+import type { AiChatAsker, AiChatAskerInput, AiConversationPlace } from "./types";
 
 /**
  * Why a chat was not created:
@@ -38,6 +38,8 @@ type NewChatRequest = AiChatAskerInput & {
   agentShortId?: string;
   /** The identity of one logical creation. The same request of a person never creates a second chat, whatever agent it names. */
   requestId?: string;
+  /** The place for which the chat is. A person has one open chat there. */
+  place?: AiConversationPlace;
   /** What the request asks for beside its agent. */
   content: object;
 };
@@ -75,9 +77,10 @@ const ATTEMPTS = 3;
 /**
  * Creates the chat of a request in one transaction, or finds the one that the same request has created before. Returns its ID.
  *
- * `insert` creates it, asks `requireNewChat()` and adds what belongs to it. `existing` is the private chat that this person
- * has with the agent already. It is locked before anything else, so the locks stay in their order: first the chat, then the
- * person. `insert` returns `null` when another window of the person created that chat meanwhile.
+ * `insert` creates it, asks `requireNewChat()` and adds what belongs to it. `existing` is the chat that this person has there
+ * already: their private chat with the agent, or the open one for the place. It is locked before anything else, so the locks
+ * stay in their order: first the chat, then the person. `insert` returns `null` when another window of the person created that
+ * chat meanwhile.
  */
 export const createChat = async (
   request: NewChatRequest,
@@ -85,13 +88,15 @@ export const createChat = async (
 ): Promise<string> => {
   const { userId } = identityOfAsker(request.asker);
   if (!userId) throw new AiConversationCreationError("no_person");
-  const { requestId, agentShortId, content } = request;
+  const { requestId, agentShortId, place, content } = request;
   // The agent counts as the request names it, or names none. So it stays one request when the default agent changes.
   const hash = capabilityRequestHash(agentShortId ? { ...content, agentShortId } : content);
   const create = async (tx: SQL, agent: NewChatAgent) => {
-    const [existing] = agent.privateTo
-      ? await tx<{ id: string }[]>`SELECT id FROM ai.conversations
-          WHERE agent_id = ${agent.id}::uuid AND private_to = ${agent.privateTo}::uuid AND is_main FOR SHARE`
+    const there = agent.privateTo
+      ? sql`private_to = ${agent.privateTo}::uuid AND is_main`
+      : place && sql`private_to IS NULL AND place_type = ${place.ref.type} AND place_id = ${place.ref.id} AND archived_at IS NULL`;
+    const [existing] = there
+      ? await tx<{ id: string }[]>`SELECT id FROM ai.conversations WHERE agent_id = ${agent.id}::uuid AND ${there} FOR NO KEY UPDATE`
       : [];
     if (requestId) {
       // Waits while the same request creates its chat.

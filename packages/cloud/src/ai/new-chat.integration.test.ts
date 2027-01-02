@@ -297,6 +297,39 @@ databaseSuite()("where a chat comes from", () => {
     }
   });
 
+  test("the person goes while they open a place again: the two never wait for each other", async () => {
+    const place = { ref: { type: "example.place", id: "one" }, title: "One place" };
+    for (const first of ["the place", "the removal"] as const) {
+      const person = await agents.addPerson("David Example");
+      await agents.addPersonal(person);
+      const asker = await inBrowser(person);
+      const { id: chat } = await aiConversations.createPlaceConversation({ asker, place });
+      const steps = {
+        // A new request holds the person for its row, and the removal holds the chat before it has the person.
+        "the place": () =>
+          aiConversations.createPlaceConversation({ asker, place, requestId: requestId() }).then(
+            ({ id }) => id,
+            (error: Error) => (error instanceof AiConversationCreationError ? error.reason : error.message),
+          ),
+        "the removal": () =>
+          sql.begin(async (tx) => {
+            await deletePerson(tx, person);
+            return "removed";
+          }),
+      };
+      const second = first === "the place" ? "the removal" : "the place";
+      const answers = await inLockOrder(
+        (holder) => holder`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR UPDATE`,
+        [steps[first], steps[second]],
+      );
+      const [opened, removed] = first === "the place" ? answers : answers.toReversed();
+      expect(removed).toBe("removed");
+      // Who opened the place in time may find that the chat has gone by the time they look at it.
+      expect(first === "the place" ? [chat, "unavailable"] : ["no_agent"]).toContain(opened!);
+      expect(await sql`SELECT 1 FROM ai.conversations WHERE id = ${chat}::uuid`).toHaveLength(0);
+    }
+  });
+
   test("with a person go the chats of their agents and their private ones, with files; the chats of a team stay", async () => {
     const own = await agents.addPersonal(anna);
     const team = await agents.addTeam({ grants: use(anna, ben) });

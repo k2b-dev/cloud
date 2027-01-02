@@ -1515,19 +1515,19 @@ export const aiConversations: AiConversationService = {
 
   createPlaceConversation: async (input) => {
     const { place } = input;
-    const id = await createChat({ ...input, content: { ref: place.ref } }, async (tx, agent) => {
-      const [row] = await withAiShortIdForDb(
-        tx,
-        "idx_ai_conversations_short_id",
-        (db, shortId) => db<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, agent_id, title, place_type, place_id, place_title)
-        VALUES (${shortId}, ${agent.id}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title})
-        ON CONFLICT (agent_id, private_to, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
-          DO UPDATE SET place_title = EXCLUDED.place_title
-        RETURNING id
-      `,
-      );
-      if (!row) throw new Error("Could not create the place chat.");
+    const id = await createChat({ ...input, content: { ref: place.ref } }, async (tx, agent, existing) => {
+      const [row] = existing
+        ? await tx<{ id: string }[]>`UPDATE ai.conversations SET place_title = ${place.title} WHERE id = ${existing}::uuid RETURNING id`
+        : await withAiShortIdForDb(
+            tx,
+            "idx_ai_conversations_short_id",
+            (db, shortId) => db<{ id: string }[]>`
+              INSERT INTO ai.conversations (short_id, agent_id, title, place_type, place_id, place_title)
+              VALUES (${shortId}, ${agent.id}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title})
+              ON CONFLICT (agent_id, private_to, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL DO NOTHING
+              RETURNING id`,
+          );
+      if (!row) return null;
       await requireNewChat(tx, input, row.id);
       await tx`INSERT INTO ai.conversation_resource_refs (conversation_id, resource_type, resource_id, title)
         VALUES (${row.id}::uuid, ${place.ref.type}, ${place.ref.id}, ${place.title})
