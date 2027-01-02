@@ -136,6 +136,9 @@ export const accountWorld = () => {
     return account;
   };
 
+  /** Lets the cleanup delete an account that a test made through a route. */
+  const made = (accountId: string) => void accounts.push(accountId);
+
   /** Shares through the route that the access dialog uses. */
   const share = (by: Person, notebook: Pick<Notebook, "shortId">, accountId: string, permission: Level) =>
     by.api(`/${notebook.shortId}/access`, "POST", {
@@ -234,6 +237,7 @@ export const accountWorld = () => {
     addGroup,
     addNotebook,
     addAccount,
+    made,
     share,
     signIn,
     personalKey,

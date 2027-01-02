@@ -226,9 +226,12 @@ What else changes:
   its ID. Without a client, the key that was used last usually keeps it. A script that stored the
   ID of the account finds the right one by the ID of the key, in the same list. See
   [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
-- **An account from before has access only at its own notebook** after the update, and it can still
-  enter Notebooks. Every other access of it is removed. If its program needs another notebook,
-  share that one with the account again.
+- **An old account keeps its grant at its own notebook** and its entry to Notebooks. The update
+  removes every other stored grant. If its program needs another notebook, share that one with the
+  account again.
+- **What is public:** A converted key never allows more than its application allowed before. One
+  thing is new: an old key that still works can also read what is public. A key that could write
+  only through a public share can only read afterwards. It needs a grant of its own.
 - **`GET /api/notebooks/<id>/access?ownAccounts=false`** leaves out the service accounts of the
   notebook itself. Without this filter the list is as before.
 - **Deleting a notebook** also deletes its service accounts, everywhere they have access.

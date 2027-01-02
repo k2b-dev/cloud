@@ -75,6 +75,7 @@ import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import { actingAccount } from "./service/history-names";
 import * as noteLinks from "./service/links";
+import { NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "./service/messages";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
@@ -956,6 +957,8 @@ const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, loca
   if (result.status === 403) return fail(err.forbidden(t.changeForbidden));
   if (result.status === 404) return capabilityNotFound(t.noteNotFound);
   if (result.status === 409) return fail(err.conflict(t.changeConflict));
+  if (result.code === NOTE_VERSION_NOT_STORED)
+    return fail(err.internal(notebookServiceMessages.resolve(locale ? [locale] : []).t.persistEditFailed));
   if (result.status === 500) return fail(err.internal(t.changeFailed));
   return fail(err.badInput(result.error));
 };

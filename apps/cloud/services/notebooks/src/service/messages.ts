@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** The change is in the note already, so a caller that repeats it writes it twice. Every surface says so in words of its own. */
+export const NOTE_VERSION_NOT_STORED = "NOTE_VERSION_NOT_STORED";
+
 export const notebookServiceMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -38,7 +41,7 @@ export const notebookServiceMessages = i18n.define({
       selfParent: "A note cannot be moved below itself.",
       concurrentEdit: "The note changed in the meantime. Reload it and try again.",
       syncEditFailed: "The note could not be synchronized before editing. Reload it and try again.",
-      persistEditFailed: "The edit could not be saved.",
+      persistEditFailed: "The change is in the note, but its version could not be stored yet. Read the note before you repeat the change.",
       invalidTitleTemplate: "Invalid default note title template",
       titleTemplateTooLarge: "The default note title template is too large.",
       titleTemplateTagNotAllowed: ({ tag }: { tag: string }) => `The Liquid tag "${tag}" is not allowed.`,
@@ -104,7 +107,8 @@ export const notebookServiceMessages = i18n.define({
       selfParent: "Eine Notiz kann nicht unter sich selbst verschoben werden.",
       concurrentEdit: "Die Notiz wurde zwischenzeitlich geändert. Lade sie neu und versuche es erneut.",
       syncEditFailed: "Die Notiz konnte vor der Bearbeitung nicht synchronisiert werden. Lade sie neu und versuche es erneut.",
-      persistEditFailed: "Die Änderung konnte nicht gespeichert werden.",
+      persistEditFailed:
+        "Die Änderung steht in der Notiz, aber ihre Version konnte noch nicht gespeichert werden. Lies die Notiz, bevor du die Änderung wiederholst.",
       invalidTitleTemplate: "Ungültige Vorlage für den Standardtitel neuer Notizen",
       titleTemplateTooLarge: "Die Vorlage für den Standardtitel neuer Notizen ist zu groß.",
       titleTemplateTagNotAllowed: ({ tag }) => `Der Liquid-Tag „${tag}“ ist nicht zulässig.`,

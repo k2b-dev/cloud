@@ -82,7 +82,10 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** An internal ID in capitals is the same ID. In a public ID they make another one. */
 const asInTable = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
 
-/** Gives every API key that Notebooks created itself an account of its own. Those accounts carry the internal ID of the notebook. */
+/**
+ * Gives every old API key that still works an account of its own. An old account is one from before Cloud made the accounts
+ * of a notebook: it carries the internal ID of the notebook.
+ */
 export const takeOverNotebookAccounts = (capabilities: CapabilityDefinitions): Promise<void> =>
   takeOverServiceAccounts(capabilities, "notebook", {
     type: "notebook",

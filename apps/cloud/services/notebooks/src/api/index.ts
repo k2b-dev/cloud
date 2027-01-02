@@ -84,7 +84,7 @@ import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
 import { readEarlyBlocks } from "../service/first-view";
 import { actingAccount } from "../service/history-names";
-import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
+import { localizeNotebookSnapshotField, NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
 import type { Notebook } from "../service/notebooks";
@@ -935,6 +935,7 @@ const localizeResult = <T>(result: Result<T>, locale: string): Result<T> => {
 
 const localizeMutationResult = <T>(result: MutationResult<T>, locale: string): MutationResult<T> => {
   if (result.ok) return result;
+  if (result.code === NOTE_VERSION_NOT_STORED) return { ...result, error: notebookServiceMessages.resolve([locale]).t.persistEditFailed };
   return { ...result, error: fallbackServiceMessage(locale, result.status, result.error) };
 };
 
@@ -1552,6 +1553,7 @@ const app = new Hono<AuthContext>()
         200: jsonResponse(NotebookSchema, "Updated notebook"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("json", UpdateNotebookSchema),
@@ -1595,6 +1597,7 @@ const app = new Hono<AuthContext>()
         200: jsonResponse(MessageResponseSchema, "Notebook deleted"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     async (c) => {
@@ -2221,7 +2224,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Invalid name or page too long"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook or page not found"),
-        409: jsonResponse(ErrorResponseSchema, "Name taken or template limit reached"),
+        409: jsonResponse(ErrorResponseSchema, "Name taken, template limit reached, or something changed at the same time. Try again"),
       },
     }),
     v("json", CreatePageTemplateSchema),
@@ -2257,7 +2260,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Invalid name, page too long, or a built-in template"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook, template or page not found"),
-        409: jsonResponse(ErrorResponseSchema, "Name taken"),
+        409: jsonResponse(ErrorResponseSchema, "Name taken, or something changed at the same time. Try again"),
       },
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
@@ -2298,6 +2301,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "A built-in template"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Notebook or template not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("param", z.object({ id: z.string(), templateId: PageTemplateIdSchema })),
@@ -2911,6 +2915,10 @@ const app = new Hono<AuthContext>()
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
         409: jsonResponse(ErrorResponseSchema, "Edit conflict"),
+        500: jsonResponse(
+          ErrorResponseSchema,
+          "`NOTE_VERSION_NOT_STORED`: the change is in the note, but its version is not stored yet. Read the note before you repeat the change",
+        ),
       },
     }),
     v("json", EditNoteContentSchema),
@@ -3398,6 +3406,7 @@ const app = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "Target note must be empty"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("json", z.object({ yjsSnapshot: z.string() })),
@@ -3445,6 +3454,10 @@ const app = new Hono<AuthContext>()
         403: jsonResponse(ErrorResponseSchema, "No write access or note is locked"),
         404: jsonResponse(ErrorResponseSchema, "Note or version not found"),
         409: jsonResponse(ErrorResponseSchema, "Note stream conflict, or another restore of this note is still running"),
+        500: jsonResponse(
+          ErrorResponseSchema,
+          "`NOTE_VERSION_NOT_STORED`: the change is in the note, but its version is not stored yet. Read the note before you repeat the change",
+        ),
       },
     }),
     async (c) => {

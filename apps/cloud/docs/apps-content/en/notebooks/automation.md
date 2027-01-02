@@ -91,7 +91,7 @@ one. Choose the lowest level that works:
 | --- | --- |
 | **View** | Read notes, comments, and attachments |
 | **Edit** | Also write notes and comment on passages |
-| **Manage** | Also change access and notebook defaults, and delete the notebook |
+| **Manage** | Also change access and notebook defaults, and delete the notebook. It cannot manage service accounts |
 
 Cloud shows the key once, so store it at once. The list also shows the Code of the notebook.
 Deleting the notebook deletes its service accounts, and their keys stop working. A new
@@ -101,9 +101,9 @@ In a terminal, use the plugin `service-accounts`. It needs the ID of the noteboo
 `cld notebooks ls` and a sign-in with the `admin` scope:
 
 ```bash
-cld plugins install service-accounts
-cld login <profile> --scope 'openid profile email offline_access read write admin'
-cld service-accounts add notebooks.notebook <notebook-id> --name "Nightly import" --level write --out import.key
+cld login work --scope 'openid profile email offline_access read write admin'
+cld --profile work plugins install service-accounts
+cld --profile work service-accounts add notebooks.notebook <notebook-id> --name "Nightly import" --level write --out import.key
 ```
 
 The key ends after 90 days unless you pass `--expires never` or a date. Only a person can
@@ -113,9 +113,20 @@ manage these accounts. A service account cannot, also with **Manage**.
 
 Share a notebook with an account that exists already if one program works in several
 notebooks. A manager grants the account access under **Settings → Sharing → Access**.
-Use View for reads and Edit for writes. The lower of this access and the limit
-of the sign-in counts, so a program that signed in only to read never changes
-anything.
+An account needs Edit to write. If several entries count for an account, the highest
+decides. The sign-in is an upper limit on top, so a program that signed in only to
+read never changes anything.
+
+The search under **Access** does not find the account of another notebook. Take its ID
+from the notebook it belongs to, and share in the terminal:
+
+```bash
+cld --profile work service-accounts ls notebooks.notebook <source-id>
+cld --profile work notebooks access grant "Team handbook" --service-account <account-id> --permission write
+```
+
+Here, `<source-id>` is the ID of that other notebook. To see its accounts, you have to manage it,
+too.
 
 An account sees the notebooks that were shared with it and those that are
 public, in every list, search, backlink, query and capability. Without such
@@ -132,12 +143,12 @@ allows Edit. An account that the notebook was also shared with has the access of
 | Of a notebook | Its notebook up to Manage, and others that were shared with it up to Edit |
 | Of the organization | What was shared with it, up to Manage |
 
-The search under **Access** does not find your own service accounts yet, so share the
+The search under **Access** does not find your own service accounts yet, either. Share the
 notebook with them in the terminal, by the name or ID of the account:
 
 ```bash
-cld account service-accounts list
-cld notebooks access grant "Team handbook" --service-account "Backup script" --permission write
+cld --profile work account service-accounts list
+cld --profile work notebooks access grant "Team handbook" --service-account "Backup script" --permission write
 ```
 
 Only you can add your account. Other managers see it in the list with your name, and can lower or

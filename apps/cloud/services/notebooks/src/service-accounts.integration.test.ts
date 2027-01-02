@@ -376,6 +376,7 @@ suite("What service accounts reach in Notebooks", () => {
     const response = await by.api(accountsAt(notebook), "POST", { name, level, key: { expiresAt: null } });
     expect(response.status).toBe(201);
     const { account, key } = (await response.json()) as { account: { id: string }; key: { token: string } };
+    world.made(account.id);
     return { id: account.id, api: world.withKey(key.token) };
   };
   type Entry = { id: string; principal: { serviceAccountId?: string }; displayName?: string };
@@ -661,7 +662,16 @@ suite("What service accounts reach in Notebooks", () => {
         "NEW.notebook_id",
         post(`/${book.shortId}/access`, { principal: { type: "public" }, permission: "read" }),
       ],
-      "an account": ["notebook_access", "INSERT", "NEW.notebook_id", post(accountsAt(book), { name: "Backup", level: "read", key: null })],
+      "an account": [
+        "notebook_access",
+        "INSERT",
+        "NEW.notebook_id",
+        async () => {
+          const response = await anna.api(accountsAt(book), "POST", { name: "Backup", level: "read", key: null });
+          if (response.ok) world.made(((await response.clone().json()) as { account: { id: string } }).account.id);
+          return response;
+        },
+      ],
       "the deletion": ["notebooks", "DELETE", "OLD.id", () => anna.api(`/${book.shortId}`, "DELETE")],
     };
     const stored = async () => {
