@@ -20,7 +20,6 @@ import {
   actorCredentialScopeCeiling,
   auth,
   contentDisposition,
-  expectUserBackedActor,
   getDateConfig,
   getLocale,
   getTimeZone,
@@ -1978,8 +1977,6 @@ const app = new Hono<AuthContext>()
                 {},
                 {
                   permissions,
-                  actor: c.get("actor"),
-                  accessSubject: c.get("accessSubject"),
                   authority: auth.getAuthority(c),
                   locale,
                   requestId,
@@ -2439,8 +2436,8 @@ const app = new Hono<AuthContext>()
     v("query", z.object({ expectedUserId: z.uuid(), generation: noteGenerationSchema.optional() })),
     async (c) => {
       c.header("Cache-Control", "no-store");
-      const actor = c.get("actor");
-      if (actor?.kind !== "user" || actor.user.id !== c.req.valid("query").expectedUserId)
+      const { account } = auth.getCaller(c);
+      if (account.kind !== "person" || account.id !== c.req.valid("query").expectedUserId)
         return respond(c, fail(err.forbidden(messages(c).accessDenied)));
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!, "write");
       if (error) return error;
@@ -4491,6 +4488,8 @@ const appWithAdmin = appWithLimits
     async (c) => {
       const denied = requireAdmin(c);
       if (denied) return denied;
+      const userResult = requireUserBackedActor(c);
+      if (!userResult.ok) return respond(c, userResult);
       const key = c.req.param("key")!;
       if (!key.startsWith(NOTEBOOKS_SETTING_PREFIX)) {
         return respond(c, fail(err.badInput(messages(c).settingOutsideNamespace({ key }))));
@@ -4498,7 +4497,7 @@ const appWithAdmin = appWithLimits
       const { value, replaceUnreadable } = c.req.valid("json");
       const result =
         key === "notebooks.snapshot_cron" && typeof value === "string"
-          ? await notebooksService.backup.updateCron(value, { replaceUnreadable, actorId: expectUserBackedActor(c).id })
+          ? await notebooksService.backup.updateCron(value, { replaceUnreadable, actorId: userResult.data.id })
           : await settingsService.entry.update({
               key,
               value,
@@ -4506,7 +4505,7 @@ const appWithAdmin = appWithLimits
               audit: {
                 action: "settings.update",
                 outcome: "allowed",
-                actor: { userId: expectUserBackedActor(c).id },
+                actor: { userId: userResult.data.id },
                 target: { type: "setting", id: key },
               },
             });

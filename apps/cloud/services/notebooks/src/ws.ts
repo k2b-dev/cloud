@@ -759,9 +759,11 @@ const app = new Hono<AuthContext>().get(
     const sessionToken = await auth.session.resolveToken(c);
     const locale = getLocale(c);
     const expected = c.req.queries("expectedUserId");
-    const actor = c.get("actor");
+    // A public notebook opens without a sign-in, too.
+    const account = c.get("actor") ? auth.getCaller(c).account : null;
+    const personId = account?.kind === "person" ? account.id : undefined;
     const proof = c.get("credentialProof");
-    const accountChanged = expected && (expected.length !== 1 || actor?.kind !== "user" || actor.user.id !== expected[0]);
+    const accountChanged = expected && (expected.length !== 1 || personId !== expected[0]);
     let connection: ReturnType<typeof room.connect> | undefined;
     let stopIdentity = () => {};
     return guardAppAccessSocket(
@@ -789,7 +791,7 @@ const app = new Hono<AuthContext>().get(
               if (ctx.docId) void revalidateReaderAccess(ctx);
               else void room.revalidate(ctx);
             },
-            { userId: actor?.kind === "user" ? actor.user.id : undefined, sid: proof?.kind === "session" ? proof.sid : undefined },
+            { userId: personId, sid: proof?.kind === "session" ? proof.sid : undefined },
           );
           if (accountChanged) void fatal(ctx, ERROR_CODE.accessDenied, ctx.messages.accessDenied);
         },

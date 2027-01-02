@@ -3,7 +3,7 @@
  * filter of this list. The declaration in `query.ts` reads the address; the service filters with the person's access.
  */
 
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { notebooksService } from "@/service";
@@ -28,7 +28,8 @@ export default ssr<AuthContext>(async (c) => {
   const t = notebookWorkspaceMessages.resolve([locale]).t;
   const words = notesListMessages.resolve([locale]).t;
   const page = notebooksPageMessages.resolve([locale]).t;
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const url = new URL(c.req.url);
 
   const found = await notebooksService.notebook.getByShortId({ shortId: c.req.param("id")! });

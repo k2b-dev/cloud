@@ -1,7 +1,7 @@
 import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
-import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
+import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { isOwnAccountOfPerson, type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
@@ -36,7 +36,7 @@ import { actsForSubject, capabilityPermissions, type NotebookPermissions, notebo
 
 import * as activity from "./activity";
 import { COMMENT_MUTATION_WINDOW_MS } from "./comments";
-import { type HistoryNames, historyNames } from "./history-names";
+import { actingAccount, type HistoryNames, historyNames } from "./history-names";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as workspaceEvents from "./workspace-events";
@@ -44,7 +44,7 @@ import * as workspaceEvents from "./workspace-events";
 /** Whoever asks for a page or a route names who signed in. A capability brings it along. */
 export type AnnotationContext = { permissions?: NotebookPermissions } & (
   | CapabilityExecutionContext
-  | (Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale" | "requestId" | "signal"> & {
+  | (Pick<CapabilityExecutionContext, "locale" | "requestId" | "signal"> & {
       authority: RequestAuthority;
     } & Partial<Pick<CapabilityExecutionContext, "origin" | "target">>)
 );
@@ -100,22 +100,19 @@ const messages = i18n.define({
   },
 });
 const words = (context: AnnotationContext) => messages.resolve([context.locale]).t;
-const actor = (context: AnnotationContext) =>
-  context.actor.kind === "user"
-    ? {
-        kind: "user" as const,
-        id: context.actor.user.id,
-        name: context.actor.user.displayName ?? context.actor.user.uid,
-        avatarHash: context.actor.user.avatarHash,
-        ownOfPerson: false,
-      }
-    : {
-        kind: "service_account" as const,
-        id: context.actor.serviceAccount.id,
-        name: context.actor.serviceAccount.name,
-        avatarHash: null,
-        ownOfPerson: isOwnAccountOfPerson(context.actor.serviceAccount),
-      };
+const callerOf = ({ authority }: AnnotationContext) => {
+  if (!authority) throw new Error("Annotation authority is missing");
+  return requestCaller(authority);
+};
+const actor = (context: AnnotationContext) => actingAccount(callerOf(context));
+/** The caller with the name and picture that are stored beside them, for the time when Cloud no longer knows who it was. */
+const signature = async (context: AnnotationContext) => {
+  const { account, person } = callerOf(context);
+  if (account.kind === "person") return { ...actor(context), name: person?.displayName ?? account.name, avatarHash: account.avatarHash };
+  // The name that the caller carries can be the title of an object, which not every reader may see.
+  const stored = await serviceAccounts.get({ id: account.id });
+  return { ...actor(context), name: stored?.name ?? "", avatarHash: null };
+};
 const via = (context: AnnotationContext) => (context.origin === "assistant" || context.origin === "mcp" ? context.origin : null);
 const conflict = (message: string, details?: Record<string, unknown>): Result<never> =>
   fail({ code: "CONFLICT", message, status: 409, ...(details ? { details } : {}) });
@@ -225,10 +222,7 @@ type OperationRow = {
 };
 /** Whose comments the caller may edit or repeat. A person and the programs with all their rights share theirs. */
 type Writer = readonly StoredActor[];
-const writerOf = async (context: AnnotationContext): Promise<Writer> => {
-  const { kind, id } = actor(context);
-  return serviceAccounts.ownActors({ kind, id });
-};
+const writerOf = async (context: AnnotationContext): Promise<Writer> => serviceAccounts.ownActors(actor(context));
 /** Two sign-ins can have used the same key before they shared their comments. Then each still gets its own one. */
 const repeatedBy = ({ kind, id }: StoredActor, idempotencyKey: string) => sql`
   (author_kind, author_id) IN ${serviceAccounts.ownActorsSql({ kind, id })} AND idempotency_key = ${idempotencyKey}
@@ -247,8 +241,13 @@ const suggestionDecidedBy = (row: SuggestionRow): ActedBy | null =>
 const stateSetBy = (row: RootRow): ActedBy | null =>
   row.state_by_kind && row.state_by_id ? { kind: row.state_by_kind, id: row.state_by_id } : null;
 /** Everyone with Edit may take back a decision about a suggestion. Only an account that a person gave rights of its own is limited to its own decisions. */
-const mayUndo = async (context: AnnotationContext, decidedBy: ActedBy | null) =>
-  !actor(context).ownOfPerson || (decidedBy !== null && serviceAccounts.isOwnActor(await writerOf(context), decidedBy.kind, decidedBy.id));
+const mayUndo = async (context: AnnotationContext, decidedBy: ActedBy | null) => {
+  const { account, person } = callerOf(context);
+  if (person) return true;
+  const stored = await serviceAccounts.get({ id: account.id });
+  if (stored && !isOwnAccountOfPerson(stored)) return true;
+  return decidedBy !== null && serviceAccounts.isOwnActor(await writerOf(context), decidedBy.kind, decidedBy.id);
+};
 /** Loads the names of everyone whom these comments or replies name. */
 const loadNames = (names: HistoryNames, rows: readonly (ReplyRow | RootRow)[]) =>
   names.load(
@@ -518,7 +517,7 @@ export const create = async (noteId: string, input: z.input<typeof AnnotationCre
   if (!parsed.success) return fail(err.badInput(words(context).invalid));
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
-  const identity = actor(context);
+  const identity = await signature(context);
   const value = parsed.data;
   const hash = noteContentHash(JSON.stringify({ ...value, suggestion: value.suggestion ?? null }));
   const result = await withNoteLock(access.data, context, async (tx) => {
@@ -593,7 +592,7 @@ export const reply = async (noteId: string, id: string, input: z.input<typeof An
   if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
-  const identity = actor(context);
+  const identity = await signature(context);
   const writer = await writerOf(context);
   const written = await withNoteLock(access.data, context, async (tx): Promise<Result<ReplyRow>> => {
     const root = await loadRoot(access.data.note.id, id);
@@ -685,7 +684,7 @@ export const mutate = async (
       const [pending] =
         await sql`SELECT id FROM notebooks.annotation_operations WHERE annotation_id = ${id}::uuid AND status = 'pending' LIMIT 1`;
       if (pending) return conflict(words(context).pending, { operationId: pending.id, status: "pending" });
-      const identity = actor(context);
+      const identity = await signature(context);
       await tx`UPDATE notebooks.annotations SET state = ${input.kind === "resolve" ? "resolved" : "open"}, state_by_kind = ${identity.kind}, state_by_id = ${identity.id}::uuid, state_by_name = ${identity.name}, state_at = now(), state_via = ${via(context)}, updated_at = now() WHERE id = ${id}::uuid`;
     } else {
       if (!mutable(row, await writerOf(context), true)) return fail(err.forbidden(words(context).own));
@@ -705,7 +704,7 @@ export const mutate = async (
         if (pending && suggestion !== row.suggestion)
           return conflict(words(context).pending, { operationId: pending.id, status: "pending" });
         if (row.suggestion_state === "accepted" && suggestion !== row.suggestion) return conflict(words(context).undoFirst);
-        const identity = actor(context);
+        const identity = await signature(context);
         const newSuggestion = suggestion !== row.suggestion && suggestion !== null;
         const state = suggestion === row.suggestion ? row.suggestion_state : suggestion === null ? null : "open";
         const table = replyRow ? "notebooks.annotation_replies" : "notebooks.annotations";
@@ -782,7 +781,7 @@ export const reject = async (noteId: string, id: string, input: z.input<typeof A
     const selected = allowed.data;
     const state = parsed.data.rejected ? "rejected" : "open";
     if (selected.suggestion_state !== state) {
-      const identity = actor(context);
+      const identity = await signature(context);
       const table = parsed.data.replyId ? "notebooks.annotation_replies" : "notebooks.annotations";
       await tx`UPDATE ${sql(table)} SET suggestion_state = ${state}, suggestion_state_by_kind = ${identity.kind},
         suggestion_state_by_id = ${identity.id}::uuid, suggestion_state_by_name = ${identity.name},
@@ -840,7 +839,7 @@ export const operate = async (
   if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
-  const identity = actor(context);
+  const identity = await signature(context);
   const writer = await writerOf(context);
   return withNoteLock(access.data, context, async () => {
     const root = await loadRoot(access.data.note.id, id);

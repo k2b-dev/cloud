@@ -22,9 +22,10 @@ import {
   renewAccess,
   requestCaller,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
-import { accounts, escapeLikePattern, type ServiceAccountKind } from "@k2b/cloud/services";
+import { accounts, escapeLikePattern } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, SQLQuery, TransactionSQL } from "bun";
@@ -47,7 +48,7 @@ type DbNotebookAccess = {
   user_uid: string | null;
   user_avatar_hash: string | null;
   group_name: string | null;
-  service_account_kind: ServiceAccountKind | null;
+  service_account_owner: AccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
@@ -66,11 +67,13 @@ export type NotebookAccessCaller = RequestAuthority & { locale?: string };
 
 /** An administrator of the installation manages every notebook. Asked again in the transaction of the change. */
 const administersInstallation = async (caller: RequestAuthority, db: SQL): Promise<boolean> => {
-  const user = requestCaller(caller).person;
+  const { person, credential } = requestCaller(caller);
+  // The Cloud app on a phone administers nothing.
   return Boolean(
-    user &&
-      hasRole(user, "admin") &&
-      (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db)),
+    person &&
+      hasRole(person, "admin") &&
+      credential?.kind !== "mobile" &&
+      (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, db)),
   );
 };
 
@@ -130,7 +133,7 @@ const mapAccessRow = (row: DbNotebookAccess): AccessEntry => {
     permission: row.permission,
     createdAt: row.created_at.toISOString(),
     ...(principal.type === "user" ? { avatarHash: row.user_avatar_hash } : {}),
-    serviceAccountKind: row.service_account_kind ?? undefined,
+    serviceAccountOwner: row.service_account_owner ?? undefined,
     ...(row.at_rest ? { atRest: true as const } : {}),
   };
 };
@@ -230,7 +233,7 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind,
+            ${serviceAccountOwnerWordSql()} AS service_account_owner,
             ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
@@ -256,7 +259,7 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind,
+            ${serviceAccountOwnerWordSql()} AS service_account_owner,
             ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
