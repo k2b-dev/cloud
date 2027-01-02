@@ -287,12 +287,12 @@ for (const outcome of ["late", "gone"] as const)
         expect(await text()).toMatch(/\| Dye +\| a +\| b +\|/);
         expect(await reported()).toEqual([]);
       } else {
-        await page.waitForFunction(() => window.sharedEditorHarness.errors().includes("structureFailed"));
-        expect(await reported()).toEqual(["structureFailed"]);
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().includes("notLoaded:moveRowUp"));
+        expect(await reported()).toEqual(["notLoaded:moveRowUp"]);
         // The person gets a paste that needs it back as text.
         await plain("a\tb");
         await page.waitForFunction(() => window.sharedEditorHarness.errors().includes("recovery:a\tb"));
-        expect(await reported()).toEqual(["structureFailed", "recovery:a\tb"]);
+        expect(await reported()).toEqual(["notLoaded:moveRowUp", "recovery:a\tb"]);
         expect(await text()).toBe(waiting);
         // In the text it goes in as it is.
         await page.locator(".cm-line", { hasText: "After" }).click();
@@ -316,9 +316,10 @@ const early = async (outcome: "late" | "never" = "late") => {
   const page = await context.newPage();
   const failures = pageErrors(page);
   const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
+  let gone = outcome !== "late";
   await page.route(`**${sanitizerPath}`, async (route) => {
     await blocked;
-    if (outcome === "never") await route.abort();
+    if (gone) await route.abort();
     else await route.continue();
   });
   await page.goto(server.url.href);
@@ -335,6 +336,10 @@ const early = async (outcome: "late" | "never" = "late") => {
         document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
       }, data),
     arrives: release,
+    /** The next request gets an answer. */
+    online: () => {
+      gone = false;
+    },
     async [Symbol.asyncDispose]() {
       release();
       await context.close();
@@ -421,6 +426,139 @@ test("a move of the row that waits does not end the word that is typed meanwhile
     expect(await editor.errors()).toEqual(["structureFailed"]);
     expect(await editor.text()).toContain(opened ? "| Paperabc | 4 |" : "| abc | 4 |");
   }
+}, 60_000);
+
+/** The same steps before and after the later part is there; `[` and `]` stand around the selection. */
+const write = async (page: Page, marked: string) => {
+  const from = marked.indexOf("[");
+  const text = marked.replaceAll(/[[\]]/g, "");
+  await page.evaluate(
+    ([text, from, to]) => {
+      window.sharedEditorHarness.load(text);
+      window.sharedEditorHarness.selection(from, to);
+    },
+    [text, from, marked.indexOf("]") - 1] as const,
+  );
+};
+type Command = Parameters<Window["sharedEditorHarness"]["command"]>[0];
+const command = (page: Page, name: Command) => page.evaluate((name) => window.sharedEditorHarness.command(name), name);
+
+test("a command of the text that comes before its part does the same as one that comes after it", async () => {
+  await using ready = await early();
+  ready.arrives();
+  const steps: [text: string, commands: Command[]][] = [
+    ["One [two] three", ["bold"]],
+    ["One [two] three", ["bold", "italic"]],
+    ["One **[two]** three", ["bold"]],
+    ["One [two] three", ["link"]],
+    ["[One\ntwo]\n\nthree", ["bulletList"]],
+    ["[One\ntwo]\n\nthree", ["orderedList", "quote"]],
+    ["One[]\n\nthree", ["heading1"]],
+    ["One[]\n\nthree", ["heading3", "heading2"]],
+    ["[One\ntwo]", ["codeBlock"]],
+    ["One[]", ["rule"]],
+    ["One[]", ["table"]],
+  ];
+  const held: { marked: string; names: Command[]; text: string }[] = [];
+  for (const [marked, names] of steps) {
+    await write(ready.page, marked);
+    await ready.page.waitForFunction(() => document.activeElement?.classList.contains("cm-content"));
+    for (const name of names) await command(ready.page, name);
+    await ready.page.keyboard.type("x");
+    held.push({ marked, names, text: await ready.text() });
+  }
+  for (const { marked, names, text } of held) {
+    await using editor = await early();
+    await write(editor.page, marked);
+    for (const name of names) await command(editor.page, name);
+    expect(await editor.text()).toBe(marked.replaceAll(/[[\]]/g, ""));
+    editor.arrives();
+    await editor.page.waitForFunction((before) => window.sharedEditorHarness.text() !== before, await editor.text());
+    await editor.page.waitForTimeout(0);
+    await editor.page.keyboard.type("x");
+    expect({ marked, names, text: await editor.text(), errors: await editor.errors() }).toEqual({ marked, names, text, errors: [] });
+  }
+}, 120_000);
+
+test("a command of the text that waits takes the letters typed since, and leaves who has gone on where they are", async () => {
+  const typed = async (marked: string, name: Command, text: string, expected: string, undone: string) => {
+    await using editor = await early();
+    const { page } = editor;
+    await write(page, marked);
+    await command(page, name);
+    await page.keyboard.type(text);
+    const before = await editor.text();
+    editor.arrives();
+    await page.waitForFunction((before) => window.sharedEditorHarness.text() !== before, before);
+    await page.keyboard.type("er");
+    expect({ name, text: await editor.text(), errors: await editor.errors() }).toEqual({ name, text: expected, errors: [] });
+    for (let step = 0; step < 2; step++) await page.keyboard.press("ControlOrMeta+z");
+    expect({ name, undone: await editor.text() }).toEqual({ name, undone });
+  };
+  await typed("One [] three", "bold", "new", "One **newer** three", "One new three");
+  await typed("One [two] three", "italic", "new", "One *newer* three", "One new three");
+  await typed("One[]", "heading1", " new", "# One newer", "One new");
+  await typed("One[]", "bulletList", " new", "- One newer", "One new");
+
+  // Who writes elsewhere stays there, and so does the command.
+  await using editor = await early();
+  const { page } = editor;
+  await write(page, "One [two]\n\nLast");
+  await command(page, "bold");
+  await page.evaluate(() => {
+    window.sharedEditorHarness.remote(0, "From somebody else. ");
+    window.sharedEditorHarness.selection(window.sharedEditorHarness.text().length);
+  });
+  await page.keyboard.type(" wo");
+  editor.arrives();
+  await page.waitForFunction(() => window.sharedEditorHarness.text().includes("**"));
+  await page.keyboard.type("rd");
+  expect(await editor.text()).toBe("From somebody else. One **two**\n\nLast word");
+  expect(await editor.errors()).toEqual([]);
+}, 60_000);
+
+test("a command of the text that has lost its place says so and changes nothing", async () => {
+  for (const [marked, change] of [
+    ["One [] three", () => window.sharedEditorHarness.selection(0)],
+    ["One [two] three", () => window.sharedEditorHarness.remote(3, "", 8)],
+    ["One [two] three", () => window.sharedEditorHarness.readOnly(true)],
+  ] as const) {
+    await using editor = await early();
+    const { page } = editor;
+    await write(page, marked);
+    await command(page, "bold");
+    await page.evaluate(change);
+    const before = await editor.text();
+    editor.arrives();
+    await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
+    expect({ marked, text: await editor.text(), errors: await editor.errors() }).toEqual({
+      marked,
+      text: before,
+      errors: ["notApplied:bold"],
+    });
+  }
+}, 60_000);
+
+test("without its part a command of the text says what did not work, writing goes on, and the next try works", async () => {
+  await using editor = await early("never");
+  const { page } = editor;
+  await write(page, "One [two] three");
+  await command(page, "bold");
+  editor.arrives();
+  await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
+  expect(await editor.errors()).toEqual(["notLoaded:bold"]);
+  await page.keyboard.type("new");
+  await page.keyboard.press("Enter");
+  expect(await editor.text()).toBe("One new\nthree");
+  // Every try asks again, and says it again.
+  await command(page, "heading1");
+  await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+  expect(await editor.errors()).toEqual(["notLoaded:bold", "notLoaded:heading1"]);
+  editor.online();
+  await command(page, "heading1");
+  await page.waitForFunction(() => window.sharedEditorHarness.text().includes("# "));
+  expect(await editor.text()).toBe("One new\n# three");
+  expect((await editor.errors()).length).toBe(2);
 }, 60_000);
 
 for (const outcome of ["late", "never"] as const)

@@ -1,22 +1,19 @@
-/** Toolbar and keyboard commands. Each one is a plain Markdown edit of the selection. */
-import { type ChangeSpec, EditorSelection, type EditorState, Facet, type Line, type TransactionSpec } from "@codemirror/state";
+/**
+ * What the toolbar and keyboard commands write. Each one is a plain Markdown edit of the selection. It loads after the first
+ * part of the editor, so it takes everything it shares with that part as `tools`.
+ */
+import type { ChangeSpec, EditorSelection, EditorState, Line, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import type { Waiting } from "./clipboard-loading";
+import type { InlineFormat } from "./format-labels";
+import type { TableTools } from "./table";
 
-/** Insertion text follows the editor's inherited locale, including keyboard commands. */
-export const formatLabels = Facet.define<
-  { link: string; column: (column: number) => string },
-  { link: string; column: (column: number) => string }
->({
-  combine: (values) => values[0] ?? { link: "Link", column: (column) => `Column ${column}` },
-});
-
-/** Named Markdown marks or an app's single-line paired delimiter (for example Notebook's `==`). */
-export type InlineFormat = "bold" | "italic" | "code" | "strike" | "link" | { marker: string };
+type FormatTools = Pick<TableTools, "EditorSelection" | "formatLabels">;
 /** What stands on both sides of formatted text; a link has no such sign. */
 export const formatMarker = (name: InlineFormat): string | undefined =>
   typeof name === "string" ? { bold: "**", italic: "*", code: "`", strike: "~~", link: undefined }[name] : name.marker;
 /** Pure transaction spec, also used when a missing table cell must be materialized atomically. */
-export const inlineFormat = (state: EditorState, name: InlineFormat): TransactionSpec => {
+export const inlineFormat = (state: EditorState, { EditorSelection, formatLabels }: FormatTools, name: InlineFormat): TransactionSpec => {
   if (name === "link") {
     const { from, to } = state.selection.main;
     const label = state.sliceDoc(from, to) || state.facet(formatLabels).link;
@@ -31,7 +28,6 @@ export const inlineFormat = (state: EditorState, name: InlineFormat): Transactio
   if (!marker || /[|\r\n]/.test(marker)) return {};
   return {
     ...state.changeByRange((range) => {
-      const text = state.sliceDoc(range.from, range.to);
       const before = state.sliceDoc(Math.max(0, range.from - marker.length), range.from);
       const after = state.sliceDoc(range.to, Math.min(state.doc.length, range.to + marker.length));
       const italicBoundary =
@@ -47,7 +43,11 @@ export const inlineFormat = (state: EditorState, name: InlineFormat): Transactio
           range: EditorSelection.range(range.from - marker.length, range.to - marker.length),
         };
       return {
-        changes: { from: range.from, to: range.to, insert: `${marker}${text}${marker}` },
+        // Two signs and not a new word, so a caret in the word stays in it.
+        changes: [
+          { from: range.from, insert: marker },
+          { from: range.to, insert: marker },
+        ],
         range: EditorSelection.range(range.from + marker.length, range.to + marker.length),
       };
     }),
@@ -55,18 +55,16 @@ export const inlineFormat = (state: EditorState, name: InlineFormat): Transactio
   };
 };
 
-/** One edit of the selection. The focus stays in the text, or goes there from the toolbar. */
-const command = (edit: (state: EditorState) => TransactionSpec) => (view: EditorView) => {
-  if (view.state.readOnly) return false;
-  view.dispatch({ userEvent: "input.format", ...edit(view.state) });
-  view.focus();
-  return true;
-};
-const inlineCommand = (name: InlineFormat) => command((state) => inlineFormat(state, name));
+type Edit = (state: EditorState, tools: FormatTools) => TransactionSpec;
+const inlineCommand =
+  (name: InlineFormat): Edit =>
+  (state, tools) =>
+    inlineFormat(state, tools, name);
 
 /** Changes the beginning of all selected lines; `edit` gets them from top to bottom. */
-const lineCommand = (edit: (lines: Line[], state: EditorState) => ChangeSpec[]) =>
-  command((state) => {
+const lineCommand =
+  (edit: (lines: Line[], state: EditorState) => ChangeSpec[]): Edit =>
+  (state) => {
     const numbers = new Set<number>();
     for (const range of state.selection.ranges)
       for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) numbers.add(n);
@@ -74,7 +72,7 @@ const lineCommand = (edit: (lines: Line[], state: EditorState) => ChangeSpec[]) 
     const changes = state.changes(edit(lines, state));
     // A caret at the line start follows the new prefix, so the next typed letter lands after it.
     return { changes, selection: state.selection.map(changes, 1) };
-  });
+  };
 
 const linePrefix = (pattern: RegExp, prefix: string) =>
   lineCommand((lines) => {
@@ -117,7 +115,7 @@ const heading = (level: number) => {
   });
 };
 
-const insertTable = command((state) => {
+const insertTable: Edit = (state, { formatLabels }) => {
   const line = state.doc.lineAt(state.selection.main.from);
   const lead = line.length ? "\n\n" : "";
   const labels = state.facet(formatLabels);
@@ -127,9 +125,9 @@ const insertTable = command((state) => {
     changes: { from: line.to, insert: `${lead}| ${first} | ${labels.column(2)} |\n| --- | --- |\n|   |   |\n` },
     selection: { anchor, head: anchor + first.length },
   };
-});
+};
 
-export const commands = {
+const edits = {
   bold: inlineCommand("bold"),
   italic: inlineCommand("italic"),
   code: inlineCommand("code"),
@@ -138,7 +136,7 @@ export const commands = {
   heading1: heading(1),
   heading2: heading(2),
   heading3: heading(3),
-  codeBlock: command((state) => {
+  codeBlock: (state) => {
     const from = state.doc.lineAt(state.selection.main.from).from;
     const to = state.doc.lineAt(state.selection.main.to).to;
     const text = state.sliceDoc(from, to);
@@ -152,29 +150,75 @@ export const commands = {
       changes: { from, to, insert: `${lead}${fence}\n${text}\n${fence}${tail}` },
       selection: { anchor: start, head: start + text.length },
     };
-  }),
+  },
   bulletList: linePrefix(/^\s*[-*] /, "- "),
   orderedList,
   quote: linePrefix(/^> ?/, "> "),
   link: inlineCommand("link"),
-  table: (view: EditorView) => {
-    const inserted = insertTable(view);
-    if (inserted)
-      queueMicrotask(() => {
-        if (!view.dom.isConnected) return;
-        const { from } = view.state.selection.main;
-        const table = [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find(
-          (element) => view.posAtDOM(element) === from - 2,
-        );
-        // The first title is chosen, so typing replaces it.
-        table?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
-      });
-    return inserted;
-  },
-  rule: command((state) => {
+  table: insertTable,
+  rule: (state) => {
     const line = state.doc.lineAt(state.selection.main.from);
     const previousHasText = line.number > 1 && state.doc.line(line.number - 1).text.trim().length > 0;
     const lead = line.length ? "\n\n" : previousHasText ? "\n" : "";
     return { changes: { from: line.to, insert: `${lead}---\n` } };
-  }),
+  },
+} satisfies Record<string, Edit>;
+export type CommandName = keyof typeof edits;
+
+/** The first title of a new table is chosen, so typing replaces it. */
+const enterNewTable = (view: EditorView) =>
+  queueMicrotask(() => {
+    if (!view.dom.isConnected) return;
+    const { from } = view.state.selection.main;
+    const table = [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find(
+      (element) => view.posAtDOM(element) === from - 2,
+    );
+    table?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
+  });
+
+/** The place of a command that waited. It moves along with every change, and takes in what the person typed there. */
+const placeOf = ({ selection, since }: Waiting, tools: TableTools) =>
+  since.reduce((place: EditorSelection, { changes, docChanged, transactions }) => {
+    if (!docChanged) return place;
+    if (!transactions.some((tr) => ["input", "delete", "move", "undo", "redo"].some((event) => tr.isUserEvent(event))))
+      return place.map(changes, 1);
+    const ranges = place.ranges.map(({ from, to }) => tools.EditorSelection.range(changes.mapPos(from, -1), changes.mapPos(to, 1)));
+    return tools.EditorSelection.create(ranges, place.mainIndex);
+  }, selection);
+
+/** One edit of the selection. The focus stays in the text, or goes there from the toolbar. `own` waited, as one of `all`. */
+export const runCommand = (view: EditorView, tools: TableTools, name: CommandName, own?: Waiting, all: Iterable<Waiting> = []): boolean => {
+  const { state } = view;
+  const edit: Edit = edits[name];
+  if (!own) {
+    view.dispatch({ userEvent: "input.format", ...edit(state, tools) });
+    view.focus();
+    if (name === "table") enterNewTable(view);
+    return true;
+  }
+  const selection = placeOf(own, tools);
+  const stays = state.selection.eq(selection);
+  const empty = selection.ranges.every((range) => range.empty);
+  // Somebody took the text away, or the person went on before they typed anything between the two signs.
+  if (state.readOnly || (empty && (!own.selection.main.empty || (!stays && ["bold", "italic", "code", "strike"].includes(name))))) {
+    state.facet(tools.tableHost)?.onError("notApplied", name);
+    return false;
+  }
+  const base = stays ? state : state.update({ selection, filter: false }).state;
+  const { changes, newSelection } = base.update({ ...edit(base, tools), filter: false });
+  // Several commands for the same text: the next one goes on with the selection that this one leaves. A paste looks for
+  // its own place.
+  const next = stays ? [...all].filter((other) => !("clipboard" in other) && placeOf(other, tools).eq(selection)) : [];
+  view.dispatch({
+    changes,
+    // Who has gone on stays where they are, also between the two signs.
+    selection: stays ? newSelection : state.selection.map(changes, -1),
+    userEvent: "input.format",
+    annotations: tools.isolateHistory.of("full"),
+  });
+  for (const other of next) Object.assign(other, { selection: view.state.selection, since: [] });
+  // Another field keeps its caret.
+  if (!view.dom.ownerDocument.activeElement?.matches("input, textarea, select, [contenteditable]")) view.focus();
+  if (name === "table" && stays) enterNewTable(view);
+  return true;
 };

@@ -1,8 +1,9 @@
 import { history, historyKeymap, redo, undo } from "@codemirror/commands";
 import { ChangeSet, Transaction } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
+import { commands } from "../src/text-editor/commands";
 import { createTextEditor } from "../src/text-editor/engine";
-import { commands, type InlineFormat } from "../src/text-editor/format";
+import type { InlineFormat } from "../src/text-editor/format-labels";
 import {
   applyChanges,
   deleteColumn,
@@ -49,7 +50,8 @@ const load = (doc: string, collaborative = false, maxLength = 2097152, customHis
         : { undo: () => undo(editor.view), redo: () => redo(editor.view) }),
       maxPasteCells: 2000,
       onRecovery: (text) => errors.push(`recovery:${text}`),
-      onError: (code) => errors.push(code),
+      // What did not work, where the person is told.
+      onError: (code, action) => errors.push(code === "notLoaded" || code === "notApplied" ? `${code}:${action}` : code),
       ...(collaborative
         ? {
             structure: {

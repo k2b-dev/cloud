@@ -5,7 +5,8 @@
 import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { Choice, Edit, Place, Spot, TableTools } from "./table";
-import { type Change, escapeCell, gridLine, rowCount, type Table, width } from "./table-lines";
+import { type Change, gridLine, rowCount, type Table, width } from "./table-lines";
+import { writeCell } from "./table-ops";
 
 /**
  * The one gate for text that was held back and is written later: letters on their way while a cell moved, letters that
@@ -1006,7 +1007,7 @@ const WAITS_MS = 3_000;
  * server writes the whole table anew, with this text.
  */
 export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string): (() => void) => {
-  const { cellChanges, cellOf, choices, commit, follow, recover, setCellText, tablesIn, textOf, waits } = tools;
+  const { cellChanges, cellOf, choices, commit, follow, recover, tablesIn, textOf, waits } = tools;
   if (waits.has(view)) return () => {};
   const textAt = (at: Place) => cellOf(tablesIn(view.state)[at.table], at)?.text ?? "";
   let left: { at: Place; text: string; held: string }[] = [];
@@ -1017,8 +1018,7 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
     const choice = choices.get(view);
     for (const { at, text, held } of left) {
       const table = tablesIn(view.state)[at.table];
-      const cell = cellOf(table, at);
-      const changes = table && (cell ? cellChanges(cell.text, text, cell.from) : setCellText(table, at.r, at.c, escapeCell(text)));
+      const changes = table && writeCell(cellChanges, table, at.r, at.c, text);
       if (!changes || !mayWrite(view, textAt(at), [held]) || (changes.length && !sendCells(view, tools, table, changes)))
         recover(view, text);
     }

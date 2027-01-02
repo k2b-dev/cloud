@@ -5,7 +5,7 @@ import { drawSelection, EditorView, keymap, placeholder, runScopeHandlers } from
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { tags } from "@lezer/highlight";
 import { clipboardLoading } from "./clipboard-loading";
-import { commands } from "./format";
+import { commands } from "./commands";
 import { formattedView } from "./formatted";
 import { markdown } from "./language";
 import { cleanPaste } from "./paste";

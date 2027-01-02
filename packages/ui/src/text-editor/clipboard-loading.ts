@@ -1,17 +1,19 @@
 import type { EditorSelection } from "@codemirror/state";
-import { type EditorView, ViewPlugin } from "@codemirror/view";
+import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { deferredParts, loadDeferredParts, preloadParts } from "./clipboard";
 import type { TableHost } from "./table";
 import { CELLS } from "./table-lines";
 
-/** A paste that waits. Its selection moves along with every change in the text; `replayPaste` brings it in. */
-export type PendingPaste = {
-  selection: EditorSelection;
-  /** False when somebody replaced the selected text, or the person selected something else. */
-  valid: boolean;
-  edited: boolean;
-  replaying: boolean;
-  restore?: EditorSelection;
+/** What waits for the later part: where the person asked for it, and everything that has happened in the text since. */
+export type Waiting = { selection: EditorSelection; since: ViewUpdate[] };
+export const waiting = new WeakMap<EditorView, Set<Waiting>>();
+export const addWaiting = <T extends Waiting>(view: EditorView, own: T): T => {
+  waiting.set(view, (waiting.get(view) ?? new Set<Waiting>()).add(own));
+  return own;
+};
+
+/** A paste that waits; `replayPaste` brings it in. */
+export type PendingPaste = Waiting & {
   target: EventTarget | null;
   /** What the field of a table held. */
   text: string | false | null;
@@ -23,13 +25,13 @@ export type PendingPaste = {
   recover: () => void;
 };
 
-/** Preload on focus and map a delayed paste through edits at its original target. */
+/** Preload on focus and hold a paste until the later part can bring it in. */
 export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null, syncSelection?: (view: EditorView) => void) =>
   ViewPlugin.define((view) => {
-    let pending: PendingPaste | undefined;
+    let pending = false;
     const paste = (event: ClipboardEvent) => {
       const { clipboardData: data, target } = event;
-      if (view.state.readOnly || deferredParts() || pending?.replaying || !data) return;
+      if (view.state.readOnly || deferredParts() || !data) return;
       const field = target instanceof Element && target.closest(".k2b-ste-field");
       const text = data.getData("text/plain");
       const html = data.getData("text/html");
@@ -72,11 +74,9 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       syncSelection?.(view);
       const document = view.dom.ownerDocument;
       const native = document.getSelection();
-      const queued: PendingPaste = {
+      const queued: PendingPaste = addWaiting(view, {
         selection: view.state.selection,
-        valid: true,
-        edited: false,
-        replaying: false,
+        since: [],
         target,
         text: field && field.textContent,
         shown: field && field.parentElement!.textContent,
@@ -84,13 +84,14 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         range: native?.rangeCount ? native.getRangeAt(0).cloneRange() : null,
         clipboard,
         recover,
-      };
-      pending = queued;
+      });
+      pending = true;
       loadDeferredParts()
         .then(
           () => deferredParts()!.replayPaste(view, queued, syncSelection),
           () => {
-            if (html || field || queued.edited || !queued.valid || !view.hasFocus || view.state.readOnly) return recover();
+            const changed = queued.since.some(({ docChanged, state }) => docChanged || !state.selection.eq(queued.selection));
+            if (html || field || changed || !view.hasFocus || view.state.readOnly) return recover();
             // Plain text goes into the text as it is, if the person is still there.
             passFiles();
             view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
@@ -98,28 +99,15 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         )
         .catch(recover)
         .finally(() => {
-          pending = undefined;
+          pending = false;
+          waiting.get(view)!.delete(queued);
         });
     };
     view.dom.addEventListener("focusin", preloadParts);
     view.dom.addEventListener("paste", paste, true);
     return {
       update(update) {
-        if (!pending) return;
-        if (pending.replaying) {
-          pending.restore = pending.restore?.map(update.changes, 1);
-          return;
-        }
-        for (const tr of update.transactions) {
-          if (tr.docChanged) {
-            const { ranges } = pending.selection;
-            tr.changes.iterChangedRanges((from, to) => {
-              if (ranges.some((range) => from < range.to && to > range.from)) pending!.valid = false;
-            });
-            pending.selection = pending.selection.map(tr.changes, -1);
-            pending.edited = true;
-          } else if (tr.selection && !tr.state.selection.eq(pending.selection)) pending.valid = false;
-        }
+        for (const { since } of waiting.get(view) ?? []) since.push(update);
       },
       destroy() {
         view.dom.removeEventListener("focusin", preloadParts);

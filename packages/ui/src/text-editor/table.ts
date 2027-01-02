@@ -36,7 +36,8 @@ import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type Vi
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { type Deferred, deferredParts, loadDeferredParts, preloadParts } from "./clipboard";
 import { clipboardLoading } from "./clipboard-loading";
-import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
+import type { CommandName } from "./format";
+import { formatLabels, type InlineFormat } from "./format-labels";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { shownCells, tableHtml, tsv } from "./table-copy";
@@ -95,7 +96,11 @@ export type TableHost = {
       caret: { row: number; column: number },
     ) => Promise<TableFocusTarget | void>;
   };
-  onError: (code: "structureUnavailable" | "structureFailed" | "pasteTooLarge" | "textTooLarge" | "cellRemoved") => void;
+  /** `action`: what the person asked for, when a part of the editor did not load or the text changed before it was there. */
+  onError: (
+    code: "structureUnavailable" | "structureFailed" | "pasteTooLarge" | "textTooLarge" | "cellRemoved" | "notLoaded" | "notApplied",
+    action?: CommandName | MenuAction | "editMarkdown",
+  ) => void;
   onRecovery: (text: string) => void;
   /** The focus of a cell is separate from CodeMirror contentDOM focus; collaboration maps these offsets to its own cursor. */
   onCellSelection?: (selection: { anchor: number; head: number } | null) => void;
@@ -408,17 +413,28 @@ const sources = new WeakMap<HTMLElement, SourceSession>();
  * Runs something that no first key needs. That part loads as soon as a text has a table. An action that comes earlier
  * waits for it, and goes on only while `still` says that it finds what it was meant for.
  */
-const later = (view: EditorView, still: () => boolean, run: (parts: Deferred) => void): void => {
+export const later = (
+  view: EditorView,
+  action: Parameters<TableHost["onError"]>[1],
+  still: () => boolean,
+  run: (parts: Deferred) => void,
+): Promise<void> | void => {
   const parts = deferredParts();
   if (parts) return run(parts);
-  const failed = () => view.dom.isConnected && hostOf(view)?.onError("structureFailed");
-  loadDeferredParts().then(() => (view.dom.isConnected && still() ? run(deferredParts()!) : failed()), failed);
+  const failed = (code: "structureFailed" | "notLoaded") => {
+    if (view.dom.isConnected) hostOf(view)?.onError(code, action);
+  };
+  return loadDeferredParts().then(
+    () => (view.dom.isConnected && still() ? run(deferredParts()!) : failed("structureFailed")),
+    () => failed("notLoaded"),
+  );
 };
 
 /** Opens the Markdown of one table in its place. */
 export const editTableSource = (view: EditorView, wrap: HTMLElement): void =>
-  later(
+  void later(
     view,
+    "editMarkdown",
     () => wrap.isConnected,
     ({ openTableSource }) => openTableSource(view, wrap, sourceTools()),
   );
@@ -693,8 +709,8 @@ const commit = (view: EditorView) => {
   let place: (at: number) => number;
   if (from === null) {
     local = T.escapeCell(next);
-    const [change] = T.setCellText(table, choice.a.r, choice.a.c, local);
-    changes = view.state.changes(change);
+    const change = T.addCell(table, choice.a.r, choice.a.c, local);
+    changes = view.state.changes(change ?? []);
     const start = change ? change.from + change.insert.length - 2 - local.length : 0;
     place = (at) => start + at;
   } else {
@@ -1172,8 +1188,9 @@ export const runTableAction = (
     const chosen = choice?.table === index && choice.a.r === r && choice.a.c === c ? choice : null;
     // It ends the writing, and the next letter would then replace what the person typed since.
     const written = chosen?.field?.textContent;
-    return later(
+    return void later(
       view,
+      action,
       () => (chosen ? choices.get(view) === chosen && chosen.field?.textContent === written : view.state.doc.eq(doc)),
       ({ changeTable }) => {
         const from = chosen ? tableOf(view)!.from : tableFrom;
@@ -1586,6 +1603,7 @@ export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean 
   const before = { text: textOf(field), caret: selectionOffsets(field) };
   later(
     view,
+    typeof name === "string" ? name : undefined,
     () => choices.get(view) === choice,
     ({ formatCells }) => formatCells(view, tableTools, wrap, name, before),
   );
@@ -1766,7 +1784,7 @@ export const tableGrid = (): Extension => [
 ];
 
 /** What `table-changes.ts` uses of this file and its libraries. */
-const tableTools = {
+export const tableTools = {
   areaOf,
   cellAtPos,
   cellChanges: T.cellChanges,
@@ -1788,9 +1806,8 @@ const tableTools = {
   finish,
   follow,
   formatLabels,
-  formatMarker,
-  inlineFormat,
   inTable,
+  isolateHistory,
   lose,
   MapMode,
   open,
@@ -1800,7 +1817,6 @@ const tableTools = {
   recover,
   renderCell,
   selectionOffsets,
-  setCellText: T.setCellText,
   show,
   sources,
   sync,

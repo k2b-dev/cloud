@@ -5,11 +5,12 @@
  */
 import type { EditorView } from "@codemirror/view";
 import { convertHtml, parseClipboardHtml } from "./clipboard-html";
-import type { InlineFormat } from "./format";
+import { formatMarker, inlineFormat } from "./format";
+import type { InlineFormat } from "./format-labels";
 import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
-import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { CELLS, type Change, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
 import { keepWaiting, sendCells } from "./table-moves";
 import * as T from "./table-ops";
 
@@ -300,7 +301,7 @@ const MAX_PASTE_CELLS = 2000;
 
 /** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
 const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const { ChangeSet, choose, currentTable, findTables, setCellText, tableHost, Text } = tools;
+  const { cellChanges, cellDisplayMap, ChangeSet, choose, currentTable, findTables, tableHost, Text } = tools;
   const host = view.state.facet(tableHost);
   const cellCount = grid.reduce((n, row) => n + row.length, 0);
   if (view.state.readOnly) return;
@@ -331,7 +332,11 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   const missing = at.r + grid.length - rowCount(t);
   if (missing > 0) apply(insertRow(t, rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
   if (grid.some((row, i) => gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
-  apply(grid.flatMap((row, i) => row.flatMap((value, j) => setCellText(t, at.r + i, at.c + j, raw ? value : escapeCell(value)))));
+  apply(
+    grid.flatMap((row, i) =>
+      row.flatMap((value, j) => T.writeCell(cellChanges, t, at.r + i, at.c + j, raw ? cellDisplayMap(value).text : value)),
+    ),
+  );
   if (wider && host?.structure) {
     // Only the host adds columns to a table that others write in.
     const { available, replaceSource } = host.structure;
@@ -423,13 +428,24 @@ export const formatCells = (
   name: InlineFormat,
   before: { text: string; caret: [number, number] },
 ): void => {
-  const { areaOf, cellAtPos, cellDisplayMap, cellOf, ChangeSet, choices, dispatchChanges, EditorSelection, EditorState, fieldOf } = tools;
-  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
-    tools;
+  const {
+    areaOf,
+    cellAtPos,
+    cellChanges,
+    cellDisplayMap,
+    cellOf,
+    ChangeSet,
+    choices,
+    dispatchChanges,
+    EditorSelection,
+    EditorState,
+    fieldOf,
+  } = tools;
+  const { findTables, formatLabels, open, queueSelection, selectionOffsets, show, sources } = tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
-    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
+    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, tools, name));
     return;
   }
   const choice = choices.get(view);
@@ -467,7 +483,7 @@ export const formatCells = (
     let t = table;
     if (one && !cellOf(t, choice.a)) {
       // A short row gets its cell together with the format.
-      first = view.state.changes(setCellText(t, r0, c0, ""));
+      first = view.state.changes(T.writeCell(cellChanges, t, r0, c0, ""));
       doc = first.apply(doc);
       t = findTables(doc.toString()).find(({ from }) => from === table.from)!;
     }
@@ -488,7 +504,7 @@ export const formatCells = (
     selection: EditorSelection.create(ranges),
     extensions: [EditorState.allowMultipleSelections.of(true), formatLabels.of(view.state.facet(formatLabels))],
   });
-  const formatted = base.update(inlineFormat(base, name));
+  const formatted = base.update(inlineFormat(base, tools, name));
   const changes: Change[] = [];
   first.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
   // An empty cell and a link need more typing, so the cell opens for it.
