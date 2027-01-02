@@ -431,18 +431,30 @@ const planStructure = (text: Y.Text, record: SharedTextStructuralHistory): { cha
  */
 export const prepareIngressHistory = (text: Y.Text) => {
   const signature = () =>
-    JSON.stringify(
-      T.findTables(text.toString()).map((table) => ({
-        header: anchor(text, table.lines[0]!.to),
-        hyphens: table.lines[1]!.cells.map((cell) => anchor(text, cell.from + cell.text.indexOf("-"))),
-        rows: table.lines.map((line) => ({
-          before: line.from > 0 ? anchor(text, line.from - 1) : null,
-          pipes: line.pipes.map((at) => anchor(text, at)),
-        })),
-      })),
-    );
+    T.findTables(text.toString()).map((table) => ({
+      columns: JSON.stringify([
+        anchor(text, table.lines[0]!.to),
+        table.lines[1]!.cells.map((cell) => anchor(text, cell.from + cell.text.indexOf("-"))),
+      ]),
+      rows: table.lines.map((line) =>
+        JSON.stringify([line.from > 0 ? anchor(text, line.from - 1) : null, line.pipes.map((at) => anchor(text, at))]),
+      ),
+    }));
   const before = signature();
-  return (): SharedTextStructuralHistory => ({ patches: [], tables: [], ...(signature() !== before ? { ingressBarrier: true } : {}) });
+  /** A whole new row changes no other one, so input on its way to those still finds its target. */
+  const keeps = () => {
+    const after = signature();
+    return (
+      after.length === before.length &&
+      before.every(({ columns, rows }, index) => {
+        const now = after[index]!;
+        let at = 0;
+        for (const row of now.rows) if (row === rows[at]) at++;
+        return now.columns === columns && at === rows.length;
+      })
+    );
+  };
+  return (): SharedTextStructuralHistory => ({ patches: [], tables: [], ...(keeps() ? {} : { ingressBarrier: true }) });
 };
 
 /** Stream retained provenance: memory is one document, one update and one receipt. */
