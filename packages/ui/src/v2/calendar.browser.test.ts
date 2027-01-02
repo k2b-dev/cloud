@@ -395,6 +395,18 @@ test("in a touch Workspace an action keeps its word whole and a finger's width",
   );
 });
 
+/** Each button the fixture can put into the toolbar, as the page shows it: its look, its symbols and words in order. */
+const toolbarButtons = {
+  action: "truck | Neuer Termin",
+  forward: "truck | Neuer Termin | chevron-right",
+  text: "text: truck | Neuer Termin | chevron-right",
+  reserve: "truck | Neuer Termin (or Gespeichert)",
+  menu: "eye | Ansicht | chevron-down",
+  switches: "eye | Liste | selector",
+  popover: "filter | Filter | chevron-down",
+  own: "calendar | Zeitraum wählen",
+};
+
 // every edge: a word that wrapped below its button's one line is inside it left and right
 for (const touch of [false, true])
   test(`no button of the toolbar ever cuts its word, ${touch ? "in a touch Workspace" : "with a pointer"}`, async () => {
@@ -409,9 +421,19 @@ for (const touch of [false, true])
         const cut: string[] = [];
         // what is no plain button keeps the width it has in a roomy row
         const widths = new Map<string, number>();
-        for (const tool of ["action", "forward", "text", "reserve", "menu", "switches", "popover", "own"]) {
+        for (const [tool, drawn] of Object.entries(toolbarButtons)) {
           await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("k2-tool", { detail })), tool);
           await settled(page);
+          // the button asked for, not the one before it
+          const shown = await page.locator(".k2-calendar-actions > .k2-btn").evaluate((button) => {
+            const parts = [...button.childNodes].flatMap((part) => {
+              const { name, words } = part instanceof HTMLElement ? part.dataset : {};
+              return name ?? (part.textContent?.trim() ? `${part.textContent.trim()}${words ? ` (or ${words})` : ""}` : []);
+            });
+            const look = button.getAttribute("data-variant");
+            return `${look ? `${look}: ` : ""}${parts.join(" | ")}`;
+          });
+          expect(shown).toBe(drawn);
           for (const width of [700, 300, 312, 320, 328, 336, 344, 360, 368, 375, 390, 402, 412, 430]) {
             await page.setViewportSize({ width, height: 900 });
             await settled(page);

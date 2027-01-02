@@ -120,7 +120,10 @@ export const Fixture = () => {
                 onChange={() => {}}
               />
             </Match>
-            <Match when={buttons[tool()]}>{(button) => button()()}</Match>
+            {/* keyed: without it the first of these buttons stays when the test asks for the next one */}
+            <Match when={buttons[tool()]} keyed>
+              {(button) => button()}
+            </Match>
           </Switch>
         }
       />
