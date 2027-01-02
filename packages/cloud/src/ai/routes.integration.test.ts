@@ -1184,7 +1184,17 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
-  // The draft only names a file, so the copy of the message goes only while the chat still has the same file.
+  // The draft only names a file, and the copy of the message goes. So a file that is another one by now stays out of the draft.
+  const putBack = async (chatId: string, path: string, content: string, mediaType: string) => {
+    await aiFileStore.remove({ conversationId: chatId, path });
+    const bytes = new TextEncoder().encode(content);
+    // A file that is written again at its path starts at the first version again, here also with the same size.
+    expect(await aiFileStore.write({ conversationId: chatId, path, bytes, mediaType, origin: "user" })).toMatchObject({
+      path,
+      size: 6,
+      version: 1,
+    });
+  };
   for (const [name, change] of [
     [
       "the draft holds the same content already, and the file was changed",
@@ -1196,54 +1206,35 @@ suite("global AI conversation boundaries", () => {
     ],
     [
       "another window replaced the file after the draft was saved",
-      async (chatId: string, path: string) => {
-        await aiFileStore.remove({ conversationId: chatId, path });
-        // A new file at the same path starts at the first version again, here also with the same size.
-        await aiFileStore.createUserUpload({
-          conversationId: chatId,
-          path,
-          bytes: new TextEncoder().encode("after!"),
-          mediaType: "text/plain",
-        });
-      },
+      (chatId: string, path: string) => putBack(chatId, path, "after!", "text/plain"),
     ],
     [
       "the same content came back as another type of file",
-      async (chatId: string, path: string) => {
-        await aiFileStore.remove({ conversationId: chatId, path });
-        await aiFileStore.createUserUpload({
-          conversationId: chatId,
-          path,
-          bytes: new TextEncoder().encode("before"),
-          mediaType: "text/markdown",
-        });
-      },
+      (chatId: string, path: string) => putBack(chatId, path, "before", "text/markdown"),
     ],
   ] as const)
-    test(`Edit leaves a queued message with its file in the queue: ${name}`, async () => {
+    test(`a message that is taken back leaves its file out and names it: ${name}`, async () => {
       const userId = await insertUser();
       const chat = await aiConversations.createConversation({ ownerUserId: userId });
       const path = "/receipt.txt";
-      const [id, unchanged] = [crypto.randomUUID(), crypto.randomUUID()];
+      const [unchanged, changed, removed] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
       try {
         const file = { path, mediaType: "text/plain", size: 6, version: 1 };
-        const content = [
-          { type: "text" as const, text: "Check it" },
-          { type: "file" as const, ...file },
-        ];
+        const words = { type: "text" as const, text: "Check it" };
+        const content = [words, { type: "file" as const, ...file }];
         await aiFileStore.createUserUpload({
           conversationId: chat.id,
           path,
           bytes: new TextEncoder().encode("before"),
           mediaType: "text/plain",
         });
-        for (const messageId of [id, unchanged])
+        for (const messageId of [unchanged, changed, removed])
           await enqueueChatMessage(
             messageId,
             {
               conversationId: chat.id,
               modelId: "test-model",
-              userMessage: { role: "user", content: [{ type: "text", text: "Check it" }] },
+              userMessage: { role: "user", content: [words] },
               runConfig: {
                 kind: "chat",
                 input: "Check it",
@@ -1257,50 +1248,55 @@ suite("global AI conversation boundaries", () => {
         // The person stopped the chat, so its queue waits while the test changes it.
         await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chat.id}::uuid`;
         const token = await createTestSession(userId);
-        const request = (route: string, method: string, locale: string, body?: unknown) =>
+        const request = (route: string, method: string, body?: unknown) =>
           aiRoutes.request(`/conversations/${chat.shortId}/${route}`, {
             method,
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
             ...(body ? { body: JSON.stringify(body) } : {}),
           });
-        const saveDraft = async () => {
-          const current = await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId });
-          return (await request("draft", "PUT", "en", { expectedRevision: current!.draft.revision, content })).status;
-        };
-        const edit = async (messageId: string, locale: string) => {
-          const current = await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId });
-          return request(`queue/${messageId}?for=edit&draftRevision=${current!.draft.revision}`, "DELETE", locale);
-        };
-        const copies = async () =>
-          (await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.queued_message_files WHERE message_id=${id}::uuid`).map((row) =>
+        const draft = async () => draftOf(chat.id, userId);
+        const saveDraft = async () => (await request("draft", "PUT", { expectedRevision: (await draft()).revision, content })).status;
+        const takeBack = (messageId: string) => request(`queue/${messageId}/take-back`, "POST");
+        const copies = async (messageId: string) =>
+          (await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.queued_message_files WHERE message_id=${messageId}::uuid`).map((row) =>
             new TextDecoder().decode(row.bytes),
           );
+        const waiting = async () =>
+          (await listQueuedMessages(chat.id, { userId, authority: null, locale: "en" })).map(({ id, state, text }) => ({
+            id,
+            state,
+            text,
+          }));
 
-        expect(await saveDraft()).toBe(200);
-        // While the chat has the file, Edit takes a message out.
-        expect((await edit(unchanged, "en")).status).toBe(200);
+        // While the chat has the file, the message comes back whole.
+        const whole = await takeBack(unchanged);
+        expect(whole.status).toBe(200);
+        expect(await whole.json()).toEqual({ draft: await draft(), content, missingFiles: [] });
+        expect((await draft()).content).toEqual(content);
+
         await change(chat.id, path, saveDraft);
-        for (const [locale, message] of [
-          ["en", `The file “${path}” was changed or deleted in the meantime.`],
-          ["de", `Die Datei „${path}“ wurde inzwischen geändert oder gelöscht.`],
-        ] as const) {
-          const refused = await edit(id, locale);
-          expect(refused.status).toBe(400);
-          expect(await refused.json()).toMatchObject({ code: "draft_file_changed", message });
-        }
-        expect(await copies()).toEqual(["before"]);
-        const queued = await listQueuedMessages(chat.id, { userId, authority: null, locale: "en" });
-        expect(queued).toMatchObject([{ id, state: "pending", text: "Check it" }]);
-        // Remove needs no file: the person wants the message gone.
-        expect((await request(`queue/${id}`, "DELETE", "en")).status).toBe(200);
-        expect(await copies()).toEqual([]);
+        expect((await draft()).content).toEqual(content);
+        // Until then the message keeps the file as it was sent.
+        expect(await copies(changed)).toEqual(["before"]);
+        const back = await takeBack(changed);
+        expect(back.status).toBe(200);
+        expect(await back.json()).toEqual({ draft: await draft(), content: [words], missingFiles: ["receipt.txt"] });
+        expect((await draft()).content).toEqual([...content, { type: "text", text: "\n\n" }, words]);
+        expect(await copies(changed)).toEqual([]);
+
+        // The next one still waits with its own copy. Remove needs no file: the person wants the message gone.
+        expect(await waiting()).toEqual([{ id: removed, state: "pending", text: "Check it" }]);
+        expect(await copies(removed)).toEqual(["before"]);
+        expect((await request(`queue/${removed}`, "DELETE")).status).toBe(200);
+        expect(await copies(removed)).toEqual([]);
+        expect(await waiting()).toEqual([]);
       } finally {
         await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
         await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
       }
     });
 
-  test("with two windows, Edit moves a message into the draft in one step, as it is now", async () => {
+  test("with two windows, a message comes back in one step, as it is now, and behind what the other one wrote", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
     const id = crypto.randomUUID();
@@ -1331,39 +1327,55 @@ suite("global AI conversation boundaries", () => {
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Accept-Language": locale },
           ...(body ? { body: JSON.stringify(body) } : {}),
         });
-      const draft = async () => (await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: userId }))!.draft;
-      const edit = (revision: number, locale = "en") => request(`queue/${id}?for=edit&draftRevision=${revision}`, "DELETE", locale);
+      const draft = () => draftOf(chat.id, userId);
+      const takeBack = () => request(`queue/${id}/take-back`, "POST");
       const waiting = async () => (await listQueuedMessages(chat.id, { userId })).map(({ text }) => text);
+      const refusals = async (ask: (locale: string) => Response | Promise<Response>) =>
+        Promise.all(
+          ["en", "de"].map(async (locale) => {
+            const refused = await ask(locale);
+            const { code, message } = z.object({ code: z.string(), message: z.string() }).parse(await refused.json());
+            return [refused.status, code, message];
+          }),
+        );
 
-      // The other window writes a draft that this one has not seen: nothing changes.
-      const seen = chat.draft.revision;
-      const other = { expectedRevision: seen, content: [text("From the other window")] };
-      expect((await request("draft", "PUT", "en", other)).status).toBe(200);
-      for (const [locale, message] of [
-        ["en", "The draft was changed in another window."],
-        ["de", "Der Entwurf wurde in einem anderen Fenster geändert."],
-      ] as const) {
-        const refused = await edit(seen, locale);
-        expect(refused.status).toBe(409);
-        expect(await refused.json()).toMatchObject({ code: "draft_changed", message });
-      }
-      expect(await draft()).toMatchObject({ content: other.content });
+      // The other window writes a draft that this one has not seen: what this one saves late changes nothing.
+      const { revision: seen } = await draft();
+      const other = [text("From the other window")];
+      expect((await request("draft", "PUT", "en", { expectedRevision: seen, content: other })).status).toBe(200);
+      expect(await refusals((locale) => request("draft", "PUT", locale, { expectedRevision: seen, content: [text("Late")] }))).toEqual([
+        [409, "draft_conflict", "The text in the input changed on another device."],
+        [409, "draft_conflict", "Der Text im Eingabefeld wurde auf einem anderen Gerät geändert."],
+      ]);
+      // A page from before an update asks for this with a request that would only delete the message here.
+      for (const query of ["for=edit&draftRevision=1", "for=edit"])
+        expect(await refusals((locale) => request(`queue/${id}?${query}`, "DELETE", locale))).toEqual([
+          [
+            409,
+            "client_outdated",
+            "The message still waits. This page is from before an update of Cloud: load it again, then edit the message.",
+          ],
+          [
+            409,
+            "client_outdated",
+            "Die Nachricht wartet noch. Diese Seite ist von vor einem Update von Cloud: Lade sie neu und bearbeite dann die Nachricht.",
+          ],
+        ]);
+      expect((await draft()).content).toEqual(other);
       expect(await waiting()).toEqual(["Check it"]);
 
       // The other window changes the queued message: the draft gets the new words with the quote, and the queue keeps none.
       expect((await request(`queue/${id}`, "PATCH", "en", { text: "Check both" })).status).toBe(200);
-      const moved = await edit((await draft()).revision);
+      const moved = await takeBack();
       expect(moved.status).toBe(200);
-      expect(await moved.json()).toEqual({ ok: true, draft: await draft() });
-      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
+      const content = [text("Check both"), { type: "quote" as const, ...quote }];
+      expect(await moved.json()).toEqual({ draft: await draft(), content, missingFiles: [] });
+      expect((await draft()).content).toEqual([...other, text("\n\n"), ...content]);
       expect(await waiting()).toEqual([]);
 
       // The other window still shows the message in the queue: its late Edit brings no second copy.
-      expect((await edit((await draft()).revision)).status).toBe(404);
-      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
-
-      // A move always names the draft.
-      for (const query of ["for=edit", "draftRevision=1"]) expect((await request(`queue/${id}?${query}`, "DELETE")).status).toBe(400);
+      expect((await takeBack()).status).toBe(404);
+      expect((await draft()).content).toEqual([...other, text("\n\n"), ...content]);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
