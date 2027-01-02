@@ -15,6 +15,7 @@ const viewOf = (url: URL) => url.searchParams.get("view");
 const objectOf = (url: URL) => url.searchParams.get("object") ?? dataset.object ?? "";
 const [view, setView] = createSignal(viewOf(new URL(window.location.href)));
 const [object, setObject] = createSignal(objectOf(new URL(window.location.href)));
+const [revision, setRevision] = createSignal(0);
 const show = (url: URL) => {
   setView(viewOf(url));
   setObject(objectOf(url));
@@ -23,8 +24,26 @@ const open = (search: string) => {
   navigate(search, { scroll: "manual", viewTransition: false });
   show(new URL(window.location.href));
 };
-// For the test: a step to another address of the page, and an app that shows another object without one.
-Object.assign(window, { openAddress: open, showObject: setObject });
+/** What the application says about a level at one account, by its ID or "new". */
+const [limits, setLimits] = createSignal<Record<string, Partial<Record<string, string>>>>({});
+const [changes, setChanges] = createSignal(0);
+const [reads, setReads] = createSignal(0);
+/** With a text here the page fails to follow: both of its callbacks end with this error. */
+const [pageFailure, setPageFailure] = createSignal("");
+const follow = async () => {
+  if (pageFailure()) throw new Error(pageFailure());
+};
+// For the test: a step to another address of the page, an app that shows another object without one, and an app that
+// changed the access somewhere else.
+Object.assign(window, {
+  openAddress: open,
+  showObject: setObject,
+  accessChanged: () => setRevision((now) => now + 1),
+  setLimits,
+  changes,
+  reads,
+  setPageFailure,
+});
 const chosen = new URL(window.location.href).searchParams.has("object");
 const Page = () => {
   onCleanup(listenPopState(({ url }) => show(url)));
@@ -39,7 +58,21 @@ const Page = () => {
             </Show>
           </Section>
           <Show when={view() !== "boxes"}>
-            <ServiceAccounts type="shelves.shelf" id={object()} levelDescriptions={dataset.edit ? { write: dataset.edit } : undefined} />
+            <ServiceAccounts
+              type="shelves.shelf"
+              id={object()}
+              onChange={() => {
+                setChanges((count) => count + 1);
+                return follow();
+              }}
+              onRead={() => {
+                setReads((count) => count + 1);
+                return follow();
+              }}
+              accessNote={({ accountId, level }) => limits()[accountId ?? "new"]?.[level]}
+              levelDescriptions={dataset.edit ? { write: dataset.edit } : undefined}
+              revision={revision()}
+            />
           </Show>
         </Pane>
       </Workspace>

@@ -67,7 +67,7 @@ const keyFor = async (account: { kind: "standalone" } | { kind: "resource_bound"
           { id: string }[]
         >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Live ${newShortId()}`}, 'standalone') RETURNING id`
       : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-          VALUES (${`Live ${newShortId()}`}, 'resource_bound', 'spaces', 'space', ${account.spaceId}) RETURNING id`;
+          VALUES (${`Live ${newShortId()}`}, 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${account.spaceId}::uuid)) RETURNING id`;
   accounts.push(created!.id);
   const [access] = await sql<{ id: string }[]>`
     INSERT INTO auth.access (service_account_id, permission) VALUES (${created!.id}::uuid, 'read') RETURNING id`;

@@ -1,3 +1,4 @@
+import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -22,20 +23,41 @@ import {
   Text,
   UnsavedBar,
   usePhone,
+  useSettingsDialog,
+  useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import {
+  children,
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  createUniqueId,
+  For,
+  getOwner,
+  type JSX,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { isServer } from "solid-js/web";
+import { insideMobileApp } from "../browser/app-session";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
-import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
+import { type AccessDialogState, type AccessMark, type AccessQuestion, createAccessDialogState } from "./access-dialog-state";
 import type { DraftRow } from "./access-draft";
 import { removeRow, restoreRow } from "./access-draft";
 import { createGroupCoverage } from "./group-coverage";
+import { createOwnAccountChoice, type OwnAccount } from "./own-accounts";
 import { levelKey } from "./permission-levels";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
+import { isCodeAccount } from "./service-account-kind";
+import type { NewOwnAccountProps } from "./service-accounts/NewOwnAccount";
+import type { ServiceAccountForm } from "./service-accounts/ServiceAccountDialog";
 
 /** How long typing pauses before the directory is asked, as in v1's combobox. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -60,7 +82,7 @@ const kindOf = (row: DraftRow): Kind =>
   row.principal.type === "group" ? "groups" : row.principal.type === "service_account" ? "accounts" : "persons";
 
 /**
- * The access editor on v2: who may use one resource, by kind (people, groups, service accounts, those of Code, API keys,
+ * The access editor on v2: who may use one resource, by kind (people, groups, service accounts, those of Code,
  * General, inherited), one field that adds a person, group or service account by name or one of Code by its exact
  * handle with the level chosen beside it, a level menu per row that says what each level allows, and the unsaved
  * bar in the foot. The same draft, rules, questions and saving as the v1 dialog (`createAccessDialogState`); the
@@ -73,20 +95,60 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     setOpen(false);
     props.close(saved);
   };
-  const state = createAccessDialogState(
-    props,
-    locale,
-    (question) =>
-      confirm({
-        title: question.title,
-        description: question.body,
-        confirm: question.confirm,
-        cancel: question.cancel,
-        danger: question.danger,
-      }),
-    finish,
-  );
+  const ask = (question: AccessQuestion) =>
+    confirm({
+      title: question.title,
+      description: question.body,
+      confirm: question.confirm,
+      cancel: question.cancel,
+      danger: question.danger,
+    });
+  const state = createAccessDialogState(props, locale, ask, finish);
   const t = state.t;
+  let field: HTMLElement | undefined;
+
+  // ── New service account ───────────────────────────────────────────────
+  // Its form takes the place of the list in this window. The list waits with everything in it.
+  const owner = getOwner();
+  const [form, setForm] = createSignal<ServiceAccountForm>();
+  let endForm: (() => void) | undefined;
+  onCleanup(() => endForm?.());
+  const phone = usePhone();
+  const showForm = (make: (close: () => void) => ServiceAccountForm) => {
+    createRoot((dispose) => {
+      endForm = dispose;
+      setForm(
+        make(() => {
+          setForm(undefined);
+          dispose();
+        }),
+      );
+    }, owner);
+    // The row that was pressed is gone. On a phone the keyboard would cover the sheet.
+    queueMicrotask(() => {
+      const button = document.querySelector<HTMLElement>('[data-k2-part="Dialog"] [data-slot="foot"] button');
+      (phone() ? button : form()?.firstFocus?.())?.focus();
+    });
+  };
+  // The bar in the foot protects the open changes. While the form has its place, the dialog does, unless the form already
+  // asks for something of its own: then that one question stands for everything in the window.
+  protectUnsavedInput({
+    dirty: () => {
+      const shown = form();
+      return shown !== undefined && state.changes().length > 0 && !shown.losing();
+    },
+    confirm: () => ask(state.discardQuestion()),
+  });
+  // The list is made inside the dialog, which gives its headings their level, and once, so that it waits behind the form.
+  const ListOrForm = () => {
+    const list = children(() => <AccessContent {...props} state={state} onField={(element) => (field = element)} onForm={showForm} />);
+    return (
+      <Show when={form()} fallback={list()}>
+        {(shown) => shown().children}
+      </Show>
+    );
+  };
+
   // ── Foot ──────────────────────────────────────────────────────────────
   const foot = (): JSX.Element => (
     <Show
@@ -99,7 +161,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           discard: () => state.discardAll(),
           save: async () => {
             await state.save();
-            if (state.failed()) throw new Error(state.failure() ?? t().saveFailedOpen({ count: state.changes().length }));
+            if (state.failed()) throw new Error(saveFailure(state));
           },
         }}
       />
@@ -108,19 +170,37 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
 
   return (
     <Dialog
-      title={t().title({ name: props.resourceName })}
+      title={form()?.title ?? t().title({ name: props.resourceName })}
+      meta={form()?.meta}
+      wide={form()?.wide}
+      busy={form()?.busy}
       open={open()}
-      // Escape, the close button and Close ask before staged changes are dropped.
+      // Escape, the close button and Close ask before staged changes are dropped. From the form they lead back to the list.
       onOpenChange={(next) => {
-        if (!next) void state.dismiss();
+        const shown = form();
+        if (shown) shown.onOpenChange(next);
+        else if (!next) void state.dismiss();
       }}
-      dismissible={state.changes().length === 0}
-      foot={foot()}
+      dismissible={!form() && state.changes().length === 0}
+      // The field offers the person's own service accounts as soon as it has the focus. The dialog opens with the list.
+      firstFocus={
+        props.ownAccounts
+          ? () => field?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[data-slot="foot"] button') ?? undefined
+          : undefined
+      }
+      status={form()?.status}
+      footStart={form()?.footStart}
+      foot={form() ? form()!.foot : foot()}
     >
-      <AccessContent {...props} state={state} />
+      <ListOrForm />
     </Dialog>
   );
 }
+
+/** What the bar says after a save: the reason of the one change that was refused, else that each row says why. */
+const saveFailure = (state: AccessDialogState) =>
+  (state.refused() > 1 ? state.t().refused({ count: state.refused() }) : state.failure()) ??
+  state.t().saveFailedOpen({ count: state.changes().length });
 
 /** Keep this controller with the owning form, including when a linked page unmounts its access tab. */
 export function createAccessEditor(props: AccessDialogProps & { afterSave?: () => Promise<void> }, settings: Settings) {
@@ -131,6 +211,11 @@ export function createAccessEditor(props: AccessDialogProps & { afterSave?: () =
     async () => true,
     () => {},
   );
+  // The host asks before it drops changes, and cannot know that a new account stays one of the person's own.
+  const toast = useToast();
+  onCleanup(() => {
+    for (const sentence of state.createdNotSaved()) toast(sentence);
+  });
   settings.add({
     changes: () => state.changeItems().map((item) => item.name + item.text),
     invalid: () => state.loading() || !state.canEdit(),
@@ -140,8 +225,7 @@ export function createAccessEditor(props: AccessDialogProps & { afterSave?: () =
     save: async () => {
       await state.save();
       await props.afterSave?.();
-      if (state.failed() || state.changes().length)
-        throw new Error(state.failure() ?? state.t().saveFailedOpen({ count: state.changes().length }));
+      if (state.failed() || state.changes().length) throw new Error(saveFailure(state));
     },
   });
   return () => (
@@ -156,7 +240,15 @@ export function AccessEditor(props: AccessDialogProps & { settings: Settings; af
   return <Content />;
 }
 
-function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof createAccessDialogState>; settings?: Settings }) {
+function AccessContent(
+  props: AccessDialogProps & {
+    state: AccessDialogState;
+    settings?: Settings;
+    onField?: (field: HTMLElement) => void;
+    /** Shows the form of a new service account in the window that this content stands in. */
+    onForm?: (make: (close: () => void) => ServiceAccountForm) => void;
+  },
+) {
   const state = props.state;
   const locale = useLocale();
   const t = state.t;
@@ -211,6 +303,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
   const listed = () => state.rows().filter((row) => row.next);
   const search = (value: string) => {
     setQuery(value);
+    setChoosing(offersOwn() && !searchable(value) && document.activeElement === field);
     clearTimeout(searchTimer);
     searchAbort?.abort();
     setSearchFailed(false);
@@ -227,15 +320,16 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
         value,
         {
           existing: listed().map((row) => row.principal),
-          target: props.target,
+          target: canFindHandle() ? props.target : undefined,
           allowAuthenticated: false,
           allowPublic: false,
           allowServiceAccounts: props.allowAgents !== false,
-          serviceAccountKinds: ["agent", "standalone"],
+          serviceAccountOwner: "organization",
+          ownAccounts: props.ownAccounts,
           serviceAccountStatus: "active",
           takenReason: () => "",
           findServiceAccount:
-            state.findServiceAccount() &&
+            (canFindHandle() || undefined) &&
             (async (handle, signal) => {
               const account = await state.findServiceAccount()!(handle, signal);
               if (account?.description && account.principal.type === "service_account")
@@ -258,10 +352,12 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display.serviceAccountKind) ? "code" : kindOf(row));
+  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display) ? "code" : kindOf(row));
   const pick = (entry: PrincipalSearchEntry) => {
     const already = listedRow(entry.principal);
-    if (already) {
+    const own = ownOf(entry);
+    if (own && !counts(own.id)) state.addOwn(own, chosenAddLevel());
+    else if (already) {
       expand(sectionOf(already), true);
       setRevealed(already.key);
     } else {
@@ -271,6 +367,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           displayName: entry.label,
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
+          serviceAccountOwner: entry.serviceAccountOwner,
           serviceAccountKind: entry.serviceAccountKind,
         },
         chosenAddLevel(),
@@ -279,6 +376,198 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
     }
     search("");
   };
+
+  // ── Own service accounts ──────────────────────────────────────────────
+  // While the field has the focus and is empty, the person's own service accounts stand in the place of the list. The
+  // space keeps its height, so the foot stays where it is when the list goes and comes back.
+  const offersOwn = () => Boolean(props.ownAccounts && state.canEdit());
+  const onlyOwn = () => props.ownAccounts === "only";
+  const [choosing, setChoosing] = createSignal(false);
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  const ownOf = (entry: PrincipalSearchEntry): OwnAccount | undefined =>
+    entry.own && entry.principal.type === "service_account" ? { id: entry.principal.serviceAccountId, name: entry.label } : undefined;
+  /** Whether the account has an entry here that will give it access. One at rest can be added again. */
+  const counts = (id: string) =>
+    listed().some(
+      (row) => row.principal.type === "service_account" && row.principal.serviceAccountId === id && (!row.entry?.atRest || row.renewed),
+    );
+  const ownChoice = createOwnAccountChoice({
+    limit: SECTION_ROWS,
+    without: () =>
+      listed().flatMap((row) =>
+        row.principal.type === "service_account" && state.isYours(row) && counts(row.principal.serviceAccountId)
+          ? [row.principal.serviceAccountId]
+          : [],
+      ),
+  });
+  const offered = () => ownChoice.found()?.accounts.filter((account) => !counts(account.id)) ?? [];
+  const moreOwn = () => Math.max(0, (ownChoice.found()?.total ?? 0) - (ownChoice.found()?.accounts.length ?? 0));
+  const place = () => field?.parentElement?.parentElement ?? undefined;
+  const openChoice = () => {
+    if (!offersOwn() || choosing() || searchMode() || !editable()) return;
+    holdHeight();
+    setChoosing(true);
+    void ownChoice.read();
+  };
+  /** The pressed button goes with the failure. The focus returns to the field first, because without it the choice would end. */
+  const retryOwn = () => {
+    field?.focus();
+    void ownChoice.read();
+  };
+  const closeChoice = () => {
+    if (!choosing()) return;
+    holdHeight();
+    setChoosing(false);
+  };
+  // The focus may go on to the level beside the field, to its menu and to the accounts; anywhere else ends the choice. It
+  // ends only after a press is over, so that the press still meets what the person aimed at.
+  const belongs = (element: Element | null) =>
+    !!element && (element !== place() && place()?.contains(element) ? true : element.closest('[role="menu"]') !== null);
+  let pressed = false;
+  const settle = () => {
+    if (!pressed && choosing() && document.hasFocus() && !belongs(document.activeElement)) closeChoice();
+  };
+  createEffect(() => {
+    if (!choosing()) return;
+    const events = new AbortController();
+    const options = { signal: events.signal, capture: true };
+    const later = () => setTimeout(settle);
+    const down = () => {
+      pressed = true;
+    };
+    const up = () => {
+      pressed = false;
+      later();
+    };
+    document.addEventListener("pointerdown", down, options);
+    document.addEventListener("pointerup", up, options);
+    document.addEventListener("pointercancel", up, options);
+    document.addEventListener("focusin", later, options);
+    document.addEventListener("focusout", later, options);
+    onCleanup(() => {
+      events.abort();
+      pressed = false;
+    });
+  });
+  const holdHeight = () => {
+    const element = place();
+    if (element) element.style.minHeight = `${element.getBoundingClientRect().height}px`;
+  };
+  const releaseHeight = () => place()?.style.removeProperty("min-height");
+  if (!isServer) {
+    window.addEventListener("resize", releaseHeight);
+    onCleanup(() => window.removeEventListener("resize", releaseHeight));
+  }
+  /** The id of the title of each row that stands in the list, by the key of the row. */
+  const rowTitles = new Map<string, string>();
+  /** The press that added an account is gone with its row: the focus goes to the level of the new one. */
+  const focusRow = (account: OwnAccount) =>
+    queueMicrotask(() => {
+      const added = listedRow({ type: "service_account", serviceAccountId: account.id });
+      const title = document.getElementById((added && rowTitles.get(added.key)) ?? "");
+      title?.closest('[data-k2-part="Row"]')?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    });
+  const pickOwn = (account: OwnAccount) => {
+    state.addOwn(account, chosenAddLevel());
+    setRevealed(undefined);
+    closeChoice();
+    focusRow(account);
+  };
+
+  // ── New service account ───────────────────────────────────────────────
+  // Only “Save” gives the new account access. Its form stays in the window of the editor: in place of the list, as a detail
+  // of a settings dialog, or in a window of its own where the editor stands in a page.
+  const toast = useToast();
+  const settingsDialog = useSettingsDialog();
+  const ownerLevel = () => {
+    const account: Principal = { type: "service_account", serviceAccountId: "" };
+    return state.levelLabel(account, state.startLevel(account, state.ownDisplay({ id: "", name: "" }), chosenAddLevel()));
+  };
+  const [ownWindow, setOwnWindow] = createSignal<() => JSX.Element>();
+  const [openingForm, setOpeningForm] = createSignal(false);
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
+  const newAccount = async () => {
+    if (openingForm()) return;
+    setOpeningForm(true);
+    try {
+      // The form loads with the first press; no page needs it before.
+      const { createNewOwnAccount, NewOwnAccountDetail, NewOwnAccountDialog } = await import("./service-accounts/NewOwnAccount");
+      if (gone || !editable()) return;
+      let made: OwnAccount | undefined;
+      const form = (close: () => void): NewOwnAccountProps => ({
+        level: ownerLevel,
+        onCreated: (account) => {
+          made = account;
+          state.addCreated(account, chosenAddLevel());
+        },
+        close: () => {
+          close();
+          if (made) focusRow(made);
+        },
+      });
+      closeChoice();
+      releaseHeight();
+      if (props.onForm) props.onForm((close) => createNewOwnAccount(form(close)));
+      else if (props.settings && settingsDialog) void props.settings.openDetail((close) => <NewOwnAccountDetail {...form(close)} />);
+      else setOwnWindow(() => () => <NewOwnAccountDialog {...form(() => setOwnWindow(undefined))} />);
+    } catch {
+      if (!gone) toast(t().newOwnAccountFailed, { status: "bad" });
+    } finally {
+      setOpeningForm(false);
+    }
+  };
+  /** The level a new entry gets, said before it is chosen: an account that never manages gets Edit instead. */
+  const levelOnAdd = (principal: Principal, display: Parameters<AccessDialogState["startLevel"]>[1]) =>
+    `+ ${t().addAs({ level: state.levelLabel(principal, state.startLevel(principal, display, chosenAddLevel())) })}`;
+  /** Those words at the end of a row that adds somebody. The button of the row covers it, so a screen reader hears them there. */
+  const LevelOnAdd = (wordsProps: { children: string }) => {
+    const id = createUniqueId();
+    let words: HTMLSpanElement | undefined;
+    onMount(() => {
+      const button = words?.closest('[data-k2-part="Row"]')?.querySelector('[data-k2-slot="open"]');
+      button?.setAttribute("aria-describedby", id);
+      onCleanup(() => button?.removeAttribute("aria-describedby"));
+    });
+    return (
+      <span id={id} ref={words} style={{ display: "contents" }}>
+        <Text type="meta">{wordsProps.children}</Text>
+      </span>
+    );
+  };
+  const ownRow = (account: OwnAccount) => {
+    const principal: Principal = { type: "service_account", serviceAccountId: account.id };
+    return (
+      <Row
+        {...principalFace(principal, account.name, {})}
+        lines={[account.name]}
+        onOpen={() => pickOwn(account)}
+        end={<LevelOnAdd>{levelOnAdd(principal, state.ownDisplay(account))}</LevelOnAdd>}
+      />
+    );
+  };
+  const ownSection = () => (
+    <Section title={t().ownAccounts}>
+      <Show when={!ownChoice.failed()} fallback={<Failed text={t().ownAccountsFailed} onRetry={retryOwn} />}>
+        <Show when={ownChoice.found()} fallback={<Loading rows={3} />}>
+          <Show when={offered().length > 0} fallback={<Empty quiet text={t().noOwnAccounts} />}>
+            <List label={t().ownAccounts}>
+              <For each={offered()}>{ownRow}</For>
+            </List>
+          </Show>
+          <Show when={moreOwn() > 0}>
+            <Text muted>{t().moreOwnAccounts({ count: moreOwn() })}</Text>
+          </Show>
+        </Show>
+      </Show>
+      {/* The mobile app makes neither accounts nor keys. */}
+      <Show when={!insideMobileApp()}>
+        <Row mark={{ icon: "plus" }} lines={[t().newOwnAccount]} onOpen={() => void newAccount()} />
+      </Show>
+    </Section>
+  );
 
   /** What a plain level allows, where the app gives no words of its own. */
   const levelMeaning = (level: "read" | "write" | "admin") =>
@@ -320,6 +609,10 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
   };
   const AccessRow = (rowProps: { row: DraftRow; grouped: boolean }): JSX.Element => {
     const row = () => rowProps.row;
+    const titleId = createUniqueId();
+    const { key } = rowProps.row;
+    rowTitles.set(key, titleId);
+    onCleanup(() => rowTitles.delete(key));
     const [members, setMembers] = createSignal(false);
     const group = () => {
       const p = row().principal;
@@ -330,13 +623,16 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
     // even when a long name leaves little space for the address.
     const grouped = () => !!props.settings && rowProps.grouped;
     // The sentence of a paused entry needs a line of its own.
-    const inline = () => grouped() && !phone() && !row().entry?.atRest;
+    const resting = () => row().entry?.atRest && !row().renewed;
+    const refused = () => state.refusal(row());
+    const inline = () => grouped() && !phone() && !resting() && !refused();
     const description = () => {
-      if (!row().entry?.atRest && isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
+      if (refused()) return <Text tone="bad">{refused()}</Text>;
+      if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
-    const you = () => (state.isViewer(row()) ? t().you : undefined);
+    const you = () => (state.isViewer(row()) || state.isYours(row()) ? t().you : undefined);
     const detail = () => [you(), description()].filter(Boolean).join(" · ");
     const memberButton = () => (
       <Button variant="text" onClick={() => setMembers(!members())}>
@@ -365,6 +661,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
                   </>,
                 ]
           }
+          titleId={titleId}
           current={revealed() === row().key}
           meta={
             inline() ? (
@@ -382,13 +679,23 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
             <>
               {group() && !grouped() && memberButton()}
               {(!phone() || alone()) && chip(state.mark(row()))}
+              <Show when={state.canRenew(row())}>
+                <Button variant="text" disabled={!editable()} onClick={() => state.renew(row())}>
+                  {t().addAgain}
+                </Button>
+              </Show>
+              <Show when={row().next && (row().renewed || refused())}>
+                <Button variant="text" disabled={!editable()} onClick={() => state.edit((draft) => restoreRow(draft, row()))}>
+                  {t().undo}
+                </Button>
+              </Show>
               <Show
                 when={row().next && state.canEdit()}
                 fallback={
                   <Show
                     when={!row().next && state.canEdit()}
                     fallback={
-                      <Show when={!isCodeAccount(row().display.serviceAccountKind)}>
+                      <Show when={!isCodeAccount(row().display)}>
                         <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
                       </Show>
                     }
@@ -481,7 +788,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
         <For each={shown().map((row) => row.key)}>
           {(key) => (
             <Show when={state.rows().find((row) => row.key === key)}>
-              {(row) => <AccessRow row={row()} grouped={rowsProps.id !== "keys" && rowsProps.id !== "code"} />}
+              {(row) => <AccessRow row={row()} grouped={rowsProps.id !== "code"} />}
             </Show>
           )}
         </For>
@@ -500,7 +807,6 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
   const nothingListed = () =>
     state.peopleRows().length === 0 &&
     state.objectAccountRows().length === 0 &&
-    state.apiKeyRows().length === 0 &&
     !state.generalOn("authenticated") &&
     !state.generalOn("public");
 
@@ -513,7 +819,15 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
         {...principalFace({ type }, label, {})}
         lines={[
           label,
-          state.loading() ? " " : type === "public" && state.generalOn("public") ? t().publicOnShort : state.generalDescription(type),
+          state.loading() ? (
+            " "
+          ) : row() && state.refusal(row()!) ? (
+            <Text tone="bad">{state.refusal(row()!)}</Text>
+          ) : type === "public" && state.generalOn("public") ? (
+            t().publicOnShort
+          ) : (
+            state.generalDescription(type)
+          ),
         ]}
         end={
           <>
@@ -616,69 +930,9 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
     </Menu>
   );
 
-  return (
+  // Made once, so that open members and the forms of the app are still there when the list comes back.
+  const list = children(() => (
     <>
-      <Show when={props.subtitle}>{(subtitle) => <Text muted>{subtitle()}</Text>}</Show>
-      <Show when={!state.canEdit() && !state.loading()}>
-        <Text muted>{state.readOnlyLine()}</Text>
-      </Show>
-
-      <Show when={state.canEdit() && state.loadState() !== "failed"}>
-        <Input
-          type="search"
-          icon="user-plus"
-          label={canFindHandle() ? t().searchWithHandle : t().search}
-          placeholder={phone() ? t().addPlaceholderShort : t().search}
-          value={query()}
-          disabled={!editable() || state.loading()}
-          onInput={search}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && query()) {
-              event.preventDefault();
-              search("");
-            }
-          }}
-          // one level offered (such as Use of a template) needs no choice beside the field
-          end={addLevels().length > 1 ? levelChooser() : undefined}
-        />
-      </Show>
-
-      {/* The results stand above the list while the field holds a search; the list stays below them. */}
-      <Show when={searchMode()}>
-        <Section title={t().resultsFor({ query: query().trim() })}>
-          <Show when={!searchFailed()} fallback={<Failed text={t().searchFailed} onRetry={() => search(query())} />}>
-            <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
-              <Show
-                when={results().length > 0}
-                fallback={
-                  <Empty
-                    quiet
-                    text={`${t().nobodyNamed({ query: query().trim() })} ${canFindHandle() ? t().handleHint : t().searchHint}`}
-                  />
-                }
-              >
-                <List label={t().resultsFor({ query: query().trim() })}>
-                  <For each={results()}>
-                    {(entry) => {
-                      const already = () => listedRow(entry.principal);
-                      return (
-                        <Row
-                          {...principalFace(entry.principal, entry.label, entry)}
-                          lines={entry.description ? [entry.label, entry.description] : [entry.label]}
-                          // the second line says what it is; a listed one says its level, a new one the level it gets
-                          meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
-                          onOpen={() => pick(entry)}
-                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: addLevelLabel() })}`}</Text>}
-                        />
-                      );
-                    }}
-                  </For>
-                </List>
-              </Show>
-            </Show>
-          </Show>
-        </Section>
-      </Show>
       <Show
         when={state.loadState() === "ready"}
         fallback={
@@ -711,14 +965,9 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
               <Rows id="code" rows={state.objectAccountRows()} />
             </Section>
           </Show>
-          <Show when={state.apiKeyRows().length > 0}>
-            <Section title={t().apiKeys} count={count(state.apiKeyRows())}>
-              <Rows id="keys" rows={state.apiKeyRows()} />
-            </Section>
-          </Show>
         </Show>
         <Show when={nothingListed() && !(props.inherited?.length ?? 0)}>
-          <Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />
+          <Empty illustration={<Illustration name="welcome" />} text={onlyOwn() ? t().serviceAccountsEmpty : t().nobodyYet} />
         </Show>
         <Show when={state.showGeneral() && (state.canEdit() || state.generalOn("authenticated") || state.generalOn("public"))}>
           <Section title={t().general}>
@@ -756,6 +1005,93 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           </For>
         </Section>
       </Show>
+    </>
+  ));
+
+  return (
+    <>
+      <Show when={props.subtitle}>{(subtitle) => <Text muted>{subtitle()}</Text>}</Show>
+      <Show when={!state.canEdit() && !state.loading()}>
+        <Text muted>{state.readOnlyLine()}</Text>
+      </Show>
+
+      <Show when={state.canEdit() && state.loadState() !== "failed"}>
+        <Input
+          type="search"
+          icon="user-plus"
+          label={onlyOwn() ? t().searchOwn : canFindHandle() ? t().searchWithHandle : t().search}
+          placeholder={phone() ? t().addPlaceholderShort : onlyOwn() ? t().searchOwn : t().search}
+          ref={(element) => {
+            field = element;
+            props.onField?.(element);
+            element.addEventListener("focus", openChoice);
+            element.addEventListener("click", openChoice);
+          }}
+          value={query()}
+          disabled={!editable() || state.loading()}
+          onInput={search}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") openChoice();
+            if (event.key !== "Escape" || !(query() || choosing())) return;
+            event.preventDefault();
+            search("");
+            closeChoice();
+          }}
+          // one level offered (such as Use of a template) needs no choice beside the field
+          end={addLevels().length > 1 ? levelChooser() : undefined}
+        />
+      </Show>
+
+      <For each={state.createdLeftOut()}>{(sentence) => <Notice tone="note">{sentence}</Notice>}</For>
+      <Show when={choosing()}>{ownSection()}</Show>
+      {/* The results stand above the list while the field holds a search; the list stays below them. */}
+      <Show when={searchMode()}>
+        <Section title={t().resultsFor({ query: query().trim() })}>
+          <Show when={!searchFailed()} fallback={<Failed text={t().searchFailed} onRetry={() => search(query())} />}>
+            <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
+              <Show
+                when={results().length > 0}
+                fallback={
+                  <Empty
+                    quiet
+                    text={
+                      onlyOwn()
+                        ? t().noOwnNamed({ query: query().trim() })
+                        : `${t().nobodyNamed({ query: query().trim() })} ${canFindHandle() ? t().handleHint : t().searchHint}`
+                    }
+                  />
+                }
+              >
+                <List label={t().resultsFor({ query: query().trim() })}>
+                  <For each={results()}>
+                    {(entry) => {
+                      const own = ownOf(entry);
+                      // an own account whose entry gives no access now can be added again, so it is not taken
+                      const already = () => (own && !counts(own.id) ? undefined : listedRow(entry.principal));
+                      return (
+                        <Row
+                          {...principalFace(entry.principal, entry.label, entry)}
+                          lines={entry.description ? [entry.label, entry.description] : [entry.label]}
+                          // the second line says what it is; a listed one says its level, a new one the level it gets
+                          meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
+                          onOpen={() => pick(entry)}
+                          end={
+                            already() ? undefined : (
+                              <LevelOnAdd>{levelOnAdd(entry.principal, own ? state.ownDisplay(own) : entry)}</LevelOnAdd>
+                            )
+                          }
+                        />
+                      );
+                    }}
+                  </For>
+                </List>
+              </Show>
+            </Show>
+          </Show>
+        </Section>
+      </Show>
+      <Show when={!choosing()}>{list()}</Show>
+      <Show when={ownWindow()}>{(window) => window()()}</Show>
     </>
   );
 }

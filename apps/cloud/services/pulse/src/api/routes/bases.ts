@@ -1,4 +1,4 @@
-import { AccessEntrySchema, hasRole } from "@k2b/cloud/contracts";
+import { AccessEntrySchema, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import {
   type AuthContext,
   err,
@@ -80,23 +80,14 @@ const routes = new Hono<AuthContext>()
       responses: { 201: jsonResponse(BaseSchema, "Created Pulse base") },
     }),
     v("json", CreateBaseSchema),
-    async (c) => {
-      const actor = c.get("actor");
-      const isCloudAdmin = actor.kind === "user" && hasRole(actor.user, "admin");
-      return respond(
+    async (c) =>
+      respond(
         c,
-        projectResult(
-          pulseService.base.create({
-            ...c.req.valid("json"),
-            user: requestAccessScope(c),
-            isCloudAdmin,
-            agent: actor.kind === "service_account",
-          }),
-          (item) => projectBases([item]).then(([value]) => value!),
+        projectResult(pulseService.base.create({ ...c.req.valid("json"), user: requestAccessScope(c) }), (item) =>
+          projectBases([item]).then(([value]) => value!),
         ),
         201,
-      );
-    },
+      ),
   )
   .post(
     "/bases/:baseId/retry",
@@ -174,15 +165,26 @@ const routes = new Hono<AuthContext>()
       );
     },
   )
-  .delete("/bases/:baseId", async (c) => {
-    const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-    if (!baseId.ok) return respond(c, baseId.result);
-    return respondMessage(
-      c,
-      pulseService.base.remove({ baseId: baseId.value, user: requestAccessScope(c) }),
-      "Pulse base deletion started",
-    );
-  })
+  .delete(
+    "/bases/:baseId",
+    describeRoute({
+      tags: ["Pulse"],
+      summary: "Delete a Pulse base",
+      responses: {
+        200: jsonResponse(MessageSchema, "Deletion started"),
+        409: jsonResponse(ErrorResponseSchema, "Somebody changes the access at the same moment"),
+      },
+    }),
+    async (c) => {
+      const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
+      if (!baseId.ok) return respond(c, baseId.result);
+      return respondMessage(
+        c,
+        pulseService.base.remove({ baseId: baseId.value, user: requestAccessScope(c) }),
+        "Pulse base deletion started",
+      );
+    },
+  )
   .post("/bases/:baseId/clear-data", async (c) => {
     const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
     if (!baseId.ok) return respond(c, baseId.result);
@@ -251,7 +253,12 @@ const routes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Pulse"],
       summary: "Grant Pulse base access",
-      responses: { 201: jsonResponse(AccessEntrySchema, "Created access entry") },
+      description:
+        "Only the person who owns it can add a service account of a person. If its entry is paused and this person shares again, the entry is renewed with the new level.",
+      responses: {
+        201: jsonResponse(AccessEntrySchema, "Created or renewed access entry"),
+        409: jsonResponse(ErrorResponseSchema, "The recipient already has access, or the base is not active or busy"),
+      },
     }),
     v("json", GrantBaseAccessSchema),
     async (c) => {
@@ -265,7 +272,10 @@ const routes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Pulse"],
       summary: "Update Pulse access level",
-      responses: { 200: jsonResponse(MessageSchema, "Access updated") },
+      responses: {
+        200: jsonResponse(MessageSchema, "Access updated"),
+        409: jsonResponse(ErrorResponseSchema, "Nobody would manage the base any more, or the base is not active or busy"),
+      },
     }),
     v("json", UpdateBaseAccessSchema),
     async (c) => {
@@ -286,21 +296,32 @@ const routes = new Hono<AuthContext>()
       );
     },
   )
-  .delete("/bases/:baseId/access/:accessId", async (c) => {
-    const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-    if (!baseId.ok) return respond(c, baseId.result);
-    const accessId = requireUuidParam(c.req.param("accessId"), "access ID");
-    if (!accessId.ok) return respond(c, accessId.result);
-    return respondMessage(
-      c,
-      pulseService.base.access.revoke({
-        baseId: baseId.value,
-        accessId: accessId.value,
-        user: requestAccessScope(c),
-        locale: getLocale(c),
-      }),
-      "Access revoked",
-    );
-  });
+  .delete(
+    "/bases/:baseId/access/:accessId",
+    describeRoute({
+      tags: ["Pulse"],
+      summary: "Revoke Pulse base access",
+      responses: {
+        200: jsonResponse(MessageSchema, "Access revoked"),
+        409: jsonResponse(ErrorResponseSchema, "Nobody would manage the base any more, or the base is not active or busy"),
+      },
+    }),
+    async (c) => {
+      const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
+      if (!baseId.ok) return respond(c, baseId.result);
+      const accessId = requireUuidParam(c.req.param("accessId"), "access ID");
+      if (!accessId.ok) return respond(c, accessId.result);
+      return respondMessage(
+        c,
+        pulseService.base.access.revoke({
+          baseId: baseId.value,
+          accessId: accessId.value,
+          user: requestAccessScope(c),
+          locale: getLocale(c),
+        }),
+        "Access revoked",
+      );
+    },
+  );
 
 export default routes;

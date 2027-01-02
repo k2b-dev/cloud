@@ -14,7 +14,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { unwrap } from "../engine/rsql-store";
-import { type BaseCaller, basePrincipalCondition, requireBase, scopeCap } from "./access";
+import { type BaseCaller, basePrincipalCondition, baseTransaction, requireBase, scopeCap } from "./access";
 import { actorIdOf, personIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
@@ -164,7 +164,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
   const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
-  const stored = await sql.begin(async (tx): Promise<Result<TransferRow>> => {
+  const stored = await baseTransaction(async (tx): Promise<Result<TransferRow>> => {
     await tx`INSERT INTO grids.transfer_owners(owner) VALUES(${ownerOf(caller)}) ON CONFLICT DO NOTHING`;
     await tx`SELECT owner FROM grids.transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
     if (input.kind === "import" && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))

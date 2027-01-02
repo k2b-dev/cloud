@@ -1,7 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ensureManagerRemains } from "@k2b/cloud/server";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
@@ -9,7 +9,6 @@ import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
-import { listContactBookApiKeys } from "../service/access";
 import * as books from "../service/books";
 import contactsApi from ".";
 
@@ -32,15 +31,18 @@ const person = async (admin = false) => {
   return { id: user!.id, cookie: `session_token=${await createTestSession(user!.id)}` };
 };
 
-const account = async (bookId: string, kind: "resource_bound" | "agent") => {
-  const [row] =
-    kind === "resource_bound"
-      ? await sql<{ id: string }[]>`
-        INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES ('Book key', 'resource_bound', 'contacts', 'contact_book', ${bookId}) RETURNING id`
-      : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Book agent', 'agent') RETURNING id`;
+/** An account of the organization. */
+const account = async () => {
+  const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Book agent', 'agent') RETURNING id`;
   created.accounts.push(row!.id);
   return row!.id;
+};
+/** An account of this address book. */
+const bookAccount = async (resourceId: string) => {
+  const bound = await serviceAccounts.createResourceBound({ name: "Book key", appId: "contacts", resourceType: "book", resourceId });
+  if (!bound.ok) throw new Error(bound.error.message);
+  created.accounts.push(bound.data.id);
+  return bound.data.id;
 };
 
 const codeAccount = async () => {
@@ -107,17 +109,6 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     for (const id of created.users.splice(0)) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
-  test("the list of API keys says that the account of a key is disabled", async () => {
-    const { id } = await book();
-    const holder = await account(id, "resource_bound");
-    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: holder, name: "Import", scopes: ["read"] });
-    if (!key.ok) throw new Error(key.error.message);
-    const states = async () => (await listContactBookApiKeys(id)).map(({ name, state }) => ({ name, state }));
-    expect(await states()).toEqual([{ name: "Import", state: "active" }]);
-    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${holder}::uuid`;
-    expect(await states()).toEqual([{ name: "Import", state: "account_disabled" }]);
-  });
-
   test("a conflicting creator lock leaves no book without its initial grant", async () => {
     const manager = await person();
     const name = `Busy creator ${crypto.randomUUID()}`;
@@ -128,11 +119,11 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     });
   });
 
-  test("a book-bound key cannot replace its last person; refusals preserve the grant, localized message, and outbox", async () => {
+  test("an account of the book cannot replace its last person; refusals preserve the grant, localized message, and outbox", async () => {
     const target = await book();
     const a = await person();
     const own = await grant(target.id, { userId: a.id });
-    await grant(target.id, { serviceAccountId: await account(target.id, "resource_bound") });
+    await grant(target.id, { serviceAccountId: await bookAccount(target.shortId) });
     const path = `/books/${target.shortId}/access/${own}`;
 
     for (const locale of ["en", "de"]) {
@@ -179,19 +170,16 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     await grant(target.id, { userId: other.id });
     const own = await grant(target.id, { userId: manager.id });
     const codeId = await codeAccount();
-    const [revoked, stale, key] = await inLockOrder(holdBook(target.id), [
+    const [revoked, stale] = await inLockOrder(holdBook(target.id), [
       () => request(`/books/${target.shortId}/access/${own}`, other, "DELETE"),
       () =>
         request(`/books/${target.shortId}/access`, manager, "POST", {
           principal: { type: "service_account", serviceAccountId: codeId },
           permission: "read",
         }),
-      () => request(`/books/${target.shortId}/api-keys`, manager, "POST", { name: "Pending key" }),
     ]);
     expect(revoked!.status).toBe(200);
     expect(stale!.status).toBe(403);
-    expect(key!.status).toBe(403);
-    expect(await sql`SELECT id FROM auth.service_accounts WHERE app_id = 'contacts' AND resource_id = ${target.id}`).toHaveLength(0);
     expect(await permissions(target.id)).toHaveLength(1);
     expect(await accessChanges(target.id)).toBe(1);
     expect(
@@ -246,7 +234,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     const target = await book();
     const a = await person();
     const own = await grant(target.id, { userId: a.id });
-    const agent = await grant(target.id, { serviceAccountId: await account(target.id, "agent") });
+    const agent = await grant(target.id, { serviceAccountId: await account() });
     const before = await accessChanges(target.id);
     expect((await request(`/books/${target.shortId}/access/${own}`, a, "DELETE")).status).toBe(200);
     expect(await permissions(target.id)).toEqual([{ id: agent, permission: "admin" }]);
@@ -259,7 +247,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     const a = await person();
     const b = await person();
     const own = await grant(target.id, { userId: a.id });
-    await grant(target.id, { serviceAccountId: await account(target.id, "resource_bound") });
+    await grant(target.id, { serviceAccountId: await bookAccount(target.shortId) });
     const path = `/admin/books/${target.shortId}/access`;
     await expectLastManager(await request(`${path}/${own}`, admin, "DELETE"));
     expect((await request(path, admin, "POST", { principal: { type: "user", userId: b.id }, permission: "admin" })).status).toBe(200);

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
@@ -25,19 +25,20 @@ import {
   requestCaller,
   updateAccess,
 } from "@k2b/cloud/server";
-import { accounts, audit, isCodeAccount, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accounts, audit, isCodeAccount } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, SQLQuery } from "bun";
 import type { AccessEntry } from "../contracts";
-import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceObjects, spacePermissions, spaceRule } from "../permissions";
-import { publishSpaceChange, spacesLive } from "./live";
+import { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID, spaceObject, spacePermissions, spaceRule } from "../permissions";
+import { publishSpaceChange, spacesLive, spaceTransaction } from "./live";
+import { type AccountOwner, accountOwner, accountOwnerSql } from "./people";
 
 // ==========================
 // Space Access Adapter
 // ==========================
 
-type DbSpaceAccess = {
+type DbSpaceAccess = AccountOwner & {
   access_id: string;
   user_id: string | null;
   group_id: string | null;
@@ -45,7 +46,6 @@ type DbSpaceAccess = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date;
-  service_account_kind: AccessEntry["serviceAccountKind"] | null;
   user_display_name: string | null;
   user_uid: string | null;
   user_avatar_hash: string | null;
@@ -60,10 +60,6 @@ type DbSpaceAccess = {
 
 export { isSpaceResourceId, SPACE_RESOURCE_TYPE, SPACES_APP_ID };
 
-export type SpaceApiKey = ServiceAccountCredential & {
-  permission: PermissionLevel;
-};
-
 const PERMISSION_RANK: Record<PermissionLevel, number> = {
   none: 0,
   read: 1,
@@ -71,21 +67,9 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = {
   admin: 3,
 };
 
-const permissionFromScopes = (scopes: readonly string[] | null): PermissionLevel => {
-  // The key has no limit of its own, only the access of its account counts.
-  if (scopes === null || scopes.includes("admin")) return "admin";
-  if (scopes.includes("write")) return "write";
-  if (scopes.includes("read")) return "read";
-  return "none";
-};
-
 const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b);
 
-export const resolveSpaceApiKeyPermission = (accessPermission: PermissionLevel, credentialScopes: string[] | null): PermissionLevel => {
-  return minPermission(accessPermission, permissionFromScopes(credentialScopes));
-};
-
-/** Request callers are reauthorized after acquiring the resource lock. Omitted only by trusted initialization/key/adapter paths. */
+/** Request callers are reauthorized after acquiring the resource lock. Omitted only by trusted initialization/adapter paths. */
 export type SpaceAccessCaller = RequestAuthority & {
   locale?: string;
   authority?: "grant" | "administration";
@@ -94,12 +78,14 @@ export type SpaceAccessCaller = RequestAuthority & {
 const authorizeAccessMutation = async (spaceId: string, caller: SpaceAccessCaller | undefined, db: SQL): Promise<string | null> => {
   if (!caller) return spaceId;
   if (caller.actor.kind === "service_account" && isCodeAccount(caller.actor.serviceAccount)) return null;
-  const user = requestCaller(caller).person;
   if (caller.authority === "administration") {
+    const { person, credential } = requestCaller(caller);
+    // The Cloud app on a phone never acts as an administrator.
     const allowed =
-      user &&
-      hasRole(user, "admin") &&
-      (await accounts.users.hasInstallationAdminInTransaction(caller.actor.kind === "user" ? caller.actor : { kind: "user", user }, db));
+      person &&
+      credential?.kind !== "mobile" &&
+      hasRole(person, "admin") &&
+      (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, db));
     return allowed ? spaceId : null;
   }
   const access = await spacePermissions(caller, { db }).require(spaceRule, spaceId, "admin");
@@ -126,9 +112,14 @@ export const buildSpacePrincipalCondition = (subject: AccessSubject) => buildAcc
 export const buildSpacePermission = (subject: AccessSubject) => buildAccessPrincipalPermission({ subject, columns: accessRow() });
 
 /**
- * List all access entries for a space with resolved display names.
+ * List all access entries for a space with resolved display names. `withoutOwnAccounts` leaves out the service accounts of the
+ * Space itself, which the section "Service accounts" shows.
  */
-export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: CodeAccountDisplayContext = {}): Promise<AccessEntry[]> => {
+export const listSpaceAccess = async (
+  spaceId: string,
+  db: SQL = sql,
+  display: CodeAccountDisplayContext & { withoutOwnAccounts?: boolean } = {},
+): Promise<AccessEntry[]> => {
   const rows = await db<DbSpaceAccess[]>`
     SELECT
       a.id as access_id,
@@ -138,7 +129,6 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
       a.authenticated_only,
       a.permission,
       a.created_at,
-      account.kind AS service_account_kind,
       u.display_name AS user_display_name,
       u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash,
@@ -146,14 +136,17 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
       account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
+      ${accountOwnerSql(sql`account`)},
       ${accessAtRest()} AS at_rest
     FROM spaces.space_access sa
+    JOIN spaces.spaces space ON space.id = sa.space_id
     JOIN auth.access a ON sa.access_id = a.id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
     LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
     LEFT JOIN auth.users u ON u.id = a.user_id
     LEFT JOIN auth.groups g ON g.id = a.group_id
     WHERE sa.space_id = ${spaceId}::uuid
+      AND (${!display.withoutOwnAccounts} OR (account.owned_by_type = ${spaceObject("").type} AND account.owned_by_id = space.short_id) IS NOT TRUE)
     ORDER BY
       CASE
         WHEN a.user_id IS NULL AND a.group_id IS NULL AND a.service_account_id IS NULL AND a.authenticated_only = false THEN 4
@@ -179,7 +172,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
     permission: row.permission,
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: row.created_at.toISOString(),
-    serviceAccountKind: row.service_account_kind ?? undefined,
+    ...accountOwner(row),
     displayName: row.user_id
       ? row.user_display_name || row.user_uid || undefined
       : row.group_id
@@ -193,7 +186,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
   return Promise.all(
     entries.map(async (entry, index) => {
       const row = rows[index]!;
-      return row.service_account_kind === "code"
+      return row.serviceAccountOwner === "code"
         ? {
             ...entry,
             ...(await presentCode({
@@ -213,7 +206,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
  */
 export const addSpaceAccess = async (spaceId: string, accessId: string): Promise<Result<void>> => {
   try {
-    const result = await sql.begin(async (tx): Promise<Result<void>> => {
+    const result = await spaceTransaction(async (tx): Promise<Result<void>> => {
       // Code manager checks hold a shared target lock until their write completes.
       if (!(await lockAccessMutationAuthority({ subject: null, accessId }, tx))) return fail(err.forbidden("Access denied"));
       const [resource] = await tx`SELECT id FROM spaces.spaces WHERE id = ${spaceId}::uuid FOR UPDATE`;
@@ -247,6 +240,12 @@ export const addSpaceAccess = async (spaceId: string, accessId: string): Promise
  */
 export const removeSpaceAccess = (spaceId: string, accessId: string): Promise<Result<void>> => revokeSpaceAccess({ spaceId, accessId });
 
+/** Removes every entry of a Space that is deleted. An entry that rests on another one can be gone with it already. */
+export const removeAllAccess = async (tx: SQL, spaceId: string): Promise<void> => {
+  const entries = await tx<{ id: string }[]>`SELECT access_id AS id FROM spaces.space_access WHERE space_id = ${spaceId}::uuid`;
+  for (const entry of entries) await deleteAccess(entry, tx);
+};
+
 /**
  * Count access entries for a space.
  */
@@ -268,18 +267,6 @@ const resourceAccessOf = (spaceId: string) => ({
   inherited: null,
 });
 
-/** The Space under the name that this account carries, if it belongs to the Space, and otherwise under its public ID. */
-const objectFor = async (space: { id: string; shortId: string }, serviceAccountId: string | null, db: SQL) => {
-  const [current, ...others] = spaceObjects(space);
-  if (!serviceAccountId) return current;
-  const [account] = await db<{ type: string; id: string }[]>`
-    SELECT owned_by_type AS type, owned_by_id AS id FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid
-  `;
-  return others.find((object) => object.type === account?.type && object.id === account.id) ?? current;
-};
-
-const accountOf = (principal: Principal) => (principal.type === "service_account" ? principal.serviceAccountId : null);
-
 const lockSpace = async (spaceId: string, db: SQL) => {
   const [space] = await db<{ id: string; shortId: string }[]>`
     SELECT id, short_id AS "shortId" FROM spaces.spaces WHERE id = ${spaceId}::uuid FOR UPDATE
@@ -295,7 +282,7 @@ const mutateSpaceAccess = async (params: {
   caller?: SpaceAccessCaller;
 }): Promise<Result<void>> => {
   const { spaceId: requestedId, accessId, caller } = params;
-  const result = await sql.begin(async (tx): Promise<Result<void>> => {
+  const result = await spaceTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller?.accessSubject ?? null, accessId }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockSpace(requestedId, tx);
@@ -316,10 +303,7 @@ const mutateSpaceAccess = async (params: {
     const changed =
       params.permission === undefined
         ? await deleteAccess({ id: accessId }, tx)
-        : await updateAccess(
-            { id: accessId, permission: params.permission, object: await objectFor(resource, accountOf(current.principal), tx) },
-            tx,
-          );
+        : await updateAccess({ id: accessId, permission: params.permission, object: spaceObject(resource.shortId) }, tx);
     if (changed.ok) {
       if (caller)
         await audit.record(
@@ -384,7 +368,7 @@ export const grantSpaceAccess = async (params: {
   caller?: SpaceAccessCaller;
 }): Promise<Result<AccessEntry>> => {
   const { spaceId: requestedId, principal, permission } = params;
-  const result = await sql.begin(async (tx): Promise<Result<{ spaceId: string; accessId: string }>> => {
+  const result = await spaceTransaction(async (tx): Promise<Result<{ spaceId: string; accessId: string }>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, principal }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockSpace(requestedId, tx);
@@ -413,8 +397,7 @@ export const grantSpaceAccess = async (params: {
         : fail({ code: "CONFLICT", message: "This principal already has access to this space", status: 409 });
       if (!renewed.ok) return renewed;
     } else {
-      const object = await objectFor(resource, accountOf(principal), tx);
-      const created = await createAccess({ principal, permission, ...ownAccount, object }, tx);
+      const created = await createAccess({ principal, permission, ...ownAccount, object: spaceObject(resource.shortId) }, tx);
       if (!created.ok) return created;
       accessId = created.data.id;
       await tx`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${accessId}::uuid)`;
@@ -443,61 +426,6 @@ export const grantSpaceAccess = async (params: {
     })
   ).find((entry) => entry.id === result.data.accessId);
   return created ? ok(created) : fail(err.internal("Failed to retrieve created access entry"));
-};
-
-export const ensureSpaceServiceAccountAccess = async (params: {
-  spaceId: string;
-  serviceAccountId: string;
-  permission: Exclude<PermissionLevel, "none">;
-}): Promise<Result<AccessEntry>> => {
-  const entries = await listSpaceAccess(params.spaceId);
-  const existing = entries.find(
-    (entry) => entry.principal.type === "service_account" && entry.principal.serviceAccountId === params.serviceAccountId,
-  );
-
-  if (!existing) {
-    return grantSpaceAccess({
-      spaceId: params.spaceId,
-      principal: { type: "service_account", serviceAccountId: params.serviceAccountId },
-      permission: params.permission,
-    });
-  }
-
-  if (existing.permission === params.permission) return ok(existing);
-
-  const updated = await updateSpaceAccessPermission({ spaceId: params.spaceId, accessId: existing.id, permission: params.permission });
-  if (!updated.ok) return fail(updated.error);
-
-  return ok({ ...existing, permission: params.permission });
-};
-
-export const listSpaceApiKeys = async (spaceId: string): Promise<SpaceApiKey[]> => {
-  const [keys, accessEntries] = await Promise.all([
-    serviceAccountCredentials.listOverview({
-      pagination: { page: 1, perPage: 500 },
-      filter: {
-        serviceAccountKind: "resource_bound",
-        credentialStatus: "active",
-        appId: SPACES_APP_ID,
-        resourceType: SPACE_RESOURCE_TYPE,
-        resourceId: spaceId,
-      },
-    }),
-    listSpaceAccess(spaceId),
-  ]);
-
-  const permissionByServiceAccountId = new Map(
-    accessEntries
-      .filter((entry) => entry.principal.type === "service_account")
-      .map((entry) => [(entry.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId, entry.permission]),
-  );
-
-  return keys.items.map((item) => {
-    const accessPermission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const permission = resolveSpaceApiKeyPermission(accessPermission, item.scopes);
-    const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, scopes: item.scopes ?? [], permission };
-  });
 };
 
 /**

@@ -22,7 +22,7 @@ export const findTargetServiceAccount = async (
   if (!found || found.kind !== "service_account") return null;
   return {
     principal: { type: "service_account", serviceAccountId: found.serviceAccount.id },
-    display: { displayName: found.serviceAccount.name, serviceAccountKind: "code" },
+    display: { displayName: found.serviceAccount.name, serviceAccountOwner: "code", serviceAccountKind: "code" },
     description: found.serviceAccount.description,
   };
 };

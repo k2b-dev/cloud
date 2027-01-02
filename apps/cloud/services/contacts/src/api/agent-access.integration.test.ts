@@ -24,7 +24,7 @@ setDefaultTimeout(30_000);
 const insertAccount = async (name: string, bookId?: string) => {
   const [row] = bookId
     ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${name}, 'resource_bound', 'contacts', 'contact_book', ${bookId}) RETURNING id`
+        VALUES (${name}, 'resource_bound', 'contacts', 'book', ${bookId}) RETURNING id`
     : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, 'agent') RETURNING id`;
   return { id: row!.id, name };
 };
@@ -55,7 +55,7 @@ const apiAs = async (account: { id: string }, scopes: string[]) => {
 const listedIds = async (response: Response) => ((await response.json()) as { data: { id: string }[] }).data.map((item) => item.id);
 
 suite("Contacts REST access for standalone agents", () => {
-  test("an agent reads and writes only inside its direct grant and within its scopes; resource-bound keys stay bound", async () => {
+  test("an agent reads and writes only inside its direct grant and within its scopes; so does the account of a book", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const granted = { id: crypto.randomUUID(), shortId: testShortId(), name: `Agent granted ${suffix}` };
     const other = { id: crypto.randomUUID(), shortId: testShortId(), name: `Agent other ${suffix}` };
@@ -92,12 +92,11 @@ suite("Contacts REST access for standalone agents", () => {
       const agent = await insertAccount(`Agent ${suffix}`);
       const manager = await insertAccount(`Manager ${suffix}`);
       const stranger = await insertAccount(`Stranger ${suffix}`);
-      const bound = await insertAccount(`Bound ${suffix}`, granted.id);
+      const bound = await insertAccount(`Bound ${suffix}`, granted.shortId);
       accountIds.push(agent.id, manager.id, stranger.id, bound.id);
       await grant(granted.id, agent.id, "write");
       await grant(granted.id, manager.id, "admin");
       await grant(granted.id, bound.id, "read");
-      await grant(other.id, bound.id, "read");
 
       // With a grant, an agent lists, searches, resolves, reads, and writes like a person with the same grant.
       const call = await apiAs(agent, ["openid", "read", "write"]);
@@ -138,7 +137,7 @@ suite("Contacts REST access for standalone agents", () => {
         (await denied(`/books/${granted.shortId}/contacts`, { method: "POST", body: { firstName: "No", lastName: suffix } })).status,
       ).toBe(403);
 
-      // A resource-bound key keeps seeing only its bound book, even with a grant elsewhere.
+      // The account of a book sees the book that its entry opens.
       const boundCall = await apiAs(bound, ["read"]);
       expect(await listedIds(await boundCall("/books"))).toEqual([granted.shortId]);
       expect((await boundCall(`/books/${other.shortId}`)).status).toBe(403);
@@ -157,7 +156,7 @@ suite("Contacts REST access for standalone agents", () => {
       expect(await renamed.json()).toMatchObject({ id: granted.shortId, name: `Renamed ${suffix}` });
       expect((await managerWithAdminScope(`/books/${granted.shortId}/export.vcf`)).status).toBe(200);
 
-      // ACL management uses the same binding and scope limits as book data.
+      // ACL management uses the same entries and scope limits as book data.
       await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${bound.id}::uuid`;
       expect((await boundCall(`/books/${granted.shortId}/access`)).status).toBe(403);
       const boundAdmin = await apiAs(bound, ["admin"]);

@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { clickhouseAdminQuery as admin } from "../../../../../../scripts/fixtures/test-clickhouse";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import { withAuthority } from "./access.test-fixture";
+import { personIdentity, withAuthority } from "./access.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import pulseApi from "../api";
 import { schemaReadQuery } from "../capabilities-schema";
@@ -79,7 +79,7 @@ suite("Pulse data catalog reads only the base read views", () => {
       await admin(`INSERT INTO ${db}._states_current(state_key,variant_key,value,dimensions,resource_key,source_id,updated_at,version)
         VALUES('door','front','"open"','{}','',NULL,toDateTime64('2026-10-17 11:00:00.000',3,'UTC'),1)`);
 
-      const reader = adminFixtureIdentity(user!.id, false);
+      const reader = personIdentity(user!.id);
       const clean = (value: unknown) => {
         const text = JSON.stringify(value);
         for (const marker of [...CONFIDENTIAL, base.database, base.readUser]) expect(text).not.toContain(marker);

@@ -1,4 +1,3 @@
-import type { ResourceApiKey } from "@k2b/cloud/access/ui";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { swapPage } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
@@ -14,7 +13,6 @@ import { bookMessages } from "./book-messages";
 export type BookSettingsContext = {
   book: ContactBook;
   accessEntries: AccessEntry[];
-  apiKeys: ResourceApiKey[];
   tags: ContactTag[];
 };
 

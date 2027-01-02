@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { NAV_BASES, NAV_DELETING_BASES, type PulseBaseNav, type PulseNav } from "../contracts";
-import { type AccessScope, canRequestPermission, grantOf, readableScopeFilter } from "./access-control";
+import { type AccessScope, canRequestPermission, grantOf, readableSubject } from "./access-control";
 
 type Row = { id: string; name: string; icon: string; color: string; store_failed: boolean; deleting: boolean; current: boolean };
 
@@ -17,13 +17,13 @@ const entry = (row: Row): PulseBaseNav => ({
  * The bases a person reaches from the sidebar, in one statement: the first `NAV_BASES` they can read (newest change
  * first), the one they name as current even beyond that, and the first `NAV_DELETING_BASES` they administer whose
  * deletion still runs or failed, so they can follow or resume it there. A base whose deletion started is no place for
- * anyone else. It reads the same grants, binding and scope as every other read (`readableScopeFilter`); the deleting
+ * anyone else. It reads the same grants and scope as every other read (`readableSubject`); the deleting
  * ones also need a scope that may administer.
  */
 export const baseNav = async (scope: AccessScope, params: { currentId?: string | null } = {}): Promise<PulseNav> => {
-  const visibility = readableScopeFilter(scope);
-  if (!visibility) return { bases: [], deleting: [] };
-  const { matches, level } = grantOf(visibility.subject);
+  const subject = readableSubject(scope);
+  if (!subject) return { bases: [], deleting: [] };
+  const { matches, level } = grantOf(subject);
   const rows = await sql<Row[]>`
     WITH visible AS (
       SELECT ba.base_id, bool_or(${level} = 'admin') AS admin
@@ -32,7 +32,6 @@ export const baseNav = async (scope: AccessScope, params: { currentId?: string |
       JOIN pulse.bases b ON b.id = ba.base_id
       WHERE ${matches}
         AND a.permission <> 'none'
-        AND (${visibility.boundBaseShortId}::text IS NULL OR b.short_id = ${visibility.boundBaseShortId})
       GROUP BY ba.base_id
     ), ranked AS (
       SELECT b.short_id AS id, b.name, b.icon, b.color,

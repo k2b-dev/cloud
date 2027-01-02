@@ -181,19 +181,26 @@ export const mailSettingsMessages = i18n.define({
       failedUpdateAutomaticReplyAccess: "Failed to update automatic reply access",
       automaticReplyAccessUpdated: "Automatic reply access updated",
       deleteMailboxTitle: ({ address }: { address: string }) => `Delete mailbox ${address}?`,
-      deleteMailboxLead: "The mailbox is paused and hidden. An administrator can restore it; only its Code does not come back.",
+      deleteMailboxLead:
+        "The mailbox is paused and hidden. An administrator can restore it. Its service accounts and its Code do not come back.",
       deleteCascadeMail: ({ mails, folders }: { mails: string; folders: string }) =>
         `${mails} mails in ${folders} folders and all drafts stay retained for restoring, out of reach until then`,
       deleteCascadeMailUnknown: ({ folders }: { folders: string }) =>
         `The mails in ${folders} folders and all drafts stay retained for restoring, out of reach until then`,
-      deleteCascadeAccess: ({ entries }: { entries: string }) => `${entries} people and groups lose access until the mailbox is restored`,
+      deleteCascadeAccess: ({ count, entries }: { count: number; entries: string }) =>
+        count === 1
+          ? "1 person or group loses access until the mailbox is restored"
+          : `${entries} people and groups lose access until the mailbox is restored`,
+      deleteCascadeServiceAccounts:
+        "Permanently deletes the service accounts of this mailbox with their API keys, if it has any. Restoring the mailbox does not bring them back.",
       deleteCascadeCode: ({ detail }: { detail: string }) => `Permanently deletes this mailbox's Code (${detail}). This cannot be undone.`,
       deleteCascadeCodeUnknown: "Permanently deletes this mailbox's Code, if it has any. This cannot be undone.",
       deleteCodeKeeps: "What the Code created in other apps stays there and is marked as coming from deleted Code.",
       deleteConfirmLabel: "Type the address to confirm",
       deleteCancel: "Cancel",
       deleteFailedTitle: "Deleting did not work.",
-      deleteFailedBody: "Nothing was deleted: the mailbox, its mails and its Code are unchanged and keep running. Try again in a moment.",
+      deleteFailedBody:
+        "Nothing was deleted: the mailbox, its mails, its service accounts and its Code are unchanged and keep running. Try again in a moment.",
       deleteUnknownBody: "The answer got lost, so the mailbox may already be deleted. Trying again is safe.",
       codeSection: "Code",
       codeOpen: "Open Code",
@@ -250,6 +257,11 @@ export const mailSettingsMessages = i18n.define({
       folders: "Folders",
       foldersDescription: "Choose where each folder's mail appears. Changes apply right away for everyone with access to this mailbox.",
       access: "Access",
+      serviceAccounts: "Service accounts",
+      accessWholeMailbox: "Whole mailbox",
+      accessAssignedOnly: "Assigned conversations only",
+      accessNotRead: "The access could not be loaded. The lists here can be out of date.",
+      accessNotReadAgain: "Your change may be saved, but the access could not be loaded again. The lists here can be out of date.",
       automaticReplies: "Automatic replies",
       automaticRepliesDescription: "Choose who may manage absences and acknowledgements.",
       managementAccess: "Management access",
@@ -270,7 +282,7 @@ export const mailSettingsMessages = i18n.define({
       dangerZone: "Danger zone",
       dangerZoneDescription: "Remove this mailbox from normal use.",
       deleteMailboxGroupDescription:
-        "Pause and hide the mailbox. Its Code is permanently deleted; provider mail and other Cloud data remain available for restoration under Mailboxes → … → Deleted mailboxes.",
+        "Pause and hide the mailbox. Its service accounts and its Code are permanently deleted and do not come back. Mail at the provider stays. Restore the mailbox under Mailboxes → … → Deleted mailboxes.",
       sent: "Sent",
       drafts: "Drafts",
       archive: "Archive",
@@ -1083,13 +1095,17 @@ export const mailSettingsMessages = i18n.define({
       automaticReplyAccessUpdated: "Zugriff auf automatische Antworten aktualisiert",
       deleteMailboxTitle: ({ address }: { address: string }) => `Postfach ${address} löschen?`,
       deleteMailboxLead:
-        "Das Postfach wird pausiert und ausgeblendet. Ein Admin kann es wiederherstellen, nur sein Code kommt nicht zurück.",
+        "Das Postfach wird pausiert und ausgeblendet. Ein Admin kann es wiederherstellen. Seine Dienstkonten und sein Code kommen nicht zurück.",
       deleteCascadeMail: ({ mails, folders }: { mails: string; folders: string }) =>
         `${mails} Mails in ${folders} Ordnern und alle Entwürfe bleiben zum Wiederherstellen erhalten, bis dahin unerreichbar`,
       deleteCascadeMailUnknown: ({ folders }: { folders: string }) =>
         `Die Mails in ${folders} Ordnern und alle Entwürfe bleiben zum Wiederherstellen erhalten, bis dahin unerreichbar`,
-      deleteCascadeAccess: ({ entries }: { entries: string }) =>
-        `${entries} Personen und Gruppen verlieren den Zugang, bis das Postfach wiederhergestellt ist`,
+      deleteCascadeAccess: ({ count, entries }: { count: number; entries: string }) =>
+        count === 1
+          ? "1 Person oder Gruppe verliert den Zugang, bis das Postfach wiederhergestellt ist"
+          : `${entries} Personen und Gruppen verlieren den Zugang, bis das Postfach wiederhergestellt ist`,
+      deleteCascadeServiceAccounts:
+        "Löscht die Dienstkonten dieses Postfachs mit ihren API-Schlüsseln endgültig, falls es welche gibt. Beim Wiederherstellen kommen sie nicht zurück.",
       deleteCascadeCode: ({ detail }: { detail: string }) =>
         `Löscht den Code dieses Postfachs endgültig (${detail}). Das lässt sich nicht rückgängig machen.`,
       deleteCascadeCodeUnknown:
@@ -1099,7 +1115,7 @@ export const mailSettingsMessages = i18n.define({
       deleteCancel: "Abbrechen",
       deleteFailedTitle: "Löschen hat nicht geklappt.",
       deleteFailedBody:
-        "Es wurde nichts gelöscht: Postfach, Mails und Code sind unverändert und laufen weiter. Versuch es gleich noch einmal.",
+        "Es wurde nichts gelöscht: Postfach, Mails, Dienstkonten und Code sind unverändert und laufen weiter. Versuch es gleich noch einmal.",
       deleteUnknownBody: "Die Antwort ging verloren, das Postfach ist vielleicht schon gelöscht. Erneut versuchen ist sicher.",
       codeSection: "Code",
       codeOpen: "Code öffnen",
@@ -1157,6 +1173,12 @@ export const mailSettingsMessages = i18n.define({
       foldersDescription:
         "Lege fest, wo die E-Mails eines Ordners erscheinen. Änderungen gelten sofort für alle mit Zugriff auf dieses Postfach.",
       access: "Zugriff",
+      serviceAccounts: "Dienstkonten",
+      accessWholeMailbox: "Ganzes Postfach",
+      accessAssignedOnly: "Nur zugewiesene Unterhaltungen",
+      accessNotRead: "Der Zugriff konnte nicht geladen werden. Die Listen hier können veraltet sein.",
+      accessNotReadAgain:
+        "Deine Änderung ist vielleicht gespeichert, aber der Zugriff konnte nicht neu geladen werden. Die Listen hier können veraltet sein.",
       automaticReplies: "Automatische Antworten",
       automaticRepliesDescription: "Lege fest, wer Abwesenheitsnotizen und Empfangsbestätigungen verwalten darf.",
       managementAccess: "Verwaltungszugriff",
@@ -1177,7 +1199,7 @@ export const mailSettingsMessages = i18n.define({
       dangerZone: "Gefahrenbereich",
       dangerZoneDescription: "Dieses Postfach aus der normalen Verwendung entfernen.",
       deleteMailboxGroupDescription:
-        "Pausiert das Postfach und blendet es aus. Sein Code wird dauerhaft gelöscht. E-Mails beim Anbieter und andere Cloud-Daten bleiben zur Wiederherstellung unter „Postfächer“ → „…“ → „Gelöschte Postfächer“ erhalten.",
+        "Pausiert das Postfach und blendet es aus. Seine Dienstkonten und sein Code werden dauerhaft gelöscht und kommen nicht zurück. E-Mails beim Anbieter bleiben erhalten. Das Postfach lässt sich unter „Postfächer“ → „…“ → „Gelöschte Postfächer“ wiederherstellen.",
       sent: "Gesendet",
       drafts: "Entwürfe",
       archive: "Archiv",

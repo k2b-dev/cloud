@@ -161,9 +161,9 @@ export const chatMessages = i18n.define({
         "You leave the channel. If it is still discoverable for you, you can read its history and join again. Your messages stay in the channel.",
       removeChannelMemberDescription:
         "Their direct membership ends. If this channel is still discoverable for them, they can read its history and join again. Their messages stay in the channel.",
-      delegatedAccount: "Personal",
-      resourceAccount: "API key",
-      agentAccount: "Service account",
+      personAccount: "Service account of a person",
+      objectAccount: "Service account of an object",
+      organizationAccount: "Service account of the organization",
       codeAccount: "Service account of Code",
       codeAuthority: "Anyone who edits the Code acts with this permission.",
 
@@ -226,6 +226,8 @@ export const chatMessages = i18n.define({
       joining: ({ count }: { count: number }) =>
         count === 1 ? "1 person joins and can read the whole chat history." : `${count} people join and can read the whole chat history.`,
       alreadyMembers: "Everyone you chose is already in this chat.",
+      pausedCountsAgain: ({ count }: { count: number }) =>
+        count === 1 ? "Your paused service account gets access again." : `${count} of your paused service accounts get access again.`,
       quietChat:
         "With more than 20 members, the chat becomes quiet: by default, people get a notification only when someone mentions them.",
       discoverableSuggestion:
@@ -250,6 +252,8 @@ export const chatMessages = i18n.define({
       ownMember: "(you)",
       guestMember: "Guest",
       deactivatedMember: "Deactivated",
+      addAgain: "Add again",
+      addAgainFailedTitle: "Not added",
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 person" : `${count} people`),
       largeGroup: "More than 500 people",
       permissionFor: ({ name }: { name: string }) => `Permission for ${name}`,
@@ -694,9 +698,9 @@ export const chatMessages = i18n.define({
         "Du verlässt den Kanal. Solange er für dich auffindbar ist, kannst du seinen Verlauf lesen und wieder beitreten. Deine Nachrichten bleiben im Kanal.",
       removeChannelMemberDescription:
         "Der direkte Mitgliedseintrag endet. Solange der Kanal für dieses Konto auffindbar ist, kann es den Verlauf lesen und wieder beitreten. Seine Nachrichten bleiben im Kanal.",
-      delegatedAccount: "Persönlich",
-      resourceAccount: "API Key",
-      agentAccount: "Dienstkonto",
+      personAccount: "Dienstkonto einer Person",
+      objectAccount: "Dienstkonto eines Objekts",
+      organizationAccount: "Dienstkonto der Organisation",
       codeAccount: "Dienstkonto von Code",
       codeAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
 
@@ -762,6 +766,10 @@ export const chatMessages = i18n.define({
           ? "1 Person kommt dazu und kann den ganzen bisherigen Verlauf lesen."
           : `${count} Personen kommen dazu und können den ganzen bisherigen Verlauf lesen.`,
       alreadyMembers: "Alle, die du gewählt hast, sind schon in diesem Chat.",
+      pausedCountsAgain: ({ count }) =>
+        count === 1
+          ? "Dein ruhendes Dienstkonto bekommt wieder Zugriff."
+          : `${count} deiner ruhenden Dienstkonten bekommen wieder Zugriff.`,
       quietChat: "Mit mehr als 20 Mitgliedern wird der Chat leise: Standardmäßig bekommt nur eine Benachrichtigung, wer erwähnt wird.",
       discoverableSuggestion:
         "Für eine große Gruppe passt ein auffindbarer Chat oft besser: Mit „Auffindbar für“ finden die Personen der Gruppe den Chat und treten bei, wenn sie möchten.",
@@ -785,6 +793,8 @@ export const chatMessages = i18n.define({
       ownMember: "(du)",
       guestMember: "Gast",
       deactivatedMember: "Deaktiviert",
+      addAgain: "Erneut hinzufügen",
+      addAgainFailedTitle: "Nicht hinzugefügt",
       groupPeople: ({ count }: { count: number }) => (count === 1 ? "1 Person" : `${count} Personen`),
       largeGroup: "Mehr als 500 Personen",
       permissionFor: ({ name }: { name: string }) => `Berechtigung für ${name}`,

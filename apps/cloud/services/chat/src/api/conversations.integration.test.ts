@@ -2341,9 +2341,12 @@ suite("chat conversations, people, and directory groups", () => {
     expect((await request(agent.headers, `/${channel.id}/messages`, "POST", { clientId: "agent-after", body: "Agent here" })).status).toBe(
       201,
     );
-    const members = MemberPageSchema.parse(await (await request(agent.headers, `/${channel.id}/members`)).json());
+    const answer = await (await request(agent.headers, `/${channel.id}/members`)).text();
+    // The schema drops unknown fields, so the raw answer says what is gone.
+    expect(answer).not.toContain("serviceAccountKind");
+    const members = MemberPageSchema.parse(JSON.parse(answer));
     const self = members.items.find((row) => row.principal.type === "service_account" && row.principal.serviceAccountId === agent.id)!;
-    expect(self.serviceAccountKind).toBe("agent");
+    expect(self).toMatchObject({ serviceAccountOwner: "organization" });
     expect(members.self?.accessId).toBe(self.accessId);
     expect((await request(ownerHeaders, `/${channel.id}/members/${self.accessId}`, "PATCH", { permission: "admin" })).status).toBe(200);
     expect((await request(ownerHeaders, `/${channel.id}/leave`, "POST", {})).status).toBe(200);

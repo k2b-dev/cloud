@@ -1,16 +1,22 @@
 import { Chip, Inline, Lookup, Popover, Text, useLocale } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { Principal, ServiceAccountKind } from "../contracts/shared";
+import type { Principal, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
-import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipals } from "./principal-search";
+import { type PrincipalSearchEntry, type PrincipalSearchOptions, RESULTS, searchPrincipals, shortened } from "./principal-search";
 
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
   principal: Principal;
-  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: {
+    displayName: string;
+    groupLabel?: string;
+    avatarHash?: string | null;
+    serviceAccountOwner?: ServiceAccountOwnerWord;
+    serviceAccountKind?: ServiceAccountKind;
+  };
 };
 
 export type PrincipalPickerV2Props = PrincipalSearchOptions & {
@@ -32,7 +38,8 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
  * viewer may see it (`searchPrincipals`, the same as the v1 `PrincipalPicker`): typing waits 200 ms and a newer
  * search aborts the one before; each match shows its face (a person's avatar, a group's or a Code account's mark) and
  * its kind. A principal already on the list (`existing`) stays in the results with `takenReason`, dimmed, or is left
- * out without one. Service accounts are offered by default (`allowServiceAccounts`); restricting them needs a
+ * out without one. With `ownAccounts`, the viewer's own service accounts stand there before anything is typed. Service
+ * accounts are offered by default (`allowServiceAccounts`); restricting them needs a
  * documented reason (`principal-picker-kinds`).
  */
 export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
@@ -52,7 +59,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
     label: entry.label,
-    meta: entry.description ?? entry.badge,
+    meta: entry.own ? `${entry.description} · ${t().cannotManage}` : (entry.description ?? entry.badge),
     face: principalFace(entry.principal, entry.label, entry),
     ...(unavailable ? { unavailable } : {}),
   });
@@ -64,7 +71,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const load = async (query: string, context: { signal: AbortSignal; limit: number }) => {
     const entries = await searchPrincipals(query, props, context.signal, locale());
     const existing = new Set(props.existing?.map(principalKey));
-    const items: LookupItem[] = [];
+    const items: (LookupItem & Pick<PrincipalSearchEntry, "own">)[] = [];
     // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
     const typed = query.trim().toLowerCase();
     const answers = (entry: PrincipalSearchEntry) =>
@@ -79,16 +86,17 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
           displayName: entry.label,
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
+          serviceAccountOwner: entry.serviceAccountOwner,
           serviceAccountKind: entry.serviceAccountKind,
         },
       });
-      if (!existing.has(key)) items.push(itemOf(entry));
+      if (!existing.has(key)) items.push({ ...itemOf(entry), own: entry.own });
       else {
         const reason = props.takenReason?.(entry.principal);
-        if (reason) items.push(itemOf(entry, reason));
+        if (reason) items.push({ ...itemOf(entry, reason), own: entry.own });
       }
     }
-    return { items };
+    return { items: shortened(items, typed) };
   };
   // a single pick closes the search: the field shows what was picked
   const [open, setOpen] = createSignal(false);
@@ -127,7 +135,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
               onChange={pick}
               load={load}
               known={props.value.map(pickedItem)}
-              limit={10}
+              limit={RESULTS}
             />
           }
         >

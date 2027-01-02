@@ -5,7 +5,7 @@ import { settings } from "@k2b/cloud/services";
 import * as settingsCache from "@k2b/cloud/services/settings";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
-import { testActor, testCall } from "../../test/files-call";
+import { filesActor, testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { app } from "../config";
 import { migrateS3Store } from "../data/s3-store-migration";
@@ -320,6 +320,9 @@ suite("Files configuration security audit", () => {
         kind: "user_delegated",
         status: "active",
         delegatedUserId: user.id,
+        owner: { kind: "person", userId: user.id },
+        access: "owner",
+        managedBy: null,
         appId: null,
         resourceType: null,
         resourceId: null,
@@ -327,7 +330,7 @@ suite("Files configuration security audit", () => {
         createdAt: stamp,
       },
     };
-    const delegated = { ...call, actor: delegatedActor };
+    const delegated = { ...call, actor: filesActor(delegatedActor) };
     await writeConfiguration(input, delegated);
     await resetConfiguration(delegated);
     const rows = await events();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PrincipalSchema, ServiceAccountKindSchema } from "../contracts/shared";
+import { PrincipalSchema, ServiceAccountKindSchema, ServiceAccountOwnerWordSchema } from "../contracts/shared";
 import { AiPriceSchema } from "./ai-costs";
 
 export const AiBackgroundBudgetSchema = z
@@ -24,6 +24,8 @@ export const AiQuotaRuleSchema = z
             displayName: z.string().max(300).optional(),
             /** Presentation only, like `displayName`: service-account grants show the same kind as the principal picker. */
             serviceAccountKind: ServiceAccountKindSchema.optional(),
+            /** Accepted, but not sent yet: this object is strict, so a `cld` or a Core from before would refuse it. */
+            serviceAccountOwner: ServiceAccountOwnerWordSchema.optional(),
             limit: AiPriceSchema.nullable(),
           })
           .strict(),

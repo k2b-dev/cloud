@@ -67,10 +67,9 @@ type Person = { id: string; name: string };
 type ServiceAccount = {
   id: string;
   name: string;
-  kind: "agent" | "standalone" | "resource_bound" | "user_delegated";
   status?: "active" | "disabled";
-  /** A resource-bound account's binding, as `app:type:id`. */
-  binding?: string;
+  /** Whose it is: a person's, or an object's. Without one it belongs to the organization. */
+  owner?: Person | "object";
 };
 type Group = { id: string; name: string; size: number };
 type Member = z.infer<typeof MemberSchema>;
@@ -322,6 +321,10 @@ export const startChatHarness = async (
     return refused && Response.json({ code: "BAD_INPUT", message: chatMessages.resolve(["en"]).t[refused] }, { status: 400 });
   };
 
+  const ownerOf = ({ owner }: ServiceAccount): Pick<Member, "serviceAccountOwner" | "serviceAccountOwnerName" | "yours"> =>
+    typeof owner === "object"
+      ? { serviceAccountOwner: "person", serviceAccountOwnerName: owner.name, ...(owner.id === viewer.id ? { yours: true } : {}) }
+      : { serviceAccountOwner: owner ?? "organization" };
   const principalId = (principal: MemberPrincipal) =>
     principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : principal.serviceAccountId;
   const makeMember = (principal: MemberPrincipal, permission: Permission, addedAt: string): Member => {
@@ -332,7 +335,7 @@ export const startChatHarness = async (
       principal,
       displayName:
         principal.type === "user" ? people.get(id)!.name : principal.type === "group" ? group!.name : serviceAccounts.get(id)!.name,
-      ...(principal.type === "service_account" ? { serviceAccountKind: serviceAccounts.get(id)!.kind } : {}),
+      ...(principal.type === "service_account" ? ownerOf(serviceAccounts.get(id)!) : {}),
       guest: false,
       deactivated: false,
       groupSize: group?.size ?? null,
@@ -362,13 +365,19 @@ export const startChatHarness = async (
       memberCount: chat.members.reduce((count, member) => count + (member.groupSize ?? 1), 0),
     };
   };
-  const joiningMembers = (chat: Chat, members: MemberPrincipal[]) =>
-    members.filter(
-      (principal) =>
-        !chat.members.some(
-          (member) => member.principal.type === principal.type && principalId(member.principal) === principalId(principal),
-        ),
-    );
+  const entryFor = (chat: Chat, principal: MemberPrincipal) =>
+    chat.members.find((member) => member.principal.type === principal.type && principalId(member.principal) === principalId(principal));
+  const joiningMembers = (chat: Chat, members: MemberPrincipal[]) => members.filter((principal) => !entryFor(chat, principal));
+  /** As the server: whoever is there already changes nothing, unless it is a paused account, which only its owner adds again. */
+  const refuseMembers = (members: MemberPrincipal[], chat?: Chat) => {
+    const refused = members.some((principal) => {
+      const entry = chat && entryFor(chat, principal);
+      if (principal.type !== "service_account" || (entry && !entry.atRest)) return false;
+      const account = serviceAccounts.get(principal.serviceAccountId);
+      return !account || account.status === "disabled" || (typeof account.owner === "object" && account.owner.id !== viewer.id);
+    });
+    return refused && Response.json({ code: "BAD_INPUT", message: chatMessages.resolve(["en"]).t.memberUnavailable }, { status: 400 });
+  };
 
   const deliver = (channel: string, chat: string, data: unknown) => {
     cursor += 1;
@@ -908,22 +917,32 @@ export const startChatHarness = async (
         const excludedUsers = (url.searchParams.get("exclude_user_ids") ?? "").split(",");
         const excludedServices = (url.searchParams.get("exclude_service_account_ids") ?? "").split(",");
         const excludedGroups = (url.searchParams.get("exclude_group_ids") ?? "").split(",");
+        const owner = url.searchParams.get("service_account_owner");
+        const status = url.searchParams.get("service_account_status");
+        const perPage = Number(url.searchParams.get("per_page") ?? 10);
         const items = [
           ...[...serviceAccounts.values()]
             .filter(
               (account) =>
-                kinds.includes("service_account") && !excludedServices.includes(account.id) && account.name.toLowerCase().includes(search),
+                kinds.includes("service_account") &&
+                !excludedServices.includes(account.id) &&
+                account.name.toLowerCase().includes(search) &&
+                (!status || status === (account.status ?? "active")) &&
+                // As the server: only the person who owns an account finds it.
+                (typeof account.owner === "object" ? owner === "me" && account.owner.id === viewer.id : owner !== "me") &&
+                (owner !== "organization" || !account.owner),
             )
             .map((account) => ({
               kind: "service_account",
               serviceAccount: {
                 id: account.id,
                 name: account.name,
-                kind: account.kind,
+                kind: account.owner === "object" ? "resource_bound" : account.owner ? null : "standalone",
+                serviceAccountOwner: ownerOf(account).serviceAccountOwner,
                 status: account.status ?? "active",
-                appId: account.binding?.split(":")[0] ?? null,
-                resourceType: account.binding?.split(":")[1] ?? null,
-                resourceId: account.binding?.split(":")[2] ?? null,
+                appId: null,
+                resourceType: null,
+                resourceId: null,
               },
             })),
           ...[...people.values()]
@@ -936,7 +955,10 @@ export const startChatHarness = async (
             .filter((group) => kinds.includes("group") && !excludedGroups.includes(group.id) && group.name.toLowerCase().includes(search))
             .map((group) => ({ kind: "group", group: { id: group.id, name: group.name, description: null } })),
         ];
-        return Response.json({ items: items.slice(0, 10), pagination: { total: items.length, page: 1, per_page: 10, has_next: false } });
+        return Response.json({
+          items: items.slice(0, perPage),
+          pagination: { total: items.length, page: 1, per_page: perPage, has_next: items.length > perPage },
+        });
       }
       if (url.pathname === "/api/chat/preferences") {
         if (request.method === "PUT") {
@@ -1229,7 +1251,7 @@ export const startChatHarness = async (
           return Response.json(CreateOutcomeSchema.parse({ outcome: "created", conversation: chats.get(replay)!.conversation }), {
             status: 201,
           });
-        const refusal = refuseDiscovery(input.discovery ?? []);
+        const refusal = refuseDiscovery(input.discovery ?? []) || refuseMembers(input.members);
         if (refusal) return refusal;
         const direct = new Set([viewer.id, ...input.members.flatMap((principal) => (principal.type === "user" ? [principal.userId] : []))]);
         if (!input.discovery?.length && !input.allowDuplicate && input.members.every((principal) => principal.type === "user")) {
@@ -1595,7 +1617,10 @@ export const startChatHarness = async (
                 (member.displayName.toLowerCase() === cursor.name && member.accessId > cursor.id),
             );
           const own = chat.members.find((member) => member.principal.type === "user" && member.principal.userId === viewer.id);
-          const items = matches.slice(0, MEMBER_PAGE_SIZE);
+          // As the server: only whoever manages the chat learns whose account it is.
+          const items = matches
+            .slice(0, MEMBER_PAGE_SIZE)
+            .map((member) => (own?.permission === "admin" ? member : { ...member, serviceAccountOwnerName: undefined }));
           const last = items.at(-1);
           return Response.json(
             MemberPageSchema.parse({
@@ -1611,6 +1636,9 @@ export const startChatHarness = async (
         }
         if (part === "members" && request.method === "POST" && (!accessId || accessId === "preview")) {
           const { members } = AddMembersSchema.parse(await request.json());
+          const refusal = refuseMembers(members, chat);
+          if (refusal) return refusal;
+          const renewed = members.flatMap((principal) => entryFor(chat, principal) ?? []).filter((entry) => entry.atRest);
           const additions = joiningMembers(chat, members);
           const throughGroups = additions.reduce(
             (count, principal) => count + (principal.type === "group" ? groups.get(principal.groupId)!.size : 0),
@@ -1619,8 +1647,15 @@ export const startChatHarness = async (
           const joining = additions.filter((principal) => principal.type !== "group").length + throughGroups;
           if (accessId === "preview")
             return Response.json(
-              MemberPreviewSchema.parse({ joining, throughGroups, memberCount: chat.conversation.memberCount + joining }),
+              MemberPreviewSchema.parse({
+                joining,
+                throughGroups,
+                memberCount: chat.conversation.memberCount + joining,
+                renewed: renewed.length || undefined,
+              }),
             );
+          // Adding a paused account again keeps its entry, and nobody reads that somebody joined.
+          for (const entry of renewed) entry.atRest = undefined;
           const added = additions.map((principal) => makeMember(principal, "write", chat.conversation.lastActivityAt));
           chat.members.push(...added);
           refreshMembers(chat);
@@ -1642,7 +1677,7 @@ export const startChatHarness = async (
               { code: "groups_added", params: { groups: addedGroups } },
               `${viewer.name} added ${addedGroups.map((group) => group.name).join(", ")}.`,
             );
-          return Response.json(ChangeSchema.parse({ added: added.length }));
+          return Response.json(ChangeSchema.parse({ added: added.length + renewed.length }));
         }
         if (part === "members" && accessId && (request.method === "PATCH" || request.method === "DELETE")) {
           const member = chat.members.find((entry) => entry.accessId === accessId);
@@ -2008,6 +2043,15 @@ export const startChatHarness = async (
     },
     addServiceAccount: (account: ServiceAccount) => {
       serviceAccounts.set(account.id, account);
+    },
+    /** Makes an account a member that gets nothing now, as when its owner no longer manages the chat. */
+    addPausedAccount: (chat: string, id: string, permission: Permission = "write") => {
+      const entry = chats.get(chat)!;
+      entry.members.push({
+        ...makeMember({ type: "service_account", serviceAccountId: id }, permission, entry.conversation.createdAt),
+        atRest: true,
+      });
+      refreshMembers(entry);
     },
     /** Adds a person to the directory available to the member pickers. */
     addPerson: (person: Person) => {

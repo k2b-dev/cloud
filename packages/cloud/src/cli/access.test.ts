@@ -181,6 +181,33 @@ describe("access CLI helper", () => {
     ]);
   });
 
+  test("access list reads whose account it is before the older kind, with the same words", async () => {
+    const entry = (id: number, name: string, owner: AccessEntry["serviceAccountOwner"], kind?: AccessEntry["serviceAccountKind"]) => ({
+      ...serviceAccountEntry(`66666666-6666-4666-8666-66666666666${id}`, name, "read", kind),
+      serviceAccountOwner: owner,
+    });
+    const entries = [
+      entry(1, "A bot", "organization"),
+      entry(2, "B key", "object"),
+      entry(3, "C program", "person"),
+      entry(4, "D personal key", "person", "user_delegated"),
+      entry(5, "E code", "code", "code"),
+    ];
+    const mod = createModule({ entries, grants: [], updates: [], revokes: [] }, { allowServiceAccounts: true });
+    const list = async (flags: CloudCliFlags) => {
+      const { ctx, tables } = createContext(["access", "list", "resource-a"], flags, () => Response.json({}));
+      await mod.run(ctx);
+      return tableSummary(tables[0]);
+    };
+    const shown = ["C program | service account | read", "D personal key | user-bound | read", "E code | service account | read"];
+    expect(await list({})).toEqual(["A bot | service account | read", ...shown]);
+    expect(await list({ "include-service-accounts": true })).toEqual([
+      "A bot | service account | read",
+      "B key | resource-bound | read",
+      ...shown,
+    ]);
+  });
+
   test("access list table includes resource-bound service accounts on request", async () => {
     const state = { entries: serviceAccountEntries(), grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state, { allowServiceAccounts: true });
@@ -208,6 +235,35 @@ describe("access CLI helper", () => {
     await mod.run(ctx);
 
     expect(state.updates).toEqual([`${accessId}:write`]);
+  });
+
+  describe("an ID in capital letters finds the entry", () => {
+    const id = "abcdef00-1111-4111-8111-abcdefabcdef";
+    const recipients: [flag: string, principal: Principal][] = [
+      ["user", { type: "user", userId: id }],
+      ["group", { type: "group", groupId: id }],
+      ["service-account", { type: "service_account", serviceAccountId: id }],
+    ];
+    const run = async (args: string[], flags: CloudCliFlags, principal: Principal) => {
+      const entries = [{ ...userEntry("read"), principal }];
+      const state = { entries, grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
+      await createModule(state).run(createContext([...args, "resource-a"], flags, () => Response.json({})).ctx);
+      return state;
+    };
+
+    test("set changes it and adds no second one", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "set"], { [name]: id.toUpperCase(), permission: "write" }, principal);
+        expect(state).toMatchObject({ updates: [`${accessId}:write`], grants: [] });
+      }
+    });
+
+    test("revoke removes it", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "revoke"], { [name]: id.toUpperCase(), yes: true }, principal);
+        expect(state).toMatchObject({ revokes: [accessId], entries: [] });
+      }
+    });
   });
 
   test("set creates a grant when no direct grant exists", async () => {

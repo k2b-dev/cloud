@@ -5,7 +5,7 @@ section: Reference
 order: 550
 description: Run read-only SQL over the read views of a Grids v2 base, and keep runs and saved queries per person.
 tags: [grids, sql, sqlite, query]
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Grids v2 SQL console
@@ -107,9 +107,10 @@ database, not in the base. Deleting the base deletes it.
 These routes need Read through an entry of the base that is not the public one: for
 the person, for one of their groups, for the account, or for all signed-in
 people. [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
-says which of them an account gets. Without such an entry they return 404, also at
-a public base. Grids still keeps the runs of that caller, and the list shows them
-as soon as there is one.
+says which of them an account gets. Without such an entry they return 404. So at a base
+that is only shared publicly, a query such as `SELECT 42` runs and answers 200, but the
+list of runs answers 404. Grids still keeps the runs of that caller, and the list shows
+them as soon as there is such an entry.
 
 With such an entry, a sign-in that only reads can list runs and saved queries. To
 save, change or delete a query, the sign-in also has to allow writing; otherwise

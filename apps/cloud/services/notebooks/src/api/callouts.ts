@@ -94,7 +94,10 @@ export const calloutRoutes = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "No such kind, icon or colour, an incomplete gradient, or nothing to change"),
         403: jsonResponse(ErrorResponseSchema, "You can read the notebook but not change it"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found, or no access to it"),
-        409: jsonResponse(ErrorResponseSchema, `The notebook already has ${CALLOUT_LOOK_LIMIT} looks`),
+        409: jsonResponse(
+          ErrorResponseSchema,
+          `The notebook already has ${CALLOUT_LOOK_LIMIT} looks, or something changed at the same time. Try again`,
+        ),
       },
     }),
     v("json", CalloutLookChangeSchema),
@@ -126,6 +129,7 @@ export const calloutRoutes = new Hono<AuthContext>()
         400: jsonResponse(ErrorResponseSchema, "No such kind"),
         403: jsonResponse(ErrorResponseSchema, "You can read the notebook but not change it"),
         404: jsonResponse(ErrorResponseSchema, "Notebook not found, or no access to it"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     async (c) => {

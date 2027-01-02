@@ -3553,6 +3553,7 @@ export function ChatWorkspaceView(
             <Panel
               conversation={current()}
               viewerId={props.viewerId}
+              guest={props.guest}
               active={panel() === "info"}
               revision={(openChat()?.membershipRev ?? 0) + localBumps()}
               store={liveStore()}

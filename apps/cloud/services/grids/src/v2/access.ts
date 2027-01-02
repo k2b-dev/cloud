@@ -1,6 +1,5 @@
-import { sql } from "@k2b/cloud";
-import type { AccessEntry } from "@k2b/cloud/contracts";
-import { CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import { AccessEntrySchema, CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
   type AccessSubject,
@@ -25,11 +24,12 @@ import {
   type RequestActor,
   type RequestAuthority,
   renewAccess,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
-import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL, SQLQuery } from "bun";
+import { err, fail, i18n, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import type { SQL, SQLQuery, TransactionSQL } from "bun";
 import { z } from "zod";
 import { gridsLive, gridsLiveKey } from "./live";
 import { actorIdOf, personIdOf } from "./people";
@@ -58,6 +58,14 @@ const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admi
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
 /** The most that the sign-in allows, for people and for every account; it never grants anything. */
 export const scopeCap = (actor: RequestActor): PermissionLevel => actorCredentialScopeCeiling(actor, "grids");
+
+/**
+ * A transaction of a request that locks a base and writes to Postgres alone. Another one can hold the base and wait for
+ * what this one holds; then nothing of it is saved, and the answer is "Try again". A transaction that also changes the
+ * base's contents converts only the conflict at its lock on the base: what it wrote there stays when Postgres ends it.
+ * The steps of a confirmed destruction may use this one, because their stored intent lets the same step finish later.
+ */
+export const baseTransaction = <T>(run: (tx: TransactionSQL) => Promise<T>): Promise<T> => busyOnLockConflict(() => sql.begin(run));
 
 const accessIds = async (baseId: string, db: SQL) =>
   (
@@ -190,7 +198,7 @@ type AccessRow = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date;
-  service_account_kind: AccessEntry["serviceAccountKind"] | null;
+  service_account_kind: BaseAccessEntry["serviceAccountKind"] | null;
   user_display_name: string | null;
   user_uid: string | null;
   user_avatar_hash: string | null;
@@ -199,19 +207,27 @@ type AccessRow = {
   service_account_title: string | null;
   service_account_handle: string | null;
   service_account_status: string | null;
+  of_base: boolean | null;
   service_account_owner_name: string | null;
+  service_account_owner: BaseAccessEntry["serviceAccountOwner"] | null;
   at_rest: boolean;
 };
 
+/** `ofBase`: the entry of a service account that belongs to this base, its Code included. */
+export const BaseAccessEntrySchema = AccessEntrySchema.extend({ ofBase: z.literal(true).optional() });
+export type BaseAccessEntry = z.infer<typeof BaseAccessEntrySchema>;
+
 /** Every grant of a base with display names, people first, the public tier last. */
-export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: string): Promise<AccessEntry[]> => {
+export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: string): Promise<BaseAccessEntry[]> => {
   const rows = await db<AccessRow[]>`
     SELECT a.id AS access_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
       account.kind AS service_account_kind, u.display_name AS user_display_name, u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status,
-      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name, ${accessAtRest()} AS at_rest
+      account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base,
+      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
+      ${serviceAccountOwnerWordSql(sql`account`)} AS service_account_owner, ${accessAtRest()} AS at_rest
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -230,8 +246,8 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
   `;
   const presentCode = codeAccountPresenter({ locale });
   return Promise.all(
-    rows.map(async (row): Promise<AccessEntry> => {
-      const entry: AccessEntry = {
+    rows.map(async (row): Promise<BaseAccessEntry> => {
+      const entry: BaseAccessEntry = {
         id: row.access_id,
         principal: row.user_id
           ? { type: "user", userId: row.user_id }
@@ -244,8 +260,10 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
                 : { type: "public" },
         permission: row.permission,
         ...(row.at_rest ? { atRest: true as const } : {}),
+        ...(row.of_base ? { ofBase: true as const } : {}),
         createdAt: row.created_at.toISOString(),
         serviceAccountKind: row.service_account_kind ?? undefined,
+        serviceAccountOwner: row.service_account_owner ?? undefined,
         displayName: row.user_id
           ? row.user_display_name || row.user_uid || undefined
           : row.group_id
@@ -269,6 +287,14 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
   );
 };
 
+/** The same list for everyone with access of their own, or `null`. Who owns a service account is for the people who manage the base. */
+export const readBaseAccess = async (id: string, caller: BaseCaller, locale?: string): Promise<BaseAccessEntry[] | null> => {
+  const access = await requireBase(id, caller, "read", undefined, memberBase);
+  if (!access?.id) return null;
+  const entries = await listBaseAccess(access.id, undefined, locale);
+  return access.permission === "admin" ? entries : entries.map(({ serviceAccountOwnerName: _owner, ...entry }) => entry);
+};
+
 const auditAccess = (caller: BaseCaller, baseId: string, action: string, accessId: string, db: SQL) =>
   audit.record(
     {
@@ -290,6 +316,50 @@ const resourceAccessOf = (baseId: string) => ({
 /** A base as its own accounts name their owner. */
 const baseRef = (id: string) => ({ type: "grids.base", id });
 
+const refusalMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      base: "This base does not exist any more, or you cannot open it.",
+      entry: "Somebody has removed this access already. Reload the list.",
+      user: "This person does not exist any more.",
+      group: "This group does not exist any more.",
+      ACCOUNT_ONLY_SIGNS_APP_IN:
+        "An app only signs in with this service account, so nothing can be shared with it. The app gives the work that needs access an account of its own.",
+      ACCOUNT_OWNER_DOES_NOT_MANAGE:
+        "You do not manage this base through a share with you or your group. Add yourself with Manage first, then your service account.",
+      ACCOUNT_MANAGES_ONLY_ITS_OBJECT: "This service account belongs to something else, so it can edit this base at most.",
+      ACCOUNT_NOT_AVAILABLE:
+        "This service account cannot be added here. It may be disabled, or it belongs to a person, and only that person can add it.",
+      ACCOUNT_USES_RIGHTS_OF_ITS_PERSON:
+        "This service account already has all rights of the person who owns it, so it gets no access of its own.",
+    },
+    de: {
+      base: "Diese Base gibt es nicht mehr, oder du kannst sie nicht öffnen.",
+      entry: "Jemand hat diesen Zugriff schon entfernt. Lade die Liste neu.",
+      user: "Diese Person gibt es nicht mehr.",
+      group: "Diese Gruppe gibt es nicht mehr.",
+      ACCOUNT_ONLY_SIGNS_APP_IN:
+        "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen. Für Arbeit, die Zugriff braucht, legt die App ein eigenes Konto an.",
+      ACCOUNT_OWNER_DOES_NOT_MANAGE:
+        "Du verwaltest diese Base nicht über eine Freigabe für dich oder deine Gruppe. Füge zuerst dich mit „Verwalten“ hinzu, dann dein Dienstkonto.",
+      ACCOUNT_MANAGES_ONLY_ITS_OBJECT: "Dieses Dienstkonto gehört zu etwas anderem und kann diese Base deshalb höchstens bearbeiten.",
+      ACCOUNT_NOT_AVAILABLE:
+        "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Vielleicht ist es deaktiviert, oder es gehört einer Person. Dann kann nur sie es hinzufügen.",
+      ACCOUNT_USES_RIGHTS_OF_ITS_PERSON:
+        "Dieses Dienstkonto hat schon alle Rechte der Person, der es gehört, und bekommt deshalb keinen eigenen Zugriff.",
+    },
+  },
+});
+
+/** Why the server refuses, in the reader's language. `missing` names what a "not found" is about. */
+const refused = (error: ServiceError, missing: "base" | "entry" | Principal["type"], locale?: string) => {
+  const reasons: Partial<Record<string, string>> = refusalMessages.resolve(locale ? [locale] : []).t;
+  return fail({ ...error, message: reasons[error.code === "NOT_FOUND" ? missing : error.code] ?? error.message });
+};
+/** The base does not exist for this caller. */
+export const baseMissing = (locale?: string) => refused(err.notFound("Base"), "base", locale);
+
 /**
  * Grant access on a base. Needs Manage; the new entry is linked in the same transaction or not at all. An account of a
  * person with rights of its own has one entry at a base: a second grant by that person wakes the one at rest.
@@ -304,13 +374,13 @@ export const grantBaseAccess = async ({
   principal: Principal;
   permission: Exclude<PermissionLevel, "none">;
   caller: BaseCaller;
-}): Promise<Result<AccessEntry>> =>
-  sql.begin(async (tx): Promise<Result<AccessEntry>> => {
+}): Promise<Result<BaseAccessEntry>> =>
+  baseTransaction(async (tx): Promise<Result<BaseAccessEntry>> => {
     // As for changes and revocations: the caller's and the recipient's standing is locked first, so an expiring
     // account or a group change cannot slip between the check and the new grant.
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx))) return fail(err.forbidden("Access denied"));
     const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${requestedId}::uuid FOR UPDATE`;
-    if (!base) return fail(err.notFound("Base"));
+    if (!base) return baseMissing(caller.locale);
     const admitted = await requireBase(requestedId, caller, "admin", tx);
     if (!admitted?.id) return fail(err.forbidden("Access denied"));
     const baseId = admitted.id;
@@ -324,11 +394,11 @@ export const grantBaseAccess = async ({
     let accessId = known?.id;
     if (accessId) {
       const renewed = await renewAccess({ id: accessId, permission, ...ownAccount }, tx);
-      if (!renewed.ok) return renewed;
+      if (!renewed.ok) return refused(renewed.error, "entry", caller.locale);
       await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
     } else {
       const created = await createAccess({ principal, permission, ...ownAccount, object: baseRef(baseId) }, tx);
-      if (!created.ok) return created;
+      if (!created.ok) return refused(created.error, principal.type, caller.locale);
       accessId = created.data.id;
       await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${accessId}::uuid)`;
     }
@@ -349,38 +419,35 @@ const mutate = async ({
   permission?: Exclude<PermissionLevel, "none">;
   caller: BaseCaller;
 }): Promise<Result<void>> =>
-  sql
-    .begin(async (tx): Promise<Result<void>> => {
-      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, accessId }, tx)))
-        return fail(err.forbidden("Access denied"));
-      const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${requestedId}::uuid FOR UPDATE`;
-      if (!base) return fail(err.notFound("Base"));
-      const admitted = await requireBase(requestedId, caller, "admin", tx);
-      if (!admitted?.id) return fail(err.forbidden("Access denied"));
-      const baseId = admitted.id;
-      const before = await listBaseAccess(baseId, tx);
-      if (!before.some((entry) => entry.id === accessId)) return fail(err.notFound("Access entry for this base"));
-      const after =
-        permission === undefined
-          ? before.filter((entry) => entry.id !== accessId)
-          : before.map((entry) => (entry.id === accessId ? { ...entry, permission } : entry));
-      const guarded = ensureManagerRemains({ before, after, locale: caller.locale });
-      if (!guarded.ok) return guarded;
-      const changed =
-        permission === undefined
-          ? await deleteAccess({ id: accessId }, tx)
-          : await updateAccess({ id: accessId, permission, object: baseRef(baseId) }, tx);
-      if (changed.ok) {
-        // Open live screens of the base check their viewers again before the next update reaches them.
-        await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
-        await auditAccess(caller, baseId, permission === undefined ? "grids.base.access.revoke" : "grids.base.access.update", accessId, tx);
-      }
-      return changed;
-    })
-    .then((result) => {
-      if (result.ok) gridsLive.wake();
-      return result;
-    });
+  baseTransaction(async (tx): Promise<Result<void>> => {
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, accessId }, tx))) return fail(err.forbidden("Access denied"));
+    const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${requestedId}::uuid FOR UPDATE`;
+    if (!base) return baseMissing(caller.locale);
+    const admitted = await requireBase(requestedId, caller, "admin", tx);
+    if (!admitted?.id) return fail(err.forbidden("Access denied"));
+    const baseId = admitted.id;
+    const before = await listBaseAccess(baseId, tx);
+    if (!before.some((entry) => entry.id === accessId)) return refused(err.notFound("Access entry"), "entry", caller.locale);
+    const after =
+      permission === undefined
+        ? before.filter((entry) => entry.id !== accessId)
+        : before.map((entry) => (entry.id === accessId ? { ...entry, permission } : entry));
+    const guarded = ensureManagerRemains({ before, after, locale: caller.locale });
+    if (!guarded.ok) return guarded;
+    const changed =
+      permission === undefined
+        ? await deleteAccess({ id: accessId }, tx)
+        : await updateAccess({ id: accessId, permission, object: baseRef(baseId) }, tx);
+    if (changed.ok) {
+      // Open live screens of the base check their viewers again before the next update reaches them.
+      await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
+      await auditAccess(caller, baseId, permission === undefined ? "grids.base.access.revoke" : "grids.base.access.update", accessId, tx);
+    }
+    return changed.ok ? changed : refused(changed.error, "entry", caller.locale);
+  }).then((result) => {
+    if (result.ok) gridsLive.wake();
+    return result;
+  });
 
 export const updateBaseAccess = (params: {
   baseId: string;

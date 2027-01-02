@@ -1,4 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
+import { deleteAccess } from "@k2b/cloud/server";
 import type { Worker } from "@k2b/sync";
 import { BASE_SCHEMA_VERSIONS, LATEST_BASE_SCHEMA_VERSION } from "../store/base-schema";
 import { BaseOperationSuperseded, BaseStoreError, baseStore, loadStoreRow, type StoreRow, storeErrorCode } from "../store/base-store";
@@ -89,21 +90,6 @@ const deleteSourcesChunk = async (baseId: string, db: typeof sql = sql): Promise
   return result.count ?? 0;
 };
 
-const deleteBaseAccessChunk = async (baseId: string, db: typeof sql = sql): Promise<number> => {
-  const result = await db`
-    WITH victim AS (
-      SELECT access_id
-      FROM pulse.base_access
-      WHERE base_id = ${baseId}::uuid
-      LIMIT 1000
-    )
-    DELETE FROM auth.access item
-    USING victim
-    WHERE item.id = victim.access_id
-  `;
-  return result.count ?? 0;
-};
-
 const deleteMetricHoursChunk = async (baseId: string, db: typeof sql = sql): Promise<number> => {
   const result = await db`WITH victim AS(SELECT hour FROM pulse.metric_hours WHERE base_id=${baseId}::uuid LIMIT ${BASE_DELETE_BATCH_SIZE})
  DELETE FROM pulse.metric_hours h USING victim WHERE h.base_id=${baseId}::uuid AND h.hour=victim.hour`;
@@ -167,11 +153,10 @@ export const createBaseLifecycle =
           if (work) return { done: false };
         }
         await step("drop_database", store.dropDatabase);
-        await step("access", async (_row, db) => {
-          work = (await deleteBaseAccessChunk(baseId, db)) > 0;
-        });
-        if (work) return { done: false };
+        // Until now whoever manages the base could follow its deletion. An entry that rests on another one can be gone with it.
         await step("base", async (_row, db) => {
+          const entries = await db<{ id: string }[]>`SELECT access_id AS id FROM pulse.base_access WHERE base_id=${baseId}::uuid`;
+          for (const entry of entries) await deleteAccess(entry, db);
           await db`DELETE FROM pulse.bases WHERE id=${baseId}::uuid`;
         });
         return { done: true };

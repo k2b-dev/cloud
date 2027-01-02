@@ -1,5 +1,5 @@
 import type { GrantableLevel } from "@k2b/cloud/access/ui";
-import { AccessEditor, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { AccessEditor, ServiceAccounts } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { TagEditor, toast } from "@k2b/ui";
@@ -238,35 +238,6 @@ export default function BookSettingsForm(props: Props) {
     props.onWorkspaceChange();
   };
 
-  type CreateApiKeyInput = { name: string; expiresAt: string | null; permission: GrantableLevel };
-  const createApiKey = async (input: {
-    bookId: string;
-    value: CreateApiKeyInput;
-  }): Promise<{ credential: ResourceApiKey; token: string }> => {
-    const created = await runRequest(async (abortSignal) => {
-      const response = await apiClient.books[":bookId"]["api-keys"].$post(
-        { param: { bookId: input.bookId }, json: input.value },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().createApiKeyFailed));
-      return response.json();
-    });
-    props.onWorkspaceChange();
-    reconcile(t().apiKeyCreatedReloadFailed);
-    return created;
-  };
-  const revokeApiKey = async (input: { bookId: string; credentialId: string }): Promise<void> => {
-    await runRequest(async (abortSignal) => {
-      const response = await apiClient.books[":bookId"]["api-keys"][":credentialId"].$delete(
-        { param: { bookId: input.bookId, credentialId: input.credentialId } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeApiKeyFailed));
-    });
-    props.onWorkspaceChange();
-    reconcile(t().apiKeyRevokedReloadFailed);
-  };
-
   onCleanup(() => {
     disposed = true;
     updateMutation.abort();
@@ -296,13 +267,18 @@ export default function BookSettingsForm(props: Props) {
           settings={settings}
           target={{ type: "contacts.book", id: bookId() }}
           resourceName={savedName()}
+          ownAccounts
           canEdit={!coverageBlocked()}
           loadEntries={async (signal) => {
-            const response = await apiClient.books[":bookId"].access.$get({ param: { bookId: bookId() } }, { init: { signal } });
+            // The settings leave out the book's own service accounts, which have a tab of their own.
+            const response = await apiClient.books[":bookId"]["settings-context"].$get(
+              { param: { bookId: bookId() } },
+              { init: { signal } },
+            );
             if (!response.ok) throw new Error(await readErrorMessage(response, t().updateAccessFailed));
-            return (await response.json()).filter((entry) => entry.serviceAccountKind !== "resource_bound");
+            return (await response.json()).accessEntries;
           }}
-          initialEntries={entries().filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+          initialEntries={entries()}
           grantAccess={(principal, permission) => grantAccess({ bookId: bookId(), principal, permission })}
           updateAccess={(accessId, permission) => updateAccess({ bookId: bookId(), accessId, permission })}
           revokeAccess={(accessId) => revokeAccess({ bookId: bookId(), accessId })}
@@ -348,21 +324,6 @@ export default function BookSettingsForm(props: Props) {
       />
     </Section>
   );
-  const keys = () => (
-    <Show when={props.context().apiKeys}>
-      {(items) => (
-        <ResourceApiKeys
-          settings={settings}
-          disabled={coverageBlocked() || tagEditorDirty()}
-          title={t().integrationAccessTitle}
-          description={t().integrationAccessDescription}
-          initialKeys={items()}
-          createKey={(value) => createApiKey({ bookId: bookId(), value })}
-          revokeKey={(credentialId) => revokeApiKey({ bookId: bookId(), credentialId })}
-        />
-      )}
-    </Show>
-  );
   const transfer = () => (
     <Section title={t().contactDataTitle} summary={t().contactDataDescription}>
       <BookActions
@@ -403,9 +364,13 @@ export default function BookSettingsForm(props: Props) {
         ...(props.context().accessEntries
           ? [{ id: "access", label: t().tabAccess, icon: "shield", group: t().groupSharing, content: access }]
           : []),
-        ...(props.context().apiKeys
-          ? [{ id: "api-keys", label: t().tabApiKeys, icon: "key", group: t().groupSharing, content: keys }]
-          : []),
+        {
+          id: "service-accounts",
+          label: t().tabServiceAccounts,
+          icon: "robot",
+          group: t().groupSharing,
+          content: () => <ServiceAccounts type="contacts.book" id={bookId()} />,
+        },
         { id: "transfer", label: t().tabTransfer, icon: "arrows-exchange", group: t().groupData, content: transfer },
         ...(props.protectDraft ? [] : [{ id: "danger", label: t().tabDanger, icon: "trash", group: t().groupData, content: danger }]),
       ]}

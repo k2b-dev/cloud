@@ -17,6 +17,7 @@ const { createIngestQuota } = await import("./ingest-quota");
 const { createIngestWriter, ingestByApiKey } = await import("./ingest-writer");
 const { runMetricsSourceScrape } = await import("./metrics-scraper");
 const { recordInstanceDisk, recordStorageThreshold, recordStoreOutage, notificationOutbox } = await import("./store-health");
+const { machineScope } = await import("./access.test-fixture");
 const { assertWrite, writeFixture } = await import("./write.test-fixture");
 
 suiteFor(
@@ -30,19 +31,10 @@ suiteFor(
       await sql`UPDATE pulse.base_stores SET write_block_reason='checkpoint_mismatch' WHERE base_id=${f.base.id}::uuid`;
       expect(
         await ingestByApiKey({
-          serviceAccount: {
-            id: f.sourceId,
-            name: "Write-blocked source",
-            kind: "resource_bound",
-            status: "active",
-            delegatedUserId: null,
-            appId: "pulse",
-            resourceType: "pulse_source",
+          authority: machineScope(f.sourceId, "resource_bound", ["pulse:ingest"], {
+            resourceType: "source",
             resourceId: f.sourceId.replaceAll("-", "").slice(0, 6),
-            createdBy: null,
-            createdAt: f.clock().toISOString(),
-          },
-          scopes: ["pulse:ingest"],
+          }).authority,
           batch: { events: [{ kind: "blocked" }] },
         }),
       ).toEqual({
@@ -244,6 +236,49 @@ suiteFor(
       await recordInstanceDisk(50, 100, f.clock());
       await sql`DELETE FROM pulse.notification_outbox WHERE user_id=${userId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      await f.cleanup();
+    }
+  }, 60000);
+
+  test("a fetch that the database ends for a lock asks to try again, and its source is free at once", async () => {
+    const f = await writeFixture("scrape-lock");
+    const endpoint = Bun.serve({ port: 0, fetch: () => new Response("# TYPE up gauge\nup 1") });
+    const fetchNow = () =>
+      runMetricsSourceScrape(
+        { baseId: f.base.id, sourceId: f.sourceId },
+        { clock: f.clock, ingestBatch: createIngestWriter({ store: f.store, clock: f.clock }) },
+      );
+    const leased = async () =>
+      (
+        await sql<{ leased: boolean }[]>`SELECT scrape_lease_until IS NOT NULL AS leased FROM pulse.sources WHERE id=${f.sourceId}::uuid`
+      )[0]!.leased;
+    /** The database ends the first transaction that does this to the source, as it ends one of two that block each other. */
+    const endFirst = (when: string) =>
+      sql
+        .unsafe(
+          `CREATE SEQUENCE pulse.test_conflicts;
+          CREATE FUNCTION pulse.test_lock_conflict() RETURNS trigger AS $$ BEGIN
+            IF nextval('pulse.test_conflicts') = 1 THEN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END IF;
+            RETURN NEW; END $$ LANGUAGE plpgsql;
+          CREATE TRIGGER test_lock_conflict BEFORE UPDATE ON pulse.sources FOR EACH ROW
+            WHEN (NEW.id = '${f.sourceId}' AND ${when}) EXECUTE FUNCTION pulse.test_lock_conflict()`,
+        )
+        .simple();
+    const clear = () =>
+      sql`DROP FUNCTION IF EXISTS pulse.test_lock_conflict() CASCADE; DROP SEQUENCE IF EXISTS pulse.test_conflicts`.simple();
+    try {
+      await sql`UPDATE pulse.sources SET kind='metrics',endpoint_url=${`http://127.0.0.1:${endpoint.port}/metrics`},scrape_interval_seconds=60 WHERE id=${f.sourceId}::uuid`;
+      await sql`INSERT INTO pulse.base_internal_targets(base_id,entry) VALUES(${f.base.id}::uuid,'127.0.0.1')`;
+      await endFirst("OLD.scrape_lease_until IS NULL AND NEW.scrape_lease_until IS NOT NULL");
+      await expect(fetchNow()).rejects.toMatchObject({ status: 409 });
+      expect(await leased()).toBe(false);
+      await clear();
+      await endFirst("OLD.scrape_lease_until IS NOT NULL AND NEW.scrape_lease_until IS NULL");
+      expect(await fetchNow()).toMatchObject({ ok: true, data: { metrics: 1 } });
+      expect(await leased()).toBe(false);
+    } finally {
+      await clear();
+      endpoint.stop(true);
       await f.cleanup();
     }
   }, 60000);

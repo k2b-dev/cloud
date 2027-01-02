@@ -1,14 +1,15 @@
 import { PrincipalPicker, principalKey } from "@k2b/cloud/access/ui";
 import { CloudAvatar } from "@k2b/cloud/account/ui";
-import { Combobox, IconButton, StatusBadge } from "@k2b/ui";
+import { Combobox, IconButton, StatusBadge, useLocale } from "@k2b/ui";
 import { For, type JSX, Show } from "solid-js";
-import { MEMBER_PAGE_SIZE, type MemberPrincipal, type MemberSchema } from "../service/contracts";
+import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../service/contracts";
 import { type ChatDialogStore, useChatMessages } from "./chat-dialog";
+import { type AccountOwner, chosenAccountLabel, offeredMembers } from "./member-accounts";
 
 export type ChosenMember = {
   principal: MemberPrincipal;
   displayName: string;
-  serviceAccountKind?: import("zod").z.infer<typeof MemberSchema>["serviceAccountKind"];
+  serviceAccountOwner?: AccountOwner;
 };
 
 /** A person's avatar, or the quiet round tile the permission editor shows for a group. */
@@ -43,40 +44,9 @@ export type MemberPickerProps = {
   /** Already in the chat, or the viewer: never offered. */
   excluded: readonly MemberPrincipal[];
   people: ChatDialogStore["people"];
-  /** The chat that gains the members; only accounts bound to it, besides standalone and agent accounts, can join. */
-  conversationId?: string;
   disabled?: boolean;
   onChange: (chosen: ChosenMember[]) => void;
 };
-
-/** What kind of account a chosen service account is, in words. */
-export const accountKindLabel = (t: ReturnType<typeof useChatMessages>, kind: NonNullable<ChosenMember["serviceAccountKind"]>) => {
-  const words = t();
-  return kind === "agent" || kind === "standalone"
-    ? words.agentAccount
-    : kind === "resource_bound"
-      ? words.resourceAccount
-      : kind === "code"
-        ? words.codeAccount
-        : words.delegatedAccount;
-};
-
-/**
- * The service accounts a chat may take: active standalone, agent and Code accounts, and an account bound to this
- * very chat. The v1 and the v2 picker offer the same ones.
- */
-export const chatAccountFilter =
-  (conversationId: string | undefined) =>
-  (account: { status: string; kind: string; appId?: string | null; resourceType?: string | null; resourceId?: string | null }) =>
-    account.status === "active" &&
-    (account.kind === "standalone" ||
-      account.kind === "agent" ||
-      account.kind === "code" ||
-      (account.kind === "resource_bound" &&
-        account.appId === "chat" &&
-        account.resourceType === "conversation" &&
-        conversationId !== undefined &&
-        account.resourceId === conversationId));
 
 /** Takes a chosen entry out again; the search gets the focus back, so the next person can be found at once. */
 export const removeChosen = (props: MemberPickerProps, member: ChosenMember, field: HTMLElement | undefined) => {
@@ -94,9 +64,9 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
   const taken = () => [...props.excluded, ...props.chosen.map((member) => member.principal)];
   // A chat takes at most one page of new entries per request.
   const full = () => props.chosen.length >= MEMBER_PAGE_SIZE;
-  const choose = (principal: MemberPrincipal, displayName: string, serviceAccountKind?: ChosenMember["serviceAccountKind"]) => {
+  const choose = (principal: MemberPrincipal, displayName: string, serviceAccountOwner?: AccountOwner) => {
     if (taken().some((known) => principalKey(known) === principalKey(principal))) return;
-    props.onChange([...props.chosen, { principal, displayName, ...(serviceAccountKind ? { serviceAccountKind } : {}) }]);
+    props.onChange([...props.chosen, { principal, displayName, ...(serviceAccountOwner ? { serviceAccountOwner } : {}) }]);
   };
   return (
     <div ref={props.ref} role="group" aria-label={t().people}>
@@ -105,13 +75,11 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
         fallback={
           <PrincipalPicker
             existing={taken()}
-            allowServiceAccounts
-            serviceAccountFilter={chatAccountFilter(props.conversationId)}
-            allowAuthenticated={false}
+            {...offeredMembers}
             disabled={props.disabled || full()}
             onSelect={(principal, display) => {
               if (principal.type === "user" || principal.type === "group" || principal.type === "service_account")
-                choose(principal, display.displayName, display.serviceAccountKind);
+                choose(principal, display.displayName, display.serviceAccountOwner);
             }}
           />
         }
@@ -138,6 +106,7 @@ export function MemberSearch(props: MemberPickerProps & { ref?: (element: HTMLDi
 /** The search and the chosen entries of a new chat or of an addition. */
 export default function MemberPicker(props: MemberPickerProps): JSX.Element {
   const t = useChatMessages();
+  const locale = useLocale();
   let field: HTMLDivElement | undefined;
   return (
     <div class="flex flex-col gap-2">
@@ -149,8 +118,8 @@ export default function MemberPicker(props: MemberPickerProps): JSX.Element {
               <li class="chat-member-row">
                 <MemberAvatar principal={member.principal} displayName={member.displayName} />
                 <span class="min-w-0 flex-1 truncate text-sm">{member.displayName}</span>
-                <Show when={member.serviceAccountKind}>
-                  {(kind) => <StatusBadge tone="neutral" variant="text" label={accountKindLabel(t, kind())} />}
+                <Show when={member.serviceAccountOwner}>
+                  {(owner) => <StatusBadge tone="neutral" variant="text" label={chosenAccountLabel(owner(), t(), locale())} />}
                 </Show>
                 <IconButton
                   label={t().removeName({ name: member.displayName })}

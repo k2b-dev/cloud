@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { createPermissionContext } from "@k2b/cloud/server";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
@@ -7,25 +7,10 @@ import { spaceRule } from "../permissions";
 import { testAuthority, testRequest } from "../permissions.test-fixture";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { newShortId } from "../lib/short-id";
-import { grantSpaceAccess, resolveSpaceApiKeyPermission, revokeSpaceAccess, updateSpaceAccessPermission } from "./access";
+import { grantSpaceAccess, revokeSpaceAccess, updateSpaceAccessPermission } from "./access";
 import { listPage as listSpacesPage } from "./spaces";
 
 const databaseTest = testFor("database");
-
-describe("resolveSpaceApiKeyPermission", () => {
-  test("caps credential scopes by the resource access permission", () => {
-    expect(resolveSpaceApiKeyPermission("admin", ["read"])).toBe("read");
-    expect(resolveSpaceApiKeyPermission("admin", ["write"])).toBe("write");
-    expect(resolveSpaceApiKeyPermission("write", ["admin"])).toBe("write");
-    expect(resolveSpaceApiKeyPermission("read", ["admin"])).toBe("read");
-  });
-
-  test("uses the strongest credential scope and denies credentials without usable scopes", () => {
-    expect(resolveSpaceApiKeyPermission("admin", ["read", "write"])).toBe("write");
-    expect(resolveSpaceApiKeyPermission("admin", [])).toBe("none");
-    expect(resolveSpaceApiKeyPermission("none", ["admin"])).toBe("none");
-  });
-});
 
 databaseTest("Space pages filter and paginate in SQL and follow the access entries", async () => {
   const suffix = crypto.randomUUID();

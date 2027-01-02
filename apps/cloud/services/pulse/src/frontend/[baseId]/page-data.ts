@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AuthContext, getDateConfig, ok } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, ok } from "@k2b/cloud/server";
 import { get as getSetting } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -110,7 +110,6 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
     initialRouteState: route,
     initialSources: await projectSources(sources.data),
     initialSourceScrapes: {},
-    initialSourceApiKeys: {},
     initialQueryCoverage: { base: true, baseData: true, sourceDetail: true },
     initialDateConfig: getDateConfig(c),
     initialNow: new Date().toISOString(),
@@ -150,23 +149,19 @@ async function loadWorkspace<T extends AuthContext>(c: Context<T>): Promise<Page
     const source = onPage ?? (alone?.ok && alone.data.baseId === baseId ? alone.data : null);
     if (!source) return { kind: "error", status: 404 };
     if (!onPage) props.initialOpenSource = (await projectSources([source]))[0];
-    const [scrapes, keys, minutes, alerts, history] = await Promise.all([
+    const [scrapes, minutes, alerts, history] = await Promise.all([
       pulseService.source.scrapes({ baseId, sourceId: source.id, user }),
-      source.kind === "http_ingest"
-        ? pulseService.source.apiKeys.list({ baseId, sourceId: source.id, user })
-        : Promise.resolve({ ok: true as const, data: [] }),
       source.kind === "metrics"
         ? pulseService.source.hour({ baseId, sourceId: source.id, user })
         : Promise.resolve({ ok: true as const, data: [] }),
       pulseService.source.alerts({ baseId, sourceId: source.id, user }),
-      pulseService.source.history({ baseId, sourceId: source.id, user }),
+      pulseService.source.history({ baseId, sourceId: source.id, user, locale: getLocale(c) }),
     ]);
     props.initialSourceScrapes[route.sourceId] = scrapes.ok ? scrapes.data : [];
     props.initialSourceMinutes = { [route.sourceId]: minutes.ok ? minutes.data : [] };
     props.initialSourceAlerts = { [route.sourceId]: alerts.ok ? alerts.data : [] };
     props.initialSourceHistory = { [route.sourceId]: history.ok ? history.data : [] };
-    props.initialSourceApiKeys[route.sourceId] = keys.ok ? keys.data : [];
-    props.initialQueryCoverage.sourceDetail = scrapes.ok && keys.ok;
+    props.initialQueryCoverage.sourceDetail = scrapes.ok;
   }
   return { kind: "ok", baseName: base.data.name, sourceCount: sourceCount.data, workspaceProps: props };
 }
@@ -206,12 +201,14 @@ async function loadSettings<T extends AuthContext>(c: Context<T>, tab: string) {
   const canAdmin = await mayAdministerBase(shell.baseId, shell.user);
   const [policy, managers, access, limits] = await Promise.all([
     tab === "retention" ? readBasePolicy() : null,
+    // Only people with Manage see the accounts of the base itself.
     canAdmin
       ? []
       : sql<{ name: string }[]>`SELECT COALESCE(u.display_name,sa.name,g.name,'Member') AS name
       FROM pulse.base_access ba JOIN auth.access a ON a.id=ba.access_id
       LEFT JOIN auth.users u ON u.id=a.user_id LEFT JOIN auth.service_accounts sa ON sa.id=a.service_account_id
       LEFT JOIN auth.groups g ON g.id=a.group_id WHERE ba.base_id=${shell.baseId}::uuid AND a.permission='admin'
+        AND sa.owned_by_type IS NULL
       ORDER BY a.created_at LIMIT 3`,
     tab === "members" && canAdmin ? pulseService.base.access.list(shell.baseId, shell.user) : null,
     tab === "usage" ? baseSqlLimits(shell.identity) : null,

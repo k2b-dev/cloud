@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { connections } from "@k2b/cloud";
 import { z } from "zod";
 import { FilesError } from "./errors";
+import { LinkMandate } from "./machine-access";
 
 /**
  * Editor tokens let Collabora call the WOPI routes on behalf of one user for one file. They carry no
@@ -24,6 +25,7 @@ const TokenPayloadSchema = z
         delegatedUserId: z.string().uuid().nullable().optional(),
       })
       .optional(),
+    o: LinkMandate.optional(),
   })
   .strict();
 export type EditorTokenPayload = {
@@ -39,6 +41,8 @@ export type EditorTokenPayload = {
     credentialExpiresAt: string | null;
     delegatedUserId?: string | null;
   };
+  /** The order that the editor was opened under. Nobody signed in for it, so it decides how long the session goes on. */
+  mandate?: z.infer<typeof LinkMandate>;
 };
 const encode = (value: string) => Buffer.from(value).toString("base64url");
 const sign = (body: string) => createHmac("sha256", connections().appSecret.current).update(`filesv2.editor:${body}`).digest("base64url");
@@ -52,6 +56,7 @@ export function signEditorToken(payload: EditorTokenPayload): string {
       e: payload.expiresAt,
       w: payload.canWrite,
       ...(payload.machine ? { m: payload.machine } : {}),
+      ...(payload.mandate ? { o: payload.mandate } : {}),
     }),
   );
   return `${body}.${sign(body)}`;
@@ -72,6 +77,7 @@ export function verifyEditorToken(token: string, now = Date.now()): EditorTokenP
       expiresAt: parsed.e,
       canWrite: parsed.w,
       ...(parsed.m ? { machine: parsed.m } : {}),
+      ...(parsed.o ? { mandate: parsed.o } : {}),
     };
   } catch {
     return null;

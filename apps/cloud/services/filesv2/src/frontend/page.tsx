@@ -60,7 +60,7 @@ async function searchPage(c: Context, call: ReturnType<typeof requestCall>, base
 }
 
 export default ssr<AuthContext>(async (c) => {
-  if (hasNoStorage(c.get("actor"))) return ssr.error(c, 403);
+  if (hasNoStorage(auth.getAuthority(c))) return ssr.error(c, 403);
   const { t } = filesMessages.resolve([getLocale(c)]);
   // Activity reads its own `q`; only the folder views search files.
   const search = c.req.query("view") === "activity" ? null : searchState(new URL(c.req.url).searchParams);
@@ -292,7 +292,7 @@ export default ssr<AuthContext>(async (c) => {
 });
 
 /** The reader's own projection decides what this person may learn about the old address; the chain re-checks the new one. */
-async function movedLookup(c: Parameters<typeof requestCall>[0], baseId: string, path: string) {
+async function movedLookup<E extends AuthContext>(c: Context<E>, baseId: string, path: string) {
   const page = await filesService.activity(requestCall(c), { baseId, path, scope: "item" }).catch(() => null);
   const entry = page ? movedEntry(page, path) : null;
   if (!entry) return null;

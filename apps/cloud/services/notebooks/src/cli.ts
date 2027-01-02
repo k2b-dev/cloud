@@ -19,8 +19,7 @@ import {
   printStructured,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { AccessEntry, ApiKeyState, PermissionLevel, Principal } from "@k2b/cloud/contracts";
-import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
+import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import { findNamedBlocks, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   ANNOTATION_AGENT_HELP,
@@ -755,7 +754,6 @@ function notebooksCommands(locale?: string) {
       versions: t({ en: "Inspect and restore note versions", de: "Notizversionen prüfen und wiederherstellen" }),
       attachments: t({ en: "List, download, and delete notebook files", de: "Notizbuch-Dateien auflisten, laden und löschen" }),
       favorites: t({ en: "Keep your favorite notes", de: "Eigene Lieblingsnotizen pflegen" }),
-      "api-keys": t({ en: "Manage notebook-bound API keys", de: "API Keys des Notizbuchs verwalten" }),
       "page-templates": t({
         en: "Start notes from page templates and keep a notebook's own templates",
         de: "Notizen aus Seitenvorlagen beginnen und die eigenen Vorlagen eines Notizbuchs pflegen",
@@ -1863,8 +1861,8 @@ function notebooksCommands(locale?: string) {
           await confirm(
             flags.yes,
             t({
-              en: `Delete the notebook "${notebook.name}" (${notebook.id}) and all notes?`,
-              de: `Das Notizbuch „${notebook.name}“ (${notebook.id}) mit allen Notizen löschen?`,
+              en: `Delete the notebook "${notebook.name}" (${notebook.id}) and all notes? Its service accounts and their API keys end too.`,
+              de: `Das Notizbuch „${notebook.name}“ (${notebook.id}) mit allen Notizen löschen? Auch seine Dienstkonten und ihre API-Schlüssel enden.`,
             }),
           );
           const payload = await ctx.readJson<MessageResponse>(await ctx.fetch(api(notebook.id), { method: "DELETE" }));
@@ -2713,65 +2711,6 @@ function notebooksCommands(locale?: string) {
           await confirm(flags.yes, t({ en: `Delete template ${template.name}?`, de: `Vorlage ${template.name} löschen?` }));
           const payload = await ctx.readJson<MessageResponse>(
             await ctx.fetch(api(notebook.id, `/page-templates/${encodeURIComponent(template.id)}`), { method: "DELETE" }),
-          );
-          if (!printStructured(ctx, payload)) ctx.print(payload.message);
-        },
-      }),
-      command("api-keys list", {
-        summary: t({ en: "List notebook-bound API keys", de: "API Keys des Notizbuchs auflisten" }),
-        args: notebookArg,
-        async run({ ctx, args }) {
-          const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const payload = await ctx.readJson<{ items: Array<Record<string, unknown> & { state?: ApiKeyState }> }>(
-            await ctx.fetch(api(notebook.id, "/api-keys")),
-          );
-          printRows(ctx, payload, payload.items, [
-            { key: "id", label: "ID" },
-            { key: "name", label: t({ en: "NAME", de: "NAME" }) },
-            { key: "permission", label: t({ en: "PERMISSION", de: "RECHT" }) },
-            { key: "state", label: t({ en: "STATE", de: "STATUS" }), value: (key) => apiKeyStateCell(key.state, ctx.options.locale) },
-            { key: "lastUsedAt", label: t({ en: "LAST USED", de: "ZULETZT GENUTZT" }) },
-          ]);
-        },
-      }),
-      command("api-keys create", {
-        summary: t({
-          en: "Create a notebook-bound API key; the token is shown once",
-          de: "Einen API Key des Notizbuchs anlegen; er wird nur einmal gezeigt",
-        }),
-        args: { ...notebookArg, name: arg.required({ description: t({ en: "Key name", de: "Name des API Keys" }) }) },
-        flags: {
-          permission: flag.enum(["read", "write", "admin"], { default: "read", description: t({ en: "Permission", de: "Recht" }) }),
-          expiresAt: flag.string({
-            name: "expires-at",
-            description: t({ en: "Optional ISO expiry time", de: "Optionaler ISO-Ablaufzeitpunkt" }),
-          }),
-        },
-        async run({ ctx, args, flags }) {
-          const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const payload = await ctx.readJson<{ credential: { id: string; name: string }; token: string }>(
-            await ctx.fetch(api(notebook.id, "/api-keys"), {
-              method: "POST",
-              headers: JSON_HEADERS,
-              body: JSON.stringify({ name: args.name, permission: flags.permission, expiresAt: flags.expiresAt ?? null }),
-            }),
-          );
-          if (!printStructured(ctx, payload)) {
-            ctx.print(`${t({ en: "Created", de: "Angelegt" })} ${payload.credential.name} (${payload.credential.id})`);
-            ctx.print(payload.token);
-          }
-        },
-      }),
-      command("api-keys revoke", {
-        summary: t({ en: "Revoke a notebook API key", de: "Einen API Key des Notizbuchs widerrufen" }),
-        args: { ...notebookArg, key: arg.required({ valueLabel: "key-id", description: t({ en: "API key ID", de: "ID des API Keys" }) }) },
-        flags: { yes: confirmFlag(t({ en: "Revoke without asking", de: "Ohne Nachfrage widerrufen" })) },
-        async run({ ctx, args, flags }) {
-          requireConfirmable(flags.yes);
-          const notebook = await resolveNotebookRef(ctx, args.notebook);
-          await confirm(flags.yes, t({ en: `Revoke API key ${args.key}?`, de: `API Key ${args.key} widerrufen?` }));
-          const payload = await ctx.readJson<MessageResponse>(
-            await ctx.fetch(api(notebook.id, `/api-keys/${encodeURIComponent(args.key)}`), { method: "DELETE" }),
           );
           if (!printStructured(ctx, payload)) ctx.print(payload.message);
         },

@@ -4,8 +4,8 @@ import type { JSX } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
-import { serviceAccountKindDisplay } from "../access/service-account-kind";
-import type { ServiceAccountKind, ServiceAccountStatus } from "../contracts/shared";
+import { ownerOfFound, ownerWordOf, serviceAccountKindDisplay } from "../access/service-account-kind";
+import type { ServiceAccountKind, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
 import { groupDisplayName } from "../shared/account-display";
 import { CloudAvatar } from "./Avatar";
 
@@ -113,6 +113,7 @@ type ApiServiceAccount = {
   id: string;
   name: string;
   kind: "user_delegated" | "resource_bound" | "standalone" | "agent";
+  serviceAccountOwner?: ServiceAccountOwnerWord;
   appId: string | null;
   resourceType: string | null;
   resourceId: string | null;
@@ -128,7 +129,7 @@ const EntitySearch = (props: EntitySearchProps) => {
   const [failed, setFailed] = createSignal(false);
   const t = () => accessMessages.resolve([locale()]).t;
   const serviceAccountKind = (serviceAccount: ApiServiceAccount) =>
-    serviceAccountKindDisplay(serviceAccount.kind, accessMessages.resolve([locale()]).t);
+    serviceAccountKindDisplay(ownerOfFound(serviceAccount), accessMessages.resolve([locale()]).t);
 
   // Defensive dev-warning: at least one principal kind must be enabled,
   // otherwise the component is decorative-only and the caller probably
@@ -332,8 +333,8 @@ const EntitySearch = (props: EntitySearchProps) => {
                   avatar={<CloudAvatar username={serviceAccount.name} userId={serviceAccount.id} kind="service_account" size="sm" />}
                   title={serviceAccount.name}
                   subtitle={
-                    // Resource-bound accounts often share a name; their binding tells them apart.
-                    serviceAccount.kind === "resource_bound"
+                    // Accounts of objects often share a name; their binding tells them apart.
+                    ownerWordOf(ownerOfFound(serviceAccount)) === "object"
                       ? [serviceAccount.appId, serviceAccount.resourceType, serviceAccount.resourceId].filter(Boolean).join(" · ")
                       : serviceAccountKind(serviceAccount).label
                   }

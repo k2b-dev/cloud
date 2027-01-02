@@ -37,9 +37,7 @@ export function createLeave(props: LeaveProps & { close: (left?: boolean) => voi
   };
   const canSucceed = (member: Member) =>
     !member.deactivated &&
-    ((member.principal.type === "user" && member.principal.userId !== props.viewerId) ||
-      (member.principal.type === "service_account" &&
-        (member.serviceAccountKind === "standalone" || member.serviceAccountKind === "agent")));
+    ((member.principal.type === "user" && member.principal.userId !== props.viewerId) || member.serviceAccountOwner === "organization");
   // With no eligible direct member, there is nobody to hand the chat to.
   const alone = () => {
     const current = loaded();

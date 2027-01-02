@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@k2b/cloud";
+import type { User } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   actorCredentialScopeCeiling,
@@ -14,6 +15,8 @@ import {
   type PermissionLevel,
   type Principal,
   type RequestActor,
+  type RequestAuthority,
+  requestCaller,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
@@ -26,14 +29,13 @@ import {
   isOrganizationAccount,
   isOwnAccountOfPerson,
   isServiceAccountOAuthAuthorityCurrent,
-  mandates,
   secrets,
   serviceAccountCredentials,
   serviceAccounts,
   toPgTextArray,
   toPgUuidArray,
 } from "@k2b/cloud/services";
-import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
+import { currentMandateAuthority, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
 import { machineStorage } from "../data/machine-storage";
@@ -41,32 +43,58 @@ import type { MachineOwner, MachineStorage } from "../machine-contracts";
 import { FilesError } from "./errors";
 import { relativePath } from "./paths";
 
-const requestIds = new WeakMap<RequestActor, string>();
+/** Who calls Files, with the authority that the request or the stored link was admitted with. */
+export type FilesActor = RequestActor & { authority: RequestAuthority };
+const requestIds = new WeakMap<FilesActor, string>();
 /** Each transport call gets its own actor object, so concurrent requests cannot share audit context. */
-export function filesRequestActor(actor: RequestActor, requestId: string | null): RequestActor {
-  const scoped = { ...actor };
+export function filesRequestActor(authority: RequestAuthority, requestId: string | null): FilesActor {
+  // A copy, so that a later check of this actor asks anew instead of using what was decided when the request began.
+  const scoped = { ...authority.actor, authority: { ...authority } };
   if (requestId) requestIds.set(scoped, requestId);
   return scoped;
 }
 /** The person whose rights apply: signed in themselves, or through a program with all their rights. Null for an account with rights of its own. */
-export const actingPerson = (actor: RequestActor) => (actor.kind === "user" ? actor.user : actor.delegatedUser);
-export const principalMetadata = (actor: RequestActor) => ({
-  principalType: actor.kind,
-  principalId: actor.kind === "user" ? actor.user.id : actor.serviceAccount.id,
-  ...(actor.kind === "service_account"
-    ? { serviceAccountId: actor.serviceAccount.id, delegatedUserId: actingPerson(actor)?.id ?? null }
-    : {}),
-});
-export const filesAuditActor = (actor: RequestActor) =>
-  actor.kind === "user"
-    ? { userId: actor.user.id, uid: actor.user.uid, provider: actor.user.provider, roles: actor.user.roles }
-    : { uid: actor.serviceAccount.name, provider: "service_account" };
+export const actingPerson = (actor: FilesActor) => requestCaller(actor.authority).person;
+/** The account that acts, in the words that the history, links and audit entries of Files store. */
+export const principalMetadata = (
+  actor: FilesActor,
+): {
+  principalType: "user" | "service_account";
+  principalId: string;
+  serviceAccountId?: string;
+  delegatedUserId?: string | null;
+} => {
+  const { account, person } = requestCaller(actor.authority);
+  return account.kind === "person"
+    ? { principalType: "user", principalId: account.id }
+    : {
+        principalType: "service_account",
+        principalId: account.id,
+        serviceAccountId: account.id,
+        delegatedUserId: person?.id ?? null,
+      };
+};
+/**
+ * The stored account behind a program, null for a person. `requestCaller` names neither its owner, nor who manages it, nor
+ * its technical name.
+ */
+const storedAccount = ({ actor }: RequestAuthority) => (actor.kind === "service_account" ? actor.serviceAccount : null);
+export const filesAuditActor = (actor: FilesActor) => {
+  const { account, person } = requestCaller(actor.authority);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : // The title of a Code is never stored.
+      { uid: storedAccount(actor.authority)?.name ?? null, provider: "service_account" };
+};
 export const storageBaseId = (binding: Binding) => `${binding.area}:${binding.kind}:${binding.identity_id}`;
 type Account = NonNullable<Awaited<ReturnType<typeof serviceAccounts.get>>>;
 /** Only an account of the organization and that of a Code use what an administrator shares with them. */
 const usesStorageGrants = (account: Account) => isOrganizationAccount(account) || isCodeAccount(account);
 /** A program with rights of its own that can use a storage. */
-export const machineActor = (actor: RequestActor) => actor.kind === "service_account" && usesStorageGrants(actor.serviceAccount);
+export const machineActor = (actor: FilesActor) => {
+  const account = storedAccount(actor.authority);
+  return account !== null && usesStorageGrants(account);
+};
 /** Refuses an account that nothing in Files can be shared with. */
 export async function requireShareable(serviceAccountId: string) {
   const account = await serviceAccounts.get({ id: serviceAccountId });
@@ -74,19 +102,22 @@ export async function requireShareable(serviceAccountId: string) {
   if (account && isOwnAccountOfPerson(account)) throw new FilesError("account_owner_does_not_manage", 403);
   if (!account || account.status !== "active" || !usesStorageGrants(account)) throw new FilesError("account_not_shareable", 403);
 }
-export function filesScope(actor: RequestActor): PermissionLevel {
-  return actorCredentialScopeCeiling(actor, "filesv2");
+export function filesScope(actor: FilesActor): PermissionLevel {
+  return actorCredentialScopeCeiling(actor.authority, "filesv2");
 }
 /**
  * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
  * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. The account of a person
  * with rights of its own gets nothing either, and nor does an account that does not say who owns it.
  */
-export const hasNoStorage = (actor: RequestActor): boolean => {
-  if (actor.kind !== "service_account") return false;
-  const { owner, managedBy } = actor.serviceAccount;
+export const hasNoStorage = (authority: RequestAuthority): boolean => {
+  const account = storedAccount(authority);
+  return account !== null && accountHasNoStorage(account);
+};
+const accountHasNoStorage = (account: Account): boolean => {
+  const { owner, managedBy } = account;
   if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
-  if (isOwnAccountOfPerson(actor.serviceAccount)) return true;
+  if (isOwnAccountOfPerson(account)) return true;
   return owner?.kind !== "person" && owner?.kind !== "organization";
 };
 
@@ -109,67 +140,101 @@ export async function forVisitor<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function currentMachine(actor: RequestActor) {
-  if (actor.kind !== "service_account" || !machineActor(actor)) throw new FilesError("forbidden", 403);
+export async function currentMachine(actor: FilesActor) {
+  if (!machineActor(actor)) throw new FilesError("forbidden", 403);
   return currentCredential(actor);
 }
+/** What a link stores about the sign-in of a program. */
+type LinkCredential = {
+  scopes: string[];
+  credentialId?: string | null;
+  oauthClientId?: string | null;
+  credentialExpiresAt?: string | null;
+};
+/** A person who acts through something Files stored for them, such as a link. */
+export const personActor = (user: User): FilesActor =>
+  filesRequestActor(
+    { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, credentialKind: "session", scopes: [] },
+    null,
+  );
+/** An account that acts through something Files stored for it. `person` is the one whose rights it had then. */
+export const accountActor = (account: Account, person: User | null, credential: LinkCredential, unscoped = false): FilesActor =>
+  filesRequestActor(
+    {
+      actor: {
+        kind: "service_account",
+        serviceAccount: account,
+        delegatedUser: person,
+        ...credential,
+        ...(unscoped ? { unscoped: true as const } : {}),
+      },
+      accessSubject: person ? { type: "user", userId: person.id } : { type: "service_account", serviceAccountId: account.id },
+      credentialKind: credential.credentialId ? "api_key" : "oauth",
+      scopes: credential.scopes,
+    },
+    null,
+  );
 /**
  * The caller of a link that was issued earlier, checked against its live account and key. The link stores a key without
  * scopes as an empty list, so whether the key sets no limit comes from the key itself.
  */
-export async function currentLinkActor(
-  stored: Omit<Extract<RequestActor, { kind: "service_account" }>, "unscoped">,
-): Promise<Extract<RequestActor, { kind: "service_account" }>> {
-  await forKeyHolder(() => currentCredential(stored));
-  const person = actingPerson(stored);
+export async function currentLinkActor(account: Account, person: User | null, stored: LinkCredential): Promise<FilesActor> {
+  const actor = accountActor(account, person, stored);
+  await forKeyHolder(() => currentCredential(actor));
   if (person && ((person.accountExpires && Date.parse(person.accountExpires) <= Date.now()) || !(await isAccountAllowed(person))))
     throw keyEnded();
   const credential =
     stored.credentialId && stored.scopes.length === 0 ? await serviceAccountCredentials.getOverview({ id: stored.credentialId }) : null;
-  return credential?.scopes === null ? { ...stored, unscoped: true } : stored;
+  return credential?.scopes === null ? accountActor(account, person, stored, true) : actor;
 }
-export async function currentCredential(actor: Extract<RequestActor, { kind: "service_account" }>) {
-  const account = await serviceAccounts.get({ id: actor.serviceAccount.id });
+export async function currentCredential(actor: FilesActor) {
+  const caller = requestCaller(actor.authority);
+  const before = storedAccount(actor.authority);
+  const account = await serviceAccounts.get({ id: caller.account.id });
   if (
     !account ||
     account.status !== "active" ||
     // Another owner or other rights since: what was issued before ends.
-    account.owner?.kind !== actor.serviceAccount.owner?.kind ||
-    account.access !== actor.serviceAccount.access ||
-    hasNoStorage({ ...actor, serviceAccount: account })
+    account.owner?.kind !== before?.owner?.kind ||
+    account.access !== before?.access ||
+    accountHasNoStorage(account)
   )
     throw new FilesError("forbidden", 403);
-  if (actsForPersonId(account) !== (actor.delegatedUser?.id ?? null)) throw new FilesError("forbidden", 403);
-  if (actor.credentialExpiresAt && Date.parse(actor.credentialExpiresAt) <= Date.now()) throw new FilesError("forbidden", 403);
+  // What the link was made with, not what the account is now: an account that lost the rights of its person ends here.
+  const { accessSubject } = actor.authority;
+  if (actsForPersonId(account) !== (accessSubject.type === "user" ? accessSubject.userId : null)) throw new FilesError("forbidden", 403);
+  // The end of this call, which comes before that of the sign-in when Cloud passed the call on.
+  const expiresAt = "credentialExpiresAt" in actor ? actor.credentialExpiresAt : null;
+  if (expiresAt && Date.parse(expiresAt) <= Date.now()) throw new FilesError("forbidden", 403);
+  const signIn = caller.credential;
   if (
-    actor.oauthClientId &&
-    !(await isServiceAccountOAuthAuthorityCurrent({
-      serviceAccountId: account.id,
-      clientId: actor.oauthClientId,
-      expiresAt: actor.credentialExpiresAt,
-    }))
+    signIn?.kind === "oauth" &&
+    signIn.id &&
+    !(await isServiceAccountOAuthAuthorityCurrent({ serviceAccountId: account.id, clientId: signIn.id, expiresAt }))
   )
     throw new FilesError("forbidden", 403);
-  if (actor.credentialId) {
-    const credential = await serviceAccountCredentials.getOverview({ id: actor.credentialId });
+  if (signIn?.kind === "api_key" && signIn.id) {
+    const credential = await serviceAccountCredentials.getOverview({ id: signIn.id });
     if (
       !credential ||
       credential.serviceAccountId !== account.id ||
       credential.status !== "active" ||
       (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now()) ||
-      actor.scopes.some((scope) => !credential.scopes?.includes(scope))
+      signIn.scopes?.some((scope) => !credential.scopes?.includes(scope))
     )
       throw new FilesError("forbidden", 403);
   }
   return account;
 }
-export const filesSubject = (actor: RequestActor): AccessSubject =>
-  actor.kind === "user"
-    ? { type: "user", userId: actor.user.id }
-    : actor.delegatedUser
-      ? { type: "user", userId: actor.delegatedUser.id, delegatedByServiceAccountId: actor.serviceAccount.id }
-      : { type: "service_account", serviceAccountId: actor.serviceAccount.id };
-const principalCondition = (actor: RequestActor) =>
+/** Whose rights apply. A change to an access list also locks the account that acts for its person. */
+export const filesSubject = (actor: FilesActor): AccessSubject => {
+  const { accessSubject } = actor.authority;
+  const { account } = requestCaller(actor.authority);
+  return accessSubject.type === "user" && account.kind === "service_account"
+    ? { ...accessSubject, delegatedByServiceAccountId: account.id }
+    : accessSubject;
+};
+const principalCondition = (actor: FilesActor) =>
   buildAccessPrincipalCondition({
     subject: filesSubject(actor),
     columns: {
@@ -192,7 +257,7 @@ const ownBases = (identityIds: readonly string[]) =>
 type LookedUpStorage = Binding & { server_url: string; owner: MachineOwner };
 /** Search resolves only its requested storage bases, with presentation facts in the same statement. */
 export async function lookupStorageCandidates(
-  actor: RequestActor,
+  actor: FilesActor,
   baseIds: string[],
   ownIdentityIds: readonly string[] = [],
 ): Promise<{ rows: LookedUpStorage[]; own: Binding[] }> {
@@ -217,7 +282,7 @@ export async function lookupStorageCandidates(
   };
 }
 export async function storageCandidates(
-  actor: RequestActor,
+  actor: FilesActor,
   ownIdentityIds: readonly string[] = [],
 ): Promise<{ rows: Binding[]; own: Binding[] }> {
   const [facts] = await sql<{ exists: boolean; own: Binding[] }[]>`
@@ -263,49 +328,34 @@ const storagePath = grantRule({
 });
 
 // A stream, transfer or resumed operation must check the credential and path again.
-async function storageEntry(actor: RequestActor, binding: Binding, path: string) {
+async function storageEntry(actor: FilesActor, binding: Binding, path: string) {
   const id = binding.id + "/" + relativePath(path);
-  if (actor.kind === "service_account") {
+  const { account, person } = requestCaller(actor.authority);
+  if (account.kind === "service_account") {
     if (machineActor(actor)) await currentMachine(actor);
-    else if (actor.delegatedUser) await currentCredential(actor);
+    else if (person) await currentCredential(actor);
     else return null;
   }
-  const permissions = createPermissionContext(
-    {
-      actor,
-      accessSubject: filesSubject(actor),
-      credentialKind: actor.delegation
-        ? "invocation"
-        : actor.kind === "user"
-          ? actor.oauthScopes
-            ? "oauth"
-            : "session"
-          : actor.credentialId
-            ? "api_key"
-            : "oauth",
-      scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
-    },
-    { app: "filesv2" },
-  );
-  return { id, permissions };
+  return { id, permissions: createPermissionContext(actor.authority, { app: "filesv2" }) };
 }
 
-export async function storagePermission(actor: RequestActor, binding: Binding, path: string): Promise<PermissionLevel> {
+export async function storagePermission(actor: FilesActor, binding: Binding, path: string): Promise<PermissionLevel> {
   const entry = await storageEntry(actor, binding, path);
   return entry ? entry.permissions.level(storagePath, entry.id) : "none";
 }
 
 /** Current read grants for a search lookup, evaluated together rather than once per file. No transfer authority. */
 export async function readableStoragePaths(
-  actor: RequestActor,
+  actor: FilesActor,
   paths: { id: string; bindingId: string; path: string }[],
   machineCredentialCurrent = false,
 ) {
   if (!paths.length) return new Set<string>();
-  if (actor.kind === "service_account") {
+  const { account, person } = requestCaller(actor.authority);
+  if (account.kind === "service_account") {
     if (machineActor(actor)) {
       if (!machineCredentialCurrent) await currentMachine(actor);
-    } else if (actor.delegatedUser) await currentCredential(actor);
+    } else if (person) await currentCredential(actor);
     else return new Set<string>();
   }
   if (!hasPermission(filesScope(actor), "read")) return new Set<string>();
@@ -344,7 +394,7 @@ export async function readableStoragePaths(
   return allowed;
 }
 export async function checkStorage(
-  actor: RequestActor,
+  actor: FilesActor,
   binding: Binding,
   path: string,
   permission: "read" | "write" | "admin",
@@ -433,7 +483,7 @@ export async function storageGrants(
   return { items, next: rows.length > 50 ? rows[49]!.id : null };
 }
 export async function grantStorage(
-  actor: RequestActor,
+  actor: FilesActor,
   baseId: string,
   path: string,
   principal: Principal,
@@ -475,7 +525,7 @@ export async function grantStorage(
   if (!grant) throw new FilesError("not_found", 404);
   return grant;
 }
-export async function revokeStorage(actor: RequestActor, baseId: string, accessId: string) {
+export async function revokeStorage(actor: FilesActor, baseId: string, accessId: string) {
   await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), accessId }, tx))) throw new FilesError("forbidden", 403);
     const user = actingPerson(actor);
@@ -505,30 +555,52 @@ type Ticket = {
   payload: string;
   expires_at: Date;
 };
-const LinkMandate = z.object({ mandateId: z.uuid(), mandateRevision: z.number().int().positive() });
+/** `workloadRun` names the run of a Code. Cloud admits its account only together with one. */
+export const LinkMandate = z.object({
+  mandateId: z.uuid(),
+  mandateRevision: z.number().int().positive(),
+  workloadRun: z.string().min(1).optional(),
+});
+/** Nobody signed in for a call under a mandate, so nothing else could say later whether the caller may go on. */
+export const linkMandate = (actor: FilesActor) =>
+  actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
 /**
- * A mandate for an account with all rights of its person has no key that could say later that it sets no limit. So the
- * link names the mandate itself.
+ * The sign-in that a link of a program stores. The actor of a call that Cloud passed on ends with this call, after 30
+ * seconds, so the link keeps the end of the sign-in behind it. Only an API key can be without an end. For every other
+ * sign-in a missing one was not passed on, and the end of the call counts.
  */
-const linkMandate = (actor: RequestActor) =>
-  "unscoped" in actor && actor.unscoped && actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
+export const linkCredential = (actor: FilesActor): Required<LinkCredential> => {
+  const { credential } = requestCaller(actor.authority);
+  const callEnd = ("credentialExpiresAt" in actor && actor.credentialExpiresAt) || null;
+  return {
+    // Nobody signed in for Code, whose link stores the limit of its account.
+    scopes: credential?.scopes ?? (actor.kind === "service_account" ? actor.scopes : []),
+    credentialId: credential?.kind === "api_key" ? credential.id : null,
+    oauthClientId: credential?.kind === "oauth" ? credential.id : null,
+    credentialExpiresAt: credential?.expiresAt ?? (credential?.kind === "api_key" ? null : callEnd),
+  };
+};
 /** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
-async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
-  const mandate = await mandates.get(mandateId);
+export async function currentMandateActor(
+  subject: { type: "user" | "service_account"; id: string },
+  { mandateId, mandateRevision, workloadRun }: z.infer<typeof LinkMandate>,
+): Promise<FilesActor> {
+  const caller = await currentMandateAuthority({ subject, mandateId, mandateRevision });
   const authority =
-    mandate &&
+    caller &&
     (await resolveInvocationAuthority({
-      ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      ...caller,
+      ...(workloadRun ? { workload_run: workloadRun } : {}),
       act: { sub: "app:filesv2" },
       jti: crypto.randomUUID(),
       exp: Math.floor(Date.now() / 1_000) + 60,
     }));
   if (!authority) throw keyEnded();
-  return authority.actor;
+  return filesRequestActor(authority, null);
 }
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 export async function transferTicket(
-  actor: RequestActor,
+  actor: FilesActor,
   binding: Binding,
   path: string,
   payload: TransferPayload,
@@ -539,8 +611,11 @@ export async function transferTicket(
   const token = randomBytes(32).toString("base64url");
   await sql`DELETE FROM filesv2.transfer_tickets WHERE digest IN (SELECT digest FROM filesv2.transfer_tickets WHERE expires_at<=now() LIMIT 100)`;
   const encrypted = await secrets.encrypt({ ...payload, mandate: linkMandate(actor) });
+  const { principalType, principalId } = principalMetadata(actor);
+  // A link of a person names only the person. That of a program also names whose rights it had, and its sign-in.
+  const program = principalType === "service_account" ? { person: actingPerson(actor)?.id, ...linkCredential(actor) } : null;
   await sql`INSERT INTO filesv2.transfer_tickets(digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,oauth_client_id,credential_expires_at,scopes,path,permission,share_id,payload,expires_at)
-    VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actingPerson(actor)?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
+    VALUES(${digest(token)},${target.baseId}::uuid,${principalId}::uuid,${principalType},${program?.person ?? null}::uuid,${program?.credentialId ?? null}::uuid,${program?.oauthClientId ?? null},${program?.credentialExpiresAt ?? null}::timestamptz,${toPgTextArray(program?.scopes ?? [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
   return `/share/filesv2/transfer/${token}`;
 }
 export async function readTransferTicket(token: string) {
@@ -562,22 +637,19 @@ async function ticketCaller(ticket: Ticket) {
       mandate: LinkMandate.optional(),
     })
     .parse(stored);
-  let actor: RequestActor;
+  let actor: FilesActor;
   if (mandate) {
-    actor = await currentMandateActor(mandate);
+    actor = await currentMandateActor({ type: ticket.principal_kind, id: ticket.principal_id }, mandate);
   } else if (ticket.principal_kind === "user") {
     const user = await accounts.users.get({ id: ticket.principal_id });
     if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now())) throw new FilesError("forbidden", 403);
-    actor = { kind: "user", user };
+    actor = personActor(user);
   } else {
     const account = await serviceAccounts.get({ id: ticket.principal_id });
     const personId = ticket.delegated_user_id;
-    const delegatedUser = personId ? await accounts.users.get({ id: personId }) : null;
-    if (!account || (personId && !delegatedUser)) throw keyEnded();
-    actor = await currentLinkActor({
-      kind: "service_account",
-      serviceAccount: account,
-      delegatedUser,
+    const person = personId ? await accounts.users.get({ id: personId }) : null;
+    if (!account || (personId && !person)) throw keyEnded();
+    actor = await currentLinkActor(account, person, {
       scopes: ticket.scopes,
       credentialId: ticket.credential_id,
       oauthClientId: ticket.oauth_client_id,

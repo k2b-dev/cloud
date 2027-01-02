@@ -299,11 +299,21 @@ describe("Service accounts in Spaces", () => {
     own: async () => must(await asCore(() => serviceAccounts.createOwnOfPerson({ name: `Own ${++names}`, userId: anna.id }))),
     "the Space": async (open: Fixture) =>
       must(
-        await serviceAccounts.createResourceBound({ name: `Key ${++names}`, appId: "spaces", resourceType: "space", resourceId: open.id }),
+        await serviceAccounts.createResourceBound({
+          name: `Key ${++names}`,
+          appId: "spaces",
+          resourceType: "space",
+          resourceId: open.shortId,
+        }),
       ),
     "another Space": async () =>
       must(
-        await serviceAccounts.createResourceBound({ name: `Key ${++names}`, appId: "spaces", resourceType: "space", resourceId: shut.id }),
+        await serviceAccounts.createResourceBound({
+          name: `Key ${++names}`,
+          appId: "spaces",
+          resourceType: "space",
+          resourceId: shut.shortId,
+        }),
       ),
     organization: async () => must(await serviceAccounts.createStandalone({ name: `Import ${++names}` })),
     code: async (open: Fixture) => {
@@ -807,20 +817,18 @@ describe("Service accounts in Spaces", () => {
     60_000,
   );
 
-  accountTest("the accounts of a Space end with it, under its public and its internal ID", async () => {
+  accountTest("a Space takes its access and its accounts with it, and an account from elsewhere stays", async () => {
     const open = await fixture("Ending");
-    const accounts = [];
-    for (const resourceId of [open.id, open.shortId]) {
-      const account = must(
-        await serviceAccounts.createResourceBound({ name: `Key ${++names}`, appId: "spaces", resourceType: "space", resourceId }),
-      );
-      // Both belong to the Space, so both may manage it.
-      await share(open, accountPrincipal(account), "admin");
-      expect(await spacePermissions(programOf(account, null)).level(spaceRule, open.id)).toBe("admin");
-      accounts.push(account);
-    }
+    const key = await sorts["the Space"](open);
+    const organization = await sorts.organization();
+    await share(open, accountPrincipal(key), "admin");
+    await share(open, accountPrincipal(organization), "write");
+    const entries = await sql<{ id: string }[]>`SELECT access_id AS id FROM spaces.space_access WHERE space_id = ${open.id}::uuid`;
+    expect(entries.length).toBeGreaterThanOrEqual(3);
     must(await spacesService.space.remove({ id: open.id }));
-    for (const account of accounts) expect(await serviceAccounts.get({ id: account.id })).toBeNull();
+    expect(await sql`SELECT 1 FROM auth.access WHERE id IN ${sql(entries.map(({ id }) => id))}`).toHaveLength(0);
+    expect(await serviceAccounts.get({ id: key.id })).toBeNull();
+    expect(await serviceAccounts.get({ id: organization.id })).not.toBeNull();
   });
 
   accountTest("nobody is offered an own account, not even its person, and an assigned one stays", async () => {

@@ -29,7 +29,7 @@ describe("Contact book settings", () => {
   test("renders grouped modal navigation and a persistent metadata footer", () => {
     const html = renderToString(() => (
       <BookSettingsForm
-        context={() => ({ book, accessEntries: [], apiKeys: [], tags: [tag] })}
+        context={() => ({ book, accessEntries: [], tags: [tag] })}
         onClose={() => undefined}
         onDeleted={() => undefined}
         onWorkspaceChange={() => undefined}
@@ -45,7 +45,8 @@ describe("Contact book settings", () => {
     expect(html).toContain("General");
     expect(html).toContain("Tags");
     expect(html).toContain("Access");
-    expect(html).toContain("API keys");
+    expect(html).toContain("Service accounts");
+    expect(html).not.toContain("API keys");
     expect(html).toContain("Import &amp; export");
     expect(html).toContain(">Delete</button>");
     expect(html).toContain('data-k2-part="Section"');
@@ -57,7 +58,7 @@ describe("Contact book settings", () => {
   test("can open directly on tag management", () => {
     const html = renderToString(() => (
       <BookSettingsForm
-        context={() => ({ book: { ...book, description: null }, accessEntries: [], apiKeys: [], tags: [tag] })}
+        context={() => ({ book: { ...book, description: null }, accessEntries: [], tags: [tag] })}
         initialTab="tags"
         onClose={() => undefined}
         onDeleted={() => undefined}
@@ -129,13 +130,10 @@ describe("Contact book settings: Access", () => {
   const agent = manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "CRM sync agent", {
     serviceAccountKind: "agent",
   });
-  const apiKey = manager("access-key", { type: "service_account", serviceAccountId: "key-1" }, "Suppliers API keys", {
-    serviceAccountKind: "resource_bound",
-  });
   const renderAccess = (accessEntries: AccessEntry[]) =>
     renderToString(() => (
       <BookSettingsForm
-        context={() => ({ book, accessEntries, apiKeys: [], tags: [] })}
+        context={() => ({ book, accessEntries, tags: [] })}
         initialTab="access"
         onClose={() => undefined}
         onDeleted={() => undefined}
@@ -144,7 +142,7 @@ describe("Contact book settings: Access", () => {
       />
     ));
   test("edits access to the book directly, agents included", () => {
-    const html = renderAccess([person, agent, apiKey]);
+    const html = renderAccess([person, agent]);
 
     expect(html).toContain("Ada Lovelace");
     expect(html).toContain("CRM sync agent");
@@ -153,11 +151,5 @@ describe("Contact book settings: Access", () => {
     expect(html).not.toContain("Edit access");
     // Removal is a role menu action.
     expect(html).not.toContain("Remove Ada Lovelace");
-  });
-
-  test("keeps API keys in their own section, so the dialog never counts them as managers", () => {
-    const html = renderAccess([person, apiKey]);
-
-    expect(html).not.toContain("Suppliers API keys");
   });
 });

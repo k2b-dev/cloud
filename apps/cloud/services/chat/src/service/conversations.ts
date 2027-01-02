@@ -14,6 +14,7 @@ import {
   ratelimit,
   renewAccess,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   signInAccountOfAppSql,
 } from "@k2b/cloud/server";
 import { audit, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -841,7 +842,9 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         user_id: string | null;
         group_id: string | null;
         service_account_id: string | null;
-        service_account_kind: z.infer<typeof MemberSchema>["serviceAccountKind"] | null;
+        owner_word: z.infer<typeof MemberSchema>["serviceAccountOwner"] | null;
+        owner_id: string | null;
+        owner_name: string | null;
         at_rest: boolean;
         permission: Exclude<PermissionLevel, "none">;
         added_at: Date;
@@ -855,13 +858,15 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     >`
       WITH page AS (
         SELECT entries.*, lower(name) AS cursor_name FROM (
-          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, sa.kind AS service_account_kind, a.permission, ca.added_at,
-            ${accessAtRest()} AS at_rest,
+          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, a.permission, ca.added_at,
+            ${serviceAccountOwnerWordSql()} AS owner_word, sa.owned_by_user_id AS owner_id,
+            COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS owner_name, ${accessAtRest()} AS at_rest,
             COALESCE(COALESCE(NULLIF(u.display_name, ''), u.uid), COALESCE(NULLIF(g.name, ''), g.cn), sa.name) AS name,
             u.uid, g.cn, u.avatar_hash, COALESCE(u.profile = 'guest', false) AS guest,
             COALESCE(u.account_expires <= now(), sa.status <> 'active', false) AS deactivated
           FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
           LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.groups g ON g.id = a.group_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          LEFT JOIN auth.users owner ON owner.id = sa.owned_by_user_id
           WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member'
             AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL)
         ) entries
@@ -900,7 +905,11 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
           : row.service_account_id
             ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
             : { type: "group" as const, groupId: row.group_id! },
-        ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...(row.owner_word ? { serviceAccountOwner: row.owner_word } : {}),
+        ...(row.owner_word === "person" && row.owner_name && allowed.data.permission === "admin"
+          ? { serviceAccountOwnerName: row.owner_name }
+          : {}),
+        ...(row.owner_word === "person" && subject.type === "user" && row.owner_id === subject.id ? { yours: true as const } : {}),
         displayName: row.name,
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         guest: row.guest,
@@ -984,7 +993,12 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
     const newServices = principals.filter((p) => p.type === "service_account").length;
     const memberCount = current.length + serviceCount!.count + joining.size + newServices;
     if (memberCount > MAX_PARTICIPANTS) return fail(err.badInput(messages(input).participantLimit));
-    return ok({ joining: joining.size + newServices, throughGroups: [...joining].filter((id) => !direct.has(id)).length, memberCount });
+    return ok({
+      joining: joining.size + newServices,
+      throughGroups: [...joining].filter((id) => !direct.has(id)).length,
+      memberCount,
+      ...(paused.length ? { renewed: paused.length } : {}),
+    });
   });
 };
 const addMembers = async (input: ConversationContext & { input: unknown }) => {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { actorId, baseId, historyBinding, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
-import { testActor } from "../../test/files-call";
+import { filesActor, testActor } from "../../test/files-call";
 import type { ListingFactRow, ListingFactsInput } from "../data/listing-facts";
 import { FilesError } from "./errors";
 import { createListingFactsReader } from "./listing-facts";
@@ -11,7 +11,7 @@ const page = {
   folder: "",
   items: [{ path: "new", target: `${home}/new`, itemId: "stable-a", directory: true }],
 };
-const call = { actor: testActor };
+const call = { actor: filesActor(testActor) };
 function fixture(rows: ListingFactRow[] = [{ path: "new", author_id: otherId, links: 2 }]) {
   const f = historyFixture();
   const inputs: ListingFactsInput[] = [];

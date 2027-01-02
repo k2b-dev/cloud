@@ -300,7 +300,6 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
             hasNext: false,
           };
         },
-        apiKeys: { list: async () => [] },
       },
       wormhole: {
         listUsable: async () => [],

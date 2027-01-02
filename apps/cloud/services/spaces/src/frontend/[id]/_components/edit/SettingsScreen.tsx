@@ -1,3 +1,4 @@
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { listenPopState, navigate, protectUnsavedInput } from "@k2b/ssr/nav";
@@ -12,7 +13,7 @@ import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
 import { useSpaceMessages } from "../../messages";
 import type { SpacesSidebarData } from "../sidebar/spaces-navigation";
-import { ApiKeysSection, createSpaceAccess } from "./AccessSection";
+import { createSpaceAccess } from "./AccessSection";
 import { CalendarSection, createIdentityForm, DangerSection, DefaultsSection, GeneralSection } from "./BasicSections";
 import { GitHubSection } from "./GitHubSection";
 import { StatusesSection } from "./StatusesSection";
@@ -56,6 +57,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     },
   });
   const current = () => settings.data() ?? props.settings;
+  /** The service accounts read themselves again when the access of the Space changed. */
+  const [accountsRevision, setAccountsRevision] = createSignal(0);
   const refresh = async () => {
     await settings.refresh();
   };
@@ -98,7 +101,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     ({ general: m.settingsGeneral, workflow: m.settingsWorkflow, integrations: m.settingsIntegrations, access: m.access })[id];
   /** The tab an address names, and the section an address from before the four tabs named (`?tab=tags`). */
   const placeOf = (url: URL) => settingsPlaceOf(url.searchParams.get("tab")) ?? { tab: tabs()[0] ?? "workflow" };
-  /** Only a separate item or API key editor closes with its tab; the draft of the page stays across tabs. */
+  /** Only a separate item editor closes with its tab; the draft of the page stays across tabs. */
   const editorOpen = () => drafts().size > 0 || form.locked();
   /** One question at a time: a tab or a way out chosen while it is open changes nothing. */
   let asking = false;
@@ -156,8 +159,12 @@ export default function SettingsScreen(props: SettingsScreenProps) {
         apply: async (events) => {
           // Items are not settings; everything else of the Space is.
           if (events.some((event) => !event.data.type.startsWith("item."))) changed();
+          if (events.some((event) => event.data.type === "access.changed")) setAccountsRevision((revision) => revision + 1);
         },
-        resync: async () => changed(),
+        resync: async () => {
+          changed();
+          setAccountsRevision((revision) => revision + 1);
+        },
         // Access to the Space changed for this person: the page as it is may no longer be theirs to see.
         revoked: () => {
           if (dirty()) setChangedElsewhere(true);
@@ -225,7 +232,11 @@ export default function SettingsScreen(props: SettingsScreenProps) {
       />
     ),
     github: () => <GitHubSection spaceId={space().id} configured={current().githubTokenConfigured} onSettingsChange={refresh} />,
-    "api-keys": () => <ApiKeysSection settings={form} disabled={drafts().size > 0} spaceId={space().id} apiKeys={current().apiKeys} />,
+    "service-accounts": () => (
+      <div id="service-accounts">
+        <ServiceAccounts type="spaces.space" id={space().id} revision={accountsRevision()} />
+      </div>
+    ),
     access: () => accessEditor()?.(),
     danger: () => <DangerSection spaceId={space().id} spaceName={space().name} deletion={current().deletion} />,
   };

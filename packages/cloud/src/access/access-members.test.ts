@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AccessMember } from "../contracts/shared";
+import { type AccessEntry, type AccessMember, AccessMemberSchema, toAccessMember } from "../contracts/shared";
 import { accessMemberEntries } from "./access-members";
 
 const jana = "11111111-1111-4111-8111-111111111111";
@@ -46,7 +46,22 @@ describe("accessMemberEntries", () => {
       })),
       { locale: "en" },
     );
-    expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "API key", "Service account"]);
+    expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "Service account", "Service account"]);
+  });
+
+  test("carries whose account it is, and an entry of an app from before reads the same", () => {
+    const entry: AccessEntry = { ...members[2]!, id: "1", createdAt: "2026-11-05T00:00:00.000Z" };
+    const member = toAccessMember({ ...entry, serviceAccountOwner: "organization", serviceAccountOwnerName: "Jana Berger" });
+    expect(AccessMemberSchema.parse(member)).toEqual({ ...members[2]!, serviceAccountOwner: "organization" });
+    expect(accessMemberEntries([member], { locale: "en" })).toEqual(accessMemberEntries([toAccessMember(entry)], { locale: "en" }));
+  });
+
+  test("a member whose entry gives no access now says so and has no role", () => {
+    const paused = { ...members[2]!, serviceAccountKind: undefined, atRest: true as const };
+    expect(accessMemberEntries([paused], { locale: "en" })[0]).toMatchObject({
+      detail: "Paused: this entry gives no access now.",
+      role: "",
+    });
   });
 
   test("speaks the request locale", () => {

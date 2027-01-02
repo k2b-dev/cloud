@@ -1,4 +1,10 @@
-import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
+import type {
+  ServiceAccountAccess,
+  ServiceAccountKind,
+  ServiceAccountManager,
+  ServiceAccountOwner,
+  ServiceAccountOwnerWord,
+} from "../contracts/shared";
 
 /**
  * What the rules for access ask about a service account: who owns it, whose rights it uses, and which app looks after
@@ -54,3 +60,24 @@ export const isSignInAccountOfApp = (account: AccountFacts): boolean =>
 /** Belongs to one object or to an app, and ends with it. The account of a Code has rules of its own, so it is not one. */
 export const isAccountOfObject = (account: AccountFacts): boolean =>
   !isCodeAccount(account) && (account.owner === undefined ? account.kind === "resource_bound" : account.owner.kind === "resource");
+
+const OWNER_OF_KIND: Record<ServiceAccountKind, ServiceAccountOwnerWord> = {
+  standalone: "organization",
+  agent: "organization",
+  user_delegated: "person",
+  resource_bound: "object",
+  code: "code",
+};
+
+/**
+ * Whose account it is, as `serviceAccountOwner` names it in a list: what a person reads beside the name. Never decide about
+ * access with it. The account with which an app signs in is one of an object, and an account of Code whose Code is gone stays
+ * `code`. `serviceAccountOwnerWordSql()` says the same in a query. Undefined if neither the owner nor a known kind is there.
+ */
+export const serviceAccountOwnerWord = (account: AccountFacts): ServiceAccountOwnerWord | undefined => {
+  if (isCodeAccount(account)) return "code";
+  if (account.owner) return account.owner.kind === "resource" ? "object" : account.owner.kind;
+  // Only an account of a person with rights of its own has no kind.
+  if (account.kind === null) return "person";
+  return account.kind && OWNER_OF_KIND[account.kind];
+};

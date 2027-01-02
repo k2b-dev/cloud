@@ -1,24 +1,8 @@
 # Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/mail/src/api/contact-directory.ts | 1
-apps/cloud/services/mail/src/frontend/[mailboxId]/code/page.tsx | 2
-apps/cloud/services/mail/src/frontend/[mailboxId]/page.tsx | 2
-apps/cloud/services/mail/src/frontend/_components/MailSearchBuilder.tsx | 2
-apps/cloud/services/mail/src/frontend/_components/mail-assign-picker.ts | 2
-apps/cloud/services/mail/src/frontend/_components/mail-detail-update-queue.ts | 1
-apps/cloud/services/mail/src/frontend/page.tsx | 2
-apps/cloud/services/mail/src/service/access.ts | 5
-apps/cloud/services/mail/src/service/auth.ts | 5
-apps/cloud/services/mail/src/service/automation-export.ts | 1
-apps/cloud/services/mail/src/service/code-author-labels.ts | 1
+apps/cloud/services/mail/src/service/access.ts | 1
+apps/cloud/services/mail/src/service/auth.ts | 2
 apps/cloud/services/mail/src/service/code-work-state.ts | 1
-apps/cloud/services/mail/src/service/collaboration.ts | 4
-apps/cloud/services/mail/src/service/collaborators.ts | 3
 apps/cloud/services/mail/src/service/command-undo.ts | 1
 apps/cloud/services/mail/src/service/commands.ts | 5
-apps/cloud/services/mail/src/service/drafts.ts | 1
-apps/cloud/services/mail/src/service/kept-conversations.ts | 1
-apps/cloud/services/mail/src/service/mailboxes.ts | 1
-apps/cloud/services/mail/src/service/provider-connections.ts | 1
-apps/cloud/services/mail/src/service/saved-views.ts | 1

@@ -26,6 +26,7 @@ let editor: DialogProps | undefined;
 if (!isServer)
   mock.module("@k2b/cloud/access/v2", () => ({
     PermissionEditor: () => null,
+    ServiceAccounts: () => null,
     AccessEditor: (props: DialogProps) => {
       editor = props;
       return null;

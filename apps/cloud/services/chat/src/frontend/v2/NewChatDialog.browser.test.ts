@@ -1102,7 +1102,7 @@ const contact = directory[250]!;
 
 for (const view of [desktop, phone]) {
   test(`${view.width} px: whoever is taken out of a new chat can be chosen again, and the chat has exactly those the field shows`, async () => {
-    const robot = { id: id("c", 1), name: "Lagerbot", kind: "agent" as const };
+    const robot = { id: id("c", 1), name: "Lagerbot" };
     harness.addServiceAccount(robot);
     const { page, dialog, people, startChat, errors, close } = await open(view, { contact });
     try {

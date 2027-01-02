@@ -108,7 +108,6 @@ export const assignableAccount = () => sql`(account.account_access = 'own'
 
 export type EligibleAssignee = AccessUser & {
   type?: "user" | "service_account";
-  serviceAccountKind?: "standalone" | "agent" | "resource_bound";
   scope: "mailbox" | "assigned";
 };
 
@@ -165,7 +164,7 @@ const loadEligibleAssignees = async (
   // Only named direct/local-group recipients qualify, never public/authenticated audiences.
   const accounts = await db<EligibleAssignee[]>`
     WITH eligible_account_grants AS (
-      SELECT account.id, account.name, account.kind, grants.scope, a.permission,
+      SELECT account.id, account.name, grants.scope, a.permission,
         a.service_account_id IS NOT NULL AS direct, g.id AS group_id,
         COALESCE(NULLIF(g.name, ''), g.cn) AS group_name
       FROM auth.service_accounts account
@@ -187,7 +186,7 @@ const loadEligibleAssignees = async (
       FROM eligible_account_grants
     )
     SELECT DISTINCT ON (account.id) account.id, account.name AS uid, account.name AS "displayName",
-      NULL::text AS "avatarHash", 'service_account' AS type, account.kind AS "serviceAccountKind",
+      NULL::text AS "avatarHash", 'service_account' AS type,
       account.scope, account.permission,
       CASE WHEN account.has_direct THEN jsonb_build_object('type', 'direct')
         ELSE jsonb_build_object('type', 'group', 'groupId', account.group_id, 'groupName', account.group_name)
@@ -206,9 +205,7 @@ const loadEligibleAssignees = async (
   `;
   const active = new Set((await activeUsers(db, [...users.keys()])).map((user) => user.id));
   for (const account of accounts) {
-    // An account of a person with rights of its own has no kind.
-    const { serviceAccountKind, ...rest } = account;
-    users.set(account.id, serviceAccountKind ? account : rest);
+    users.set(account.id, account);
     active.add(account.id);
   }
   const limit = Math.min(Math.max(params.limit ?? params.userIds?.length ?? 50, 1), ACCESS_LOOKUP_LIMIT);

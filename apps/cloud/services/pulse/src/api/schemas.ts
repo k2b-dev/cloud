@@ -1,4 +1,4 @@
-import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema, ServiceAccountCredentialSchema } from "@k2b/cloud/contracts";
+import { AccessMemberSchema, PermissionLevelSchema, PrincipalSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { BaseColorSchema, BaseIconSchema, BaseTimezoneSchema } from "../base-settings";
 import {
@@ -200,12 +200,6 @@ export const CreateSourceSchema = z.strictObject({
     .optional(),
 });
 
-export const CreateSourceApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-  permission: z.literal("write").default("write"),
-});
-
 export const UpdateSourceSchema = z.strictObject({
   expectedRevision: z.number().int().positive().optional(),
   name: z.string().trim().min(1).max(120).optional(),
@@ -362,8 +356,4 @@ export const SourceScrapeSchema = z.object({
   events: z.number(),
   states: z.number(),
   errorMessage: z.string().nullable(),
-});
-
-export const SourceApiKeySchema = ServiceAccountCredentialSchema.extend({
-  permission: PermissionLevelSchema,
 });

@@ -1,16 +1,17 @@
-import { resourceEnded, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
 import type { AccessSubject, PermissionLevel } from "@k2b/cloud/server";
 import { audit, decryptSecret, encryptSecret, escapeLikePattern, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import { spaceObjects } from "../permissions";
-import { buildSpacePermission, buildSpacePrincipalCondition, grantSpaceAccess } from "./access";
+import { spaceObject } from "../permissions";
+import { buildSpacePermission, buildSpacePrincipalCondition, grantSpaceAccess, removeAllAccess } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
 import { list as listItemTemplates } from "./item-templates";
-import { publishSpaceChange, spacesLive } from "./live";
+import { publishSpaceChange, spacesLive, spaceTransaction } from "./live";
 import { spacesMessages } from "./messages";
 import { nameAccounts } from "./people";
 import { rank } from "./rank";
@@ -543,6 +544,17 @@ export const getDetail = async (params: { id: string }): Promise<SpaceDetail | n
   };
 };
 
+/** Deletes the Space with all access to it and its service accounts. Locked first, so that nobody gets access that would stay behind. */
+const deleteSpace = async (tx: TransactionSQL, id: string): Promise<boolean> => {
+  const [space] = await tx<{ id: string; shortId: string }[]>`
+    SELECT id, short_id AS "shortId" FROM spaces.spaces WHERE id = ${id}::uuid FOR UPDATE`;
+  if (!space) return false;
+  await removeAllAccess(tx, space.id);
+  await tx`DELETE FROM spaces.spaces WHERE id = ${space.id}::uuid`;
+  await resourceEnded(tx, spaceObject(space.shortId));
+  return true;
+};
+
 /**
  * Create a new space with default columns.
  * Automatically grants admin access to the creator.
@@ -586,14 +598,11 @@ export const create = async (params: {
     principal: { type: "user", userId: creatorId },
     permission: "admin",
   }).catch(async (error: unknown) => {
-    await sql`DELETE FROM spaces.spaces WHERE id = ${row.id}::uuid`;
+    await sql.begin((tx) => deleteSpace(tx, row.id));
     throw error;
   });
   if (!access.ok) {
-    await sql`
-      DELETE FROM spaces.spaces
-      WHERE id = ${row.id}::uuid
-    `;
+    await sql.begin((tx) => deleteSpace(tx, row.id));
     return { ok: false, error: access.error.message, status: access.error.status };
   }
 
@@ -625,7 +634,7 @@ export const update = async (params: { id: string; data: UpdateSpace; actor?: Sp
   const description = data.description === undefined ? existing.description : data.description;
   const color = data.color ?? existing.color;
 
-  const row = await sql.begin(async (tx) => {
+  const row = await spaceTransaction(async (tx) => {
     const [updated] = await tx<DbSpace[]>`
       UPDATE spaces.spaces
       SET name = ${name}, description = ${description}, color = ${color}, updated_at = now()
@@ -655,23 +664,18 @@ export const update = async (params: { id: string; data: UpdateSpace; actor?: Sp
 };
 
 /**
- * Delete a space
+ * Delete a space, with the access to it and its service accounts, all at once or not at all.
  */
 export const remove = async (params: { id: string; actorId?: string }): Promise<MutationResult<void>> => {
-  const deleted = await sql.begin(async (tx) => {
-    const [space] = await tx<{ id: string; shortId: string }[]>`
-      DELETE FROM spaces.spaces WHERE id = ${params.id} RETURNING id, short_id AS "shortId"
-    `;
-    if (space) {
-      for (const object of spaceObjects(space)) await resourceEnded(tx, object);
-      if (params.actorId)
-        await audit.record(
-          { action: "spaces.delete", outcome: "allowed", actor: { userId: params.actorId }, target: { type: "space", id: params.id } },
-          tx,
-        );
-      await publishSpaceChange(tx, { type: "space.deleted", spaceId: params.id });
-    }
-    return Boolean(space);
+  const deleted = await spaceTransaction(async (tx) => {
+    if (!(await deleteSpace(tx, params.id))) return false;
+    if (params.actorId)
+      await audit.record(
+        { action: "spaces.delete", outcome: "allowed", actor: { userId: params.actorId }, target: { type: "space", id: params.id } },
+        tx,
+      );
+    await publishSpaceChange(tx, { type: "space.deleted", spaceId: params.id });
+    return true;
   });
   if (!deleted) {
     return { ok: false, error: "Space not found", status: 404 };
@@ -685,12 +689,14 @@ export const remove = async (params: { id: string; actorId?: string }): Promise<
  * Regenerate the iCal token for a space
  */
 export const regenerateICalToken = async (params: { id: string }): Promise<MutationResult<{ icalToken: string }>> => {
-  const [row] = await sql<{ ical_token: string }[]>`
-    UPDATE spaces.spaces
-    SET ical_token = encode(gen_random_bytes(24), 'hex'), updated_at = now()
-    WHERE id = ${params.id}
-    RETURNING ical_token
-  `;
+  const [row] = await busyOnLockConflict(
+    () => sql<{ ical_token: string }[]>`
+      UPDATE spaces.spaces
+      SET ical_token = encode(gen_random_bytes(24), 'hex'), updated_at = now()
+      WHERE id = ${params.id}
+      RETURNING ical_token
+    `,
+  );
 
   if (!row) {
     return { ok: false, error: "Space not found", status: 404 };
@@ -706,12 +712,14 @@ export const regenerateICalToken = async (params: { id: string }): Promise<Mutat
 /** Stores or clears the Space's GitHub token; it is only ever read to fetch link previews. */
 export const setGitHubToken = async (params: { id: string; token: string | null }): Promise<MutationResult<{ configured: boolean }>> => {
   const encrypted = params.token === null ? null : await encryptSecret(params.token);
-  const [row] = await sql<{ configured: boolean }[]>`
-    UPDATE spaces.spaces
-    SET github_token_encrypted = ${encrypted}, updated_at = now()
-    WHERE id = ${params.id}
-    RETURNING github_token_encrypted IS NOT NULL AS configured
-  `;
+  const [row] = await busyOnLockConflict(
+    () => sql<{ configured: boolean }[]>`
+      UPDATE spaces.spaces
+      SET github_token_encrypted = ${encrypted}, updated_at = now()
+      WHERE id = ${params.id}
+      RETURNING github_token_encrypted IS NOT NULL AS configured
+    `,
+  );
   if (!row) return { ok: false, error: "Space not found", status: 404 };
   return { ok: true, data: { configured: row.configured } };
 };

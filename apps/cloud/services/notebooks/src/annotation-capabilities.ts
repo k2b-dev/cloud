@@ -82,6 +82,12 @@ const reviewOperation =
       ],
     });
   };
+const reviewReject = async (input: z.output<typeof RejectInputSchema>, entry: CapabilityExecutionContext) => {
+  const context = { ...entry, permissions: capabilityPermissions(entry) };
+  const { noteId, annotationId, ...value } = input;
+  const allowed = await annotations.previewReject(noteId, annotationId, value, context);
+  return allowed.ok ? review(input, context) : allowed;
+};
 const ListSchema = AnnotationProjectionSchema.omit({ text: true }).extend({
   items: z.array(AnnotationDataSchema.extend({ ref: z.object({ type: z.literal("notebooks.annotation"), id: z.uuid() }) })),
 });
@@ -273,7 +279,7 @@ export const annotationActions = {
     destructive: false,
     openWorld: false,
     idempotency: "none",
-    review,
+    review: reviewReject,
     run: async (input: z.output<typeof RejectInputSchema>, context: CapabilityExecutionContext) => {
       const { noteId, annotationId, ...value } = input;
       const result = await annotations.reject(noteId, annotationId, value, context);

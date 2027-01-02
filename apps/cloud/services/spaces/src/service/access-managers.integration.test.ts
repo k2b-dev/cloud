@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { accounts, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accounts } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
-import { grantSpaceAccess, listSpaceAccess, listSpaceApiKeys, spaceAccessAdapter, updateSpaceAccessPermission } from "./access";
+import { grantSpaceAccess, listSpaceAccess, spaceAccessAdapter, updateSpaceAccessPermission } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -17,7 +17,7 @@ const fixture = async () => {
   const [machine] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
     VALUES (${`spaces helper ${suffix}`}, 'agent') RETURNING id`;
   const [bound] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-    VALUES (${`spaces key ${suffix}`}, 'resource_bound', 'spaces', 'space', ${resource!.id}) RETURNING id`;
+    VALUES (${`spaces key ${suffix}`}, 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${resource!.id}::uuid)) RETURNING id`;
   const entries: string[] = [];
   const grant = async (principal: Parameters<typeof grantSpaceAccess>[0]["principal"], permission: "admin" | "read") => {
     const result = await grantSpaceAccess({ spaceId: resource!.id, principal, permission });
@@ -51,20 +51,6 @@ const fixture = async () => {
 };
 
 suite("Space manager mutation invariants", () => {
-  test("the list of API keys says that the account of a key is disabled", async () => {
-    const f = await fixture();
-    try {
-      const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: f.boundId, name: "Import", scopes: ["read"] });
-      if (!key.ok) throw new Error(key.error.message);
-      const states = async () => (await listSpaceApiKeys(f.spaceId)).map(({ name, state }) => ({ name, state }));
-      expect(await states()).toEqual([{ name: "Import", state: "active" }]);
-      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${f.boundId}::uuid`;
-      expect(await states()).toEqual([{ name: "Import", state: "account_disabled" }]);
-    } finally {
-      await f.cleanup();
-    }
-  });
-
   test("Code metadata follows target management in the custom Space access presenter", async () => {
     const f = await fixture();
     const [account] = await sql<{ id: string; handle: string }[]>`INSERT INTO auth.service_accounts (name, kind, title, handle)
