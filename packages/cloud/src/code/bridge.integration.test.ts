@@ -3105,6 +3105,37 @@ suiteFor(
     expect(results.filter((result) => result.error?.code === "code_file_spent")).toHaveLength(1);
     expect(fixture.sourceBytes()).toBe(fixture.payload.length);
   }, 30_000);
+  test.each(["mail", "imports"])(
+    "while %s was built with another protocol version, a file is not spent and the run can start again",
+    async (outdated) => {
+      const fixture = await fileFixture();
+      const opened = await fixture.read();
+      const entry = fileEntries.get(outdated)!;
+      const lookup = registrySpy.getMockImplementation()!;
+      const effects = () => sql<{ effect_started: boolean; actions: number }[]>`
+      SELECT effect_started,(SELECT count(*)::int FROM code.calls WHERE run_id=runs.id AND kind='action') AS actions
+      FROM code.runs WHERE id=${claims.runId}::uuid`;
+      const refused = { code: "app_update_required", status: 503 };
+      registrySpy.mockImplementation(async (id) => {
+        const app = await lookup(id);
+        return app && id === outdated ? { ...app, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 } : app;
+      });
+      fileEntries.delete(outdated);
+      try {
+        expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: false, error: refused });
+        if (outdated === "mail") await expect(aiRead(opened.data)).rejects.toMatchObject(refused);
+        expect([...(await effects())]).toEqual([{ effect_started: false, actions: 0 }]);
+        expect(fixture.writes()).toBe(0);
+      } finally {
+        registrySpy.mockImplementation(lookup);
+      }
+
+      fileEntries.set(outdated, entry);
+      expect(await (await fixture.write(opened.data)).json()).toEqual({ ok: true, data: { imported: true } });
+      expect([...(await effects())]).toEqual([{ effect_started: true, actions: 1 }]);
+    },
+    30_000,
+  );
   test("4g equivalent opaque reference encodings share the same single redemption", async () => {
     const fixture = await fileFixture();
     const opened = await fixture.read();

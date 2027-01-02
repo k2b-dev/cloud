@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { z } from "zod";
-import { findOtherMajorVersion } from "../../_internal/app-major-version";
+import { findOtherProtocolVersion } from "../../_internal/app-protocol-version";
 import { capabilityHash } from "../../_internal/capability-schemas";
 import { createCapabilityDeadline } from "../../_internal/capability-timeout";
 import { getApp, getCapability } from "../../_internal/registry";
@@ -142,7 +142,7 @@ export async function replayResourceEventDelivery(db: SQL, deliveryId: string, c
 /** The application that could say who may see the event needs its new version first. The delivery waits for it. */
 export class ResourceEventReaderOutdatedError extends Error {
   constructor(readonly appId: string) {
-    super(`Resource event reader ${appId} was built for another major version of Cloud`);
+    super(`Resource event reader ${appId} was built with other protocol versions`);
   }
 }
 
@@ -181,7 +181,7 @@ export async function authorizeResourceEvent(
   const separator = binding.place.type.indexOf(".");
   const source = binding.place.type.slice(0, separator);
   const localType = binding.place.type.slice(separator + 1);
-  const outdated = await findOtherMajorVersion([source, appId], getApp);
+  const outdated = await findOtherProtocolVersion([source, appId], getApp);
   if (outdated) throw new ResourceEventReaderOutdatedError(outdated);
   const provider = await getCapability(source);
   if (!provider) throw new Error("Resource event reader unavailable");

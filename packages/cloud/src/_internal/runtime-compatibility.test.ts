@@ -32,7 +32,7 @@ describe("assessRuntimeCompatibility", () => {
     expect(assessRuntimeCompatibility([app("a", "6.2.0"), app("b", "6.2.0"), app("old")])).toEqual([]);
   });
 
-  test("names every running app that was built for another major version, with and without capabilities", () => {
+  test("names every running app that was built with another protocol version, with and without capabilities", () => {
     const manifestHash = "a".repeat(64);
     const apps = [
       app("now", "6.2.0"),
@@ -42,7 +42,7 @@ describe("assessRuntimeCompatibility", () => {
       { ...app("old", "6.2.0"), capabilities: { protocolVersion: CAPABILITY_PROTOCOL_VERSION - 1, manifestHash } },
     ];
     expect(assessRuntimeCompatibility(apps)).toEqual([
-      expect.objectContaining({ code: "other-major-version", severity: "warn", appIds: ["silent", "calls", "old"] }),
+      expect.objectContaining({ code: "other-protocol-version", severity: "warn", appIds: ["silent", "calls", "old"] }),
     ]);
   });
 

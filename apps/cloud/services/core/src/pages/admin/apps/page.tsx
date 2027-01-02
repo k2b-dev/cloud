@@ -221,7 +221,7 @@ export default ssr<AuthContext>(async (c) => {
             .filter((item) => item.appIds.includes(entry.id))
             .map((item) => ({
               severity: item.severity,
-              message: item.code === "other-major-version" ? t.otherMajorVersion : item.message,
+              message: item.code === "other-protocol-version" ? t.otherProtocolVersion : item.message,
             })),
         ],
         missingRoutes: app ? missingRoutes(app, router, names) : [],

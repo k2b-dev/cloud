@@ -22,7 +22,7 @@ describe("buildAppRuntimeStatuses", () => {
     expect(statuses.get("new")?.signals[0]).toContain("registrations or durable work");
   });
 
-  test("names an app that was built for another major version, and only this one", () => {
+  test("names an app that was built with another protocol version, and only this one", () => {
     const apps = [app("now", "6.3.2"), { ...app("before", "6.3.2"), invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 }];
     const statuses = buildAppRuntimeStatuses(apps, []);
     expect(statuses.get("now")).toEqual({ status: "ok", signals: [] });

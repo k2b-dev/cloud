@@ -31,7 +31,7 @@ const notFound = { ok: false as const, error: { code: "NOT_FOUND" as const, mess
 const boxInput = z.object({ id: z.string().describe("The box") }).strict();
 
 const capabilities = defineCapabilities({
-  // The line that an author changes for a new major version.
+  // The line that an author changes for a new protocol version.
   protocolVersion: Number(protocolVersion) as never,
   types: { box: { title: "Box", description: "A box", icon: "ti ti-box", reader: "box.read" } },
   events: {
@@ -118,6 +118,7 @@ const capabilities = defineCapabilities({
       destructive: false,
       openWorld: false,
       idempotency: "required",
+      review: async ({ title }) => ({ ok: true, data: { message: `Call the box ${title}.` } }),
       run: async ({ id, title }, context) => {
         await called("box.rename");
         const permission = await levelOf(id, context.accessSubject);

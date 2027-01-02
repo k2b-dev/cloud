@@ -14,6 +14,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { type AuthContext, userFromActor } from "@k2b/cloud/server";
 import { accounts, session } from "@k2b/cloud/services";
 import { appKeys } from "@k2b/cloud/services/app-keys";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { createSync, type Sync, type Worker } from "@k2b/sync";
 import { Hono } from "hono";
@@ -39,7 +40,6 @@ import { codeDeletionOutbox, codeOwnerDeletedOutbox } from "./lifecycle";
 import * as ownerTransport from "./owner-transport";
 import { createCodeResourceContext } from "./permissions";
 import * as runnerHosts from "./runner-jobs";
-
 import { type CodeRunWakeup, createCodeRunOutbox, createCodeScheduleReconciler } from "./scheduling-runtime";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { addCodeShare, findCode, readCodeRun } from "./store";
@@ -243,6 +243,7 @@ suiteFor(
       icon: "ti ti-code",
       description: "Acceptance",
       baseUrl: `http://${id}.test`,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       routes: [],
       access: { kind: "signedIn" },
     }));

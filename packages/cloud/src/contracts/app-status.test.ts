@@ -4,6 +4,7 @@ import { appStatusDeclaration, appStatusManifest } from "../../../../scripts/fix
 import { readBoundedJson } from "../_internal/bounded-json";
 import { compileCapabilities } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import {
   AppStatusDetailDataSchema,
   AppStatusLinkSchema,
@@ -76,6 +77,7 @@ describe("app-status contract", () => {
         description: "Monitor",
         baseUrl: "http://monitor",
         routes: ["/app/monitor"],
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
       },
     );

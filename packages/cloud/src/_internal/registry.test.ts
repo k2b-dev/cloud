@@ -2,8 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { futureLibrary } from "../../test/future-capability-manifest";
-import { defineCapabilities } from "../contracts/capabilities";
+import { CAPABILITY_PROTOCOL_VERSION, defineCapabilities } from "../contracts/capabilities";
 import type { AppRegistryEntry } from "../contracts/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "./capabilities";
 import { type AppRegistrySnapshot, dashboardWidgetsOf, requireUsableAppRegistry, resolveLiveCapabilityRegistryEntry } from "./registry";
 
@@ -32,6 +33,7 @@ const liveApp = {
   appearance: { accent: "#0f766e" as const },
   baseUrl: "http://demo:3000/custom/path",
   routes: ["/app/demo"],
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
   capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
 };
 
@@ -63,6 +65,17 @@ describe("requireUsableAppRegistry", () => {
 });
 
 describe("resolveLiveCapabilityRegistryEntry", () => {
+  test("both protocol numbers count", () => {
+    const record = { appId: "demo", manifest: compiled.manifest };
+    const read = (app: AppRegistryEntry) => resolveLiveCapabilityRegistryEntry("capabilities/demo", record, app);
+    expect(read(liveApp)).not.toBeNull();
+    expect(read({ ...liveApp, invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1 })).toBeNull();
+    const { invocationVersion: _none, ...without } = liveApp;
+    expect(read(without)).toBeNull();
+    const protocolVersion = CAPABILITY_PROTOCOL_VERSION - 1;
+    expect(read({ ...liveApp, capabilities: { ...liveApp.capabilities, protocolVersion } as AppRegistryEntry["capabilities"] })).toBeNull();
+  });
+
   test("derives metadata and the fixed endpoint from the matching live app", () => {
     expect(resolveLiveCapabilityRegistryEntry("capabilities/demo", { appId: "demo", manifest: compiled.manifest }, liveApp)).toMatchObject({
       appId: "demo",
@@ -107,6 +120,7 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
       ...liveApp,
       id: "library",
       // The newer app announces the hash of what it sent.
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const entry = resolveLiveCapabilityRegistryEntry("capabilities/library", { appId: "library", manifest, presentation }, libraryApp);

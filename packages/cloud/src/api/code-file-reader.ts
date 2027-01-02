@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { getCapability } from "../_internal/registry";
+import { findOtherProtocolVersion } from "../_internal/app-protocol-version";
+import { getApp, getCapability } from "../_internal/registry";
 import { CapabilityStreamSizeError } from "../capabilities/stream-body";
 import { CodeBridgeRefusal } from "../code/bridge-contract";
 import { type CodeFileRefSchema, codeFileBinding } from "../code/file-ref";
 import type { CodeRunTokenClaims } from "../code/run-token";
 import { RunnerCallErrorSchema } from "../code/runner-protocol";
 import { capabilityActionPolicy } from "../contracts/capabilities";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES } from "../contracts/capability-calls";
 import type { CodeRunnerDispatchDependencies } from "./capabilities";
 import { dispatchCapabilityStream, inspectCodeStream } from "./capability-streams";
 
@@ -33,6 +35,9 @@ export async function readCodeAiFile(input: {
     throw new CodeBridgeRefusal("code_file_invalid");
   if (ref.size > input.maxBytes) throw new CodeBridgeRefusal("code_file_size_limit");
   const entry = await (dependencies.dispatch?.getCapability ?? getCapability)(source.appId);
+  // The reference stays unspent: it counts again once the application has its new version.
+  if (!entry && (await findOtherProtocolVersion([source.appId], dependencies.dispatch?.getApp ?? getApp)))
+    throw new CodeBridgeRefusal(CAPABILITY_FRAMEWORK_ERROR_CODES.appUpdateRequired.toLowerCase(), 503);
   let bytes: Uint8Array | undefined;
   let status = 403;
   const result = await dependencies.host.withCall(

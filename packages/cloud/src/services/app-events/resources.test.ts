@@ -5,10 +5,11 @@ import * as registry from "../../_internal/registry";
 import { compileCapabilityManifest } from "../../capabilities/testing";
 import type { AppEventEnvelope } from "../../contracts/app-events";
 import { AppAccessDeniedError } from "../../server/middleware/app-access";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../identity/constants";
 import * as identity from "../identity/issue-invocation";
 import { nestedInvocationLeases } from "../identity/nested-invocation";
 import { type Mandate, mandates } from "../mandates";
-import { authorizeResourceEvent, type ResourceEventBinding } from "./resources";
+import { authorizeResourceEvent, type ResourceEventBinding, ResourceEventReaderOutdatedError } from "./resources";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const place = { type: "fixture.collection", id: "collection-a" };
@@ -74,7 +75,17 @@ let load: ReturnType<typeof spyOn<typeof mandates, "get">>;
 let resolve: ReturnType<typeof spyOn<typeof identity, "resolveIssuanceAuthority">>;
 let access: ReturnType<typeof spyOn<typeof identity, "issueInvocationToken">>;
 let lookup: ReturnType<typeof spyOn<typeof registry, "getCapability">>;
+let running: ReturnType<typeof spyOn<typeof registry, "getApp">>;
 let invoke: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
+const app = (appId: string, invocationVersion: number = CLOUD_INVOCATION_PROTOCOL_VERSION) => ({
+  id: appId,
+  name: appId,
+  icon: "ti ti-box",
+  description: "Fixture",
+  baseUrl: `http://${appId}`,
+  routes: [],
+  invocationVersion,
+});
 beforeEach(() => {
   consumerAccess = spyOn(identity, "requireRegisteredAppAccess").mockResolvedValue();
   leaseCreate = spyOn(nestedInvocationLeases, "create").mockResolvedValue();
@@ -114,6 +125,7 @@ beforeEach(() => {
     endpoint: "http://fixture",
     manifest,
   });
+  running = spyOn(registry, "getApp").mockImplementation(async (appId) => app(appId));
   invoke = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: {} }));
 });
 afterEach(() => {
@@ -125,6 +137,7 @@ afterEach(() => {
   resolve.mockRestore();
   access.mockRestore();
   lookup.mockRestore();
+  running.mockRestore();
   invoke.mockRestore();
 });
 test("only the subscribed place is read under current mandate identity", async () => {
@@ -181,6 +194,15 @@ test("a negative reader answer cancels; an unavailable reader retries", async ()
   resolve.mockResolvedValue(null);
   expect(await authorizeResourceEvent("consumer", binding, event)).toBe(false);
 });
+
+test.each(["fixture", "consumer"])(
+  "while %s was built with another protocol version, nobody is asked and the event waits",
+  async (outdated) => {
+    running.mockImplementation(async (appId) => app(appId, CLOUD_INVOCATION_PROTOCOL_VERSION - (appId === outdated ? 1 : 0)));
+    await expect(authorizeResourceEvent("consumer", binding, event)).rejects.toBeInstanceOf(ResourceEventReaderOutdatedError);
+    expect(invoke).not.toHaveBeenCalled();
+  },
+);
 
 test("lost app access cancels without calling the reader", async () => {
   consumerAccess.mockRejectedValue(new AppAccessDeniedError({ id: "consumer" }));

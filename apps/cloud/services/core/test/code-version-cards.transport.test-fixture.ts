@@ -4,6 +4,7 @@ import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import { type CapabilityExecutionContext, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts";
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
 import type { RequestAuthority } from "@k2b/cloud/server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
@@ -92,6 +93,7 @@ export async function codeVersionCardTransport(authority: RequestAuthority) {
     description: id,
     icon: "ti ti-code",
     baseUrl: `http://${id}.test`,
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [`/app/${id}`],
   });
   const withActiveSigner: NonNullable<CapabilityRouteDependencies["withActiveSigner"]> = async (_purpose, use) => use(signer, sql);

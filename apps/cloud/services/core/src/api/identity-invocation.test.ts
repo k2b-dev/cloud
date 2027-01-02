@@ -51,6 +51,17 @@ const registryEntry: CapabilityRegistryEntry = {
   },
 };
 
+/** The application that is called, as it registers itself. */
+const getApp = async (id: string) => ({
+  id,
+  name: id,
+  description: "",
+  icon: "",
+  routes: [],
+  baseUrl: `http://${id}:3000`,
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+});
+
 const request = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://core.test/invoke", {
     method: "POST",
@@ -101,6 +112,7 @@ describe("identity invocation broker", () => {
       authenticateWorkload,
       dispatchDependencies: {
         getCapability: async () => registryEntry,
+        getApp,
         withActiveSigner,
         withMandateIssueAuthority: async (input, use) => {
           expect(input).toMatchObject({
@@ -181,6 +193,7 @@ describe("identity invocation broker", () => {
               actions: [{ ...registryEntry.manifest.queries[0]!, destructive: false, idempotency: "none", approval }],
             },
           }),
+          getApp,
           withActiveSigner,
           withMandateIssueAuthority: async (input) => {
             checked = true;
@@ -248,6 +261,7 @@ describe("identity invocation broker", () => {
       authenticateWorkload,
       dispatchDependencies: {
         getCapability: async () => registryEntry,
+        getApp,
         withActiveSigner,
         withMandateIssueAuthority: async () => fail(err.forbidden("Mandate is revoked")),
       },
@@ -320,16 +334,7 @@ test("app queries use workload identity without a mandate, while other targets a
           queries: registryEntry.manifest.queries.map((query) => ({ ...query, ...(appOnly ? { appOnly: true as const } : {}) })),
         },
       }),
-      getApp: async (id) => ({
-        id,
-        platformPermissions: admitted ? ["resources:readers"] : [],
-        name: id,
-        description: "",
-        icon: "",
-        routes: [],
-        baseUrl: "http://caller.test",
-        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
-      }),
+      getApp: async (id) => ({ ...(await getApp(id)), platformPermissions: admitted ? ["resources:readers"] : [] }),
       checkAppQueryRate: async () => ({ limited: false }),
       withActiveSigner,
       fetch: async (url, init) => {

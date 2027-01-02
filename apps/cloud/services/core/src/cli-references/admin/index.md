@@ -234,7 +234,7 @@ Webhook changes affect health notifications. Test a webhook with `cld admin webh
 
 ## Applications with a problem
 
-`cld admin apps list` and `cld admin apps get <app-id>` print below their table what is wrong with an application, for example that it was built for another major version of Cloud and needs a version that was built with this release. With `--json`, the same sentences are in the field `signals`.
+`cld admin apps list` and `cld admin apps get <app-id>` print below their table what is wrong with an application, for example that it has other protocol numbers than Core and needs a new version. With `--json`, the same sentences are in the field `signals`.
 
 ## Maintenance mode
 

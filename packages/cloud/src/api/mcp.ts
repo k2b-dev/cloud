@@ -12,7 +12,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readEventCatalogSubscriptions } from "../_internal/app-event-catalog";
-import { appUpdateRequiredBody, findOtherMajorVersion } from "../_internal/app-major-version";
+import { appUpdateRequiredBody, findOtherProtocolVersion } from "../_internal/app-protocol-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -494,7 +494,7 @@ const createMcpServer = (
   /** The clear answer for an application the person may use and that only needs its new version. */
   const updateRequired = async (appId: string): Promise<CallToolResult | null> => {
     const apps = await registry().catch(() => []);
-    if (!(await findOtherMajorVersion([appId], async () => apps.find((app) => app.id === appId) ?? null))) return null;
+    if (!(await findOtherProtocolVersion([appId], async () => apps.find((app) => app.id === appId) ?? null))) return null;
     return boundedToolResult(appUpdateRequiredBody(appId, await resolveRequestLocale()), true);
   };
 

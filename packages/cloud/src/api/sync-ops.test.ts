@@ -119,7 +119,7 @@ describe("Core Sync operations broker", () => {
     expect(reads).toBe(1);
   });
 
-  test("an app built for another major version gets no call and the caller one clear answer", async () => {
+  test("an app built with another protocol version gets no call and the caller one clear answer", async () => {
     const routes = mount({
       getApp: async (id) => ({ id, name: id, description: "", icon: "ti ti-box", baseUrl: "http://app-mail:3000", routes: [] }),
       fetch: async () => {

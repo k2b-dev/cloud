@@ -16,6 +16,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import * as identity from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
@@ -156,6 +157,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     description: "Fixture",
     routes: ["/example"],
     baseUrl: "http://example.test",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     access: { kind: "signedIn" },
   };
   /** What the registry holds. Every test starts with the application behind the objects and event places of this file. */
@@ -549,6 +551,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       description: "Fixture",
       routes: ["/projection"],
       baseUrl: "http://projection.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const [account] = await sql<

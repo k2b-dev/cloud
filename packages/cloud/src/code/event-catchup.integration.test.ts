@@ -40,6 +40,7 @@ import { AppEventEnvelopeSchema } from "../contracts/app-events";
 import { installLiveOutbox } from "../events/testing";
 import { bindProcessSync, sql, unbindProcessSync } from "../index";
 import { accounts } from "../services";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const owner = id(1),
@@ -170,7 +171,7 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       VALUES(${box!.id}::uuid,'{}','{}',${"a".repeat(64)}) RETURNING id`;
     const [folder] = await sql<{ id: string }[]>`INSERT INTO mail.folders(short_id,remote_resource_id,stable_key,name,role)
       VALUES('Fld456',${remote!.id}::uuid,'inbox','Inbox','inbox') RETURNING id`;
-    for (const [index, shortId] of ["Msg456", "Msg457"].entries()) {
+    for (const [index, shortId] of ["Msg456", "Msg457", "Msg458"].entries()) {
       const [message] = await sql<
         { id: string }[]
       >`INSERT INTO mail.message_contents(short_id,mailbox_id,internal_date,content_hash,hydration_status)
@@ -261,6 +262,38 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       expect(await runs()).toHaveLength(1);
       await stop();
       stop = undefined;
+
+      // While Mail was built with another protocol version the operation waits. It goes on by itself after the update.
+      const third = await resolve("Msg458");
+      await startCodeEventCatchup(codeId, { operationId: id(73), versionId, events: [third] }, createCodeResourceContext(editor));
+      const running = spyOn(registry, "getApp").mockImplementation(async (appId) => ({
+        id: appId,
+        name: appId,
+        icon: "ti ti-box",
+        description: "Fixture",
+        baseUrl: `http://${appId}.test`,
+        routes: [],
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1,
+      }));
+      lookup.mockResolvedValue(null);
+      try {
+        stop = await startCodeEventCatchupRuntime();
+        await waitUntil(async () => running.mock.calls.some(([appId]) => appId === "mail"));
+        expect((await readCodeEventCatchup(codeId, id(73), createCodeResourceContext(editor))).operation).toMatchObject({
+          status: "running",
+          dispatched: 0,
+          failureCount: 0,
+        });
+      } finally {
+        running.mockRestore();
+        lookup.mockResolvedValue(entry);
+      }
+      await waitUntil(
+        async () => (await readCodeEventCatchup(codeId, id(73), createCodeResourceContext(editor))).operation.status === "completed",
+      );
+      expect(await runs()).toHaveLength(2);
+      await stop();
+      stop = undefined;
       const second = await resolve("Msg457");
       await startCodeEventCatchup(codeId, { operationId: id(72), versionId, events: [second] }, createCodeResourceContext(editor));
       await sql`DELETE FROM auth.access WHERE id=${grant!.id}::uuid`;
@@ -273,7 +306,7 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
         lastError: "The handler's resource access is unavailable.",
       });
       expect((await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation.failureCount).toBeGreaterThan(0);
-      expect(await runs()).toHaveLength(1);
+      expect(await runs()).toHaveLength(2);
       expect(await sql`SELECT * FROM events.app_events`).toHaveLength(0);
       expect(await sql`SELECT * FROM events.app_deliveries`).toHaveLength(0);
     } finally {
@@ -287,5 +320,5 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       if (originalOrigin === undefined) delete process.env.CLOUD_CORE_INTERNAL_ORIGIN;
       else process.env.CLOUD_CORE_INTERNAL_ORIGIN = originalOrigin;
     }
-  }, 20000);
+  }, 45_000);
 });

@@ -14,7 +14,7 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 
 ## Rebuild applications from outside first
 
-**Breaking:** Core works only with applications that were built with the same major version. The
+**Breaking:** Core works only with applications that were built with this release of `@k2b/cloud`. The
 applications that Cloud ships come with the update. Before you update, get a new version of every
 application from outside, which means every application that is not part of Cloud. Ask its author
 for it, or build it yourself.
@@ -33,23 +33,28 @@ The author does this in the source code of the application:
 
 3. Build the application again and publish the new version.
 
-Start the new version together with the new Core. If an application is still missing, its own pages stay
-reachable, but it does not work together with Core and other applications:
+Start the new version together with the new Core. If an application is still missing, the
+application's own pages stay reachable, but it does not work together with Core and other
+applications:
 
 - Its capabilities appear nowhere: not in the capability catalog, search, dashboard widgets, MCP,
   Gustav or `cld`.
-- Calls to it and calls from it get `503` with the code `APP_UPDATE_REQUIRED` and the message that
-  the application must be updated.
-- Events about its objects wait, and so do events for the application itself.
+- Calls to it get `503` with the code `APP_UPDATE_REQUIRED` and the message that the application must
+  be updated. So do calls with its own sign-in, with a mandate or from its workloads.
+- Events about its objects wait, and so do events for the application itself. Cloud cleans up events
+  after 30 days, also the ones that still wait.
+- A Code run that needs the application fails. Cloud tries it again like any other failed run,
+  only as often and as long as the limits for Code allow.
 
 After the update, the administrator sees who is missing under **Administration → Apps**. The list marks
 such an application as a problem and says that it needs a version that was built with this
 release. `cld admin apps list` prints the same sentence below its table.
 
-When the new version of the application starts, everything works again. You do not have to start
+When the new version of the application starts, calls work again. You do not have to start
 Core again. Accounts, permissions, mandates, subscriptions and remembered approvals are still
-there, and nobody has to approve anything again. An event that waited follows within an hour. Cloud
-keeps events for 30 days.
+there, and nobody has to approve anything again. An event that waited follows by itself within an
+hour. A Code run that has used up its attempts does not, so start it again. If catching up on earlier
+events stopped in the meantime, resume it.
 
 ## Change over to one account for each API key
 

@@ -1,8 +1,8 @@
 import type { AppRegistryEntry } from "../contracts/registry";
-import { hasOtherMajorVersion } from "./app-major-version";
+import { hasOtherProtocolVersion } from "./app-protocol-version";
 
 export type RuntimeCompatibilityIssue = {
-  code: "other-major-version" | "invalid-sync-version" | "mixed-sync-generation" | "mixed-sync-version";
+  code: "other-protocol-version" | "invalid-sync-version" | "mixed-sync-generation" | "mixed-sync-version";
   severity: "warn" | "error";
   message: string;
   appIds: string[];
@@ -23,13 +23,13 @@ export const assessRuntimeCompatibility = (apps: readonly AppRegistryEntry[]): R
   const issues: RuntimeCompatibilityIssue[] = [];
   const known: Array<{ id: string; version: string; parsed: ParsedVersion }> = [];
 
-  const otherMajor = apps.filter(hasOtherMajorVersion);
-  if (otherMajor.length > 0) {
+  const otherProtocol = apps.filter(hasOtherProtocolVersion);
+  if (otherProtocol.length > 0) {
     issues.push({
-      code: "other-major-version",
+      code: "other-protocol-version",
       severity: "warn",
-      message: "Built for another major version of Cloud. Install a version of the app that was built with this release.",
-      appIds: otherMajor.map(({ id }) => id),
+      message: "Built for another version of Cloud. Install a version of the app that was built with this release.",
+      appIds: otherProtocol.map(({ id }) => id),
     });
   }
 

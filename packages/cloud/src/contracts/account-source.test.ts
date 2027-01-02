@@ -3,6 +3,7 @@ import { z } from "zod";
 import { capabilityHash, compileCapabilities } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as source from "./account-source";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
@@ -144,6 +145,7 @@ test("registry ignores an account source whose sign-in Action accepts other call
     description: "Directory",
     baseUrl: "http://freeipa:3000",
     routes: ["/app/freeipa"],
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
   };
   const log = spyOn(console, "error").mockImplementation(() => {});

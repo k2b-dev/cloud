@@ -4,6 +4,7 @@ import { z } from "zod";
 import { connectTestNats, natsSuite, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { defineCapabilities } from "../contracts/capabilities";
 import { canUseApp, usableAppIds } from "../services/app-access";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { compileCapabilities } from "./capabilities";
 import { createObservedView } from "./observed-view";
 import { bindProcessSync, processSyncReaders, unbindProcessSync } from "./process-sync";
@@ -66,6 +67,7 @@ natsSuite()("process-local app registry", () => {
       description: "Demo",
       routes: ["/app/demo"],
       baseUrl: "http://demo:3000",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: 3 as const, manifestHash: compiled.manifest.manifestHash },
     };
     const until = async (check: () => Promise<boolean>) => {
@@ -397,6 +399,7 @@ natsSuite()("capability polling", () => {
               description: "Test app",
               routes: [`/app/${id}`],
               baseUrl: `http://${id}:3000`,
+              invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
               capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
             },
           });

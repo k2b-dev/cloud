@@ -12,6 +12,7 @@ import { sql } from "../runtime/clients";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import { auth } from "../server/middleware/auth";
 import { requireInvocation } from "../server/middleware/invocation";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import type { InvocationPrincipalClaims, ResolvedInvocationAuthority } from "../services/identity/invocation-actor";
 import { authorityFromParentInvocation } from "../services/identity/invocation-authority";
 import { type CloudInvocationClaims, signInvocationToken, verifyInvocationToken } from "../services/identity/invocation-token";
@@ -212,6 +213,15 @@ async function fixture(
       dispatchCapability({
         ...params,
         dependencies: {
+          getApp: async (id) => ({
+            id,
+            name: id,
+            icon: "ti ti-box",
+            description: "Fixture",
+            baseUrl: `http://${id}.test`,
+            routes: [],
+            invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+          }),
           getCapability: async () => ({
             appId: "spaces",
             appName: "Spaces",

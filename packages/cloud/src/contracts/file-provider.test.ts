@@ -4,6 +4,7 @@ import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentat
 import previousFilesManifest from "../_internal/fixtures/filesv2-manifest-cloud-v0.29.0.json";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import {
   type CapabilityActionDefinition,
   type CapabilityDefinitions,
@@ -207,6 +208,7 @@ describe("file providers in Core", () => {
     description: "Drive",
     baseUrl: "http://drive:3000",
     routes: ["/app/drive"],
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     capabilities: { protocolVersion: 3, manifestHash },
   });
   let errors: ReturnType<typeof spyOn> | undefined;
@@ -322,6 +324,7 @@ describe("file-provider source name and icon", () => {
       description: "Warehouse",
       baseUrl: "http://warehouse:3000",
       routes: ["/app/warehouse"],
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     };
     const entry = resolveLiveCapabilityRegistryEntry(

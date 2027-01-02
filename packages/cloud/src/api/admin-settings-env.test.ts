@@ -43,7 +43,6 @@ beforeEach(() => {
     {
       instanceId: "gateway-one",
       baseUrl: "http://gateway:3000",
-      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       startedAt: now,
       updatedAt: now,
       tableVersion: 1,
@@ -82,8 +81,8 @@ test.each(["freeipa.admin_groups", "freeipa.groups.base_sync"])("Core %s writes 
   expect(sign).not.toHaveBeenCalled();
 });
 
-test("the settings of an app built for another major version are neither read nor changed", async () => {
-  spyOn(registry, "getApp").mockResolvedValue({
+test("the settings of an app built with another protocol version are neither read nor changed", async () => {
+  const mail = {
     id: "mail",
     name: "Mail",
     description: "",
@@ -91,7 +90,9 @@ test("the settings of an app built for another major version are neither read no
     baseUrl: "http://mail:3000",
     invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION - 1,
     routes: [],
-  });
+  };
+  spyOn(registry, "getApp").mockResolvedValue(mail);
+  spyOn(registry, "listApps").mockResolvedValue([mail]);
   const sign = spyOn(keyRing, "withActiveIdentitySigner").mockRejectedValue(new Error("The app must not be called"));
   const response = await adminSettingsEnvRoutes.request("/mail/mail.example", {
     method: "PUT",
@@ -100,6 +101,10 @@ test("the settings of an app built for another major version are neither read no
   });
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({ code: "APP_UPDATE_REQUIRED" });
+  expect(await (await read()).json()).toMatchObject({
+    needsAttention: true,
+    processes: [{ appId: "core" }, { appId: "mail", status: "unavailable", settings: [] }, { appId: "gateway" }],
+  });
   expect(sign).not.toHaveBeenCalled();
 });
 

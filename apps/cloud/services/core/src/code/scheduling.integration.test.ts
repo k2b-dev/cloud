@@ -13,6 +13,7 @@ import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, CodeCheckedVersionManifest, User } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
@@ -803,6 +804,7 @@ suiteFor(
         description: "Fixture",
         routes: ["/example"],
         baseUrl: "http://example.test",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         access: { kind: "grants" },
       });
       const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue("Fixture");
@@ -1400,6 +1402,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue("Fixture");
@@ -1424,6 +1427,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockImplementation(async () => {
@@ -1462,6 +1466,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
   const accountOf = async (codeId: string) => {
@@ -1550,6 +1555,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockRejectedValue(new Error("offline"));
@@ -1605,6 +1611,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockImplementation(async (_ref, _principal, signal) => {
@@ -1638,6 +1645,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     let shortExpiry = 0;
@@ -1672,6 +1680,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue(null);
@@ -1831,6 +1840,7 @@ export const count = () => produced;
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue(null);

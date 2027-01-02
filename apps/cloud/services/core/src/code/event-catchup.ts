@@ -1,8 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { lazySync, sql } from "@k2b/cloud";
-import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema, ResourceReaderRateLimited } from "@k2b/cloud/capabilities/server";
+import { getApp, lazySync, sql } from "@k2b/cloud";
+import {
+  getCapabilityCatalogApp,
+  hasOtherProtocolVersion,
+  invokeCapabilityWithDataSchema,
+  ResourceReaderRateLimited,
+} from "@k2b/cloud/capabilities/server";
 import { type CodeEventCatchupInput, CodeEventCatchupInputSchema, CodeEventCatchupStatusSchema } from "@k2b/cloud/code";
-import { CAPABILITY_FRAMEWORK_ERROR_CODES, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_FRAMEWORK_ERROR_CODES, CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { ResourceEventBinding } from "@k2b/cloud/services/app-events";
@@ -22,6 +27,16 @@ import { requireCodeVersionApproval } from "./versions";
 type Input = CodeEventCatchupInput & { codeId: string; requestDigest: string; capacityDeadline: number };
 type Item = { key: string; event: Input["events"][number] };
 const key = (codeId: string, operationId: string) => `${codeId}:${operationId}`;
+
+const UPDATE_CHECK_MS = 10_000;
+/** How long to wait before the next try, or `null` if waiting does not help. */
+const waitBeforeRetry = async (error: unknown, place: ResourceEventBinding["place"]): Promise<number | null> => {
+  if (error instanceof ResourceReaderRateLimited) return error.retryAfterMs;
+  // A clear answer, for example that the Code has another active version now. It stays the same after the update.
+  if (error instanceof CodeDataError) return null;
+  const app = await getApp(cloudResourceRefAppId(place)).catch(() => null);
+  return app && hasOtherProtocolVersion(app) ? UPDATE_CHECK_MS : null;
+};
 
 /** Uses the same checkpointed Sync pump as Mail's historical rule runs. It never publishes platform events. */
 export const codeEventCatchupPumpConfig: PumpConfig<Input, number, Item> = {
@@ -134,8 +149,8 @@ export const codeEventCatchupPumpConfig: PumpConfig<Input, number, Item> = {
           return true;
         });
       } catch (error) {
-        if (!(error instanceof ResourceReaderRateLimited)) throw error;
-        const waitMs = error.retryAfterMs;
+        const waitMs = await waitBeforeRetry(error, subscription.resource_binding.place);
+        if (waitMs === null) throw error;
         if (!Number.isFinite(waitMs) || waitMs <= 0 || Date.now() + waitMs >= input.capacityDeadline)
           throw new CodeDataError("CONFLICT", "Catch-up exhausted its reader-check waiting budget; resume the saved snapshot.");
         await delay(waitMs, undefined, { signal });

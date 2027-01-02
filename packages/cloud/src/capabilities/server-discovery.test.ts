@@ -2,12 +2,14 @@ import { expect, spyOn, test } from "bun:test";
 import * as registry from "../_internal/registry";
 import { recentTestApp, recentTestAuthority, recentTestRegistryApp } from "../ai/recent-resources.test-fixture";
 import type { AppRegistryEntry } from "../contracts/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { getCapabilityActionWording, getCapabilityCatalogApp, listCapabilityCatalog } from "./server";
 
 test("server catalog readers hide declared apps without usable authority and preserve legacy readers", async () => {
   let app: AppRegistryEntry = {
     ...recentTestRegistryApp,
     access: { kind: "roles", roles: ["admin"] },
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     capabilities: { protocolVersion: 3, manifestHash: recentTestApp.manifest.manifestHash },
   };
   const spies = [

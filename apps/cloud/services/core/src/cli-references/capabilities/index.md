@@ -31,9 +31,9 @@ cld capabilities action contacts create \
   automation expects a stream record.
 - Treat `VALIDATION_FAILED` details as recoverable input guidance. Refresh the
   catalog after `SCHEMA_MISMATCH`, `CAPABILITY_NOT_FOUND`, or `APP_UNAVAILABLE`.
-- `APP_UPDATE_REQUIRED` means that the application was built with another major
-  version of Cloud. Do not repeat the call. An administrator has to install a version
-  that was built with the same release as Core.
+- `APP_UPDATE_REQUIRED` means that the application has other protocol numbers than
+  Core. Do not repeat the call. An administrator has to install a version of the application
+  that has the same numbers.
 - `refs` are stable app-owned identities. A ref that Cloud can open carries
   `permalink`, an absolute link on the selected profile's server; share it with
   the person. `read`, `query` and `action` also print `links[].href` as

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as calendar from "./calendar-source";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
@@ -133,6 +134,7 @@ test("registry ignores incompatible declarations and logs once per manifest", ()
     description: "Calendar",
     baseUrl: "http://calendar:3000",
     routes: ["/app/calendar"],
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
   };
   const log = spyOn(console, "error").mockImplementation(() => {});

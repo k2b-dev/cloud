@@ -10,6 +10,7 @@ import { APP_REGISTRY_CONFIG, appRegistry, CAPABILITY_REGISTRY_CONFIG, capabilit
 import { validateAppRegistryEntry } from "../src/_internal/registry-validation";
 import { defineCapabilities } from "../src/contracts/capabilities";
 import type { AppRegistryEntry } from "../src/contracts/registry";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../src/services/identity/constants";
 
 if (Bun.argv.includes("--help")) {
   console.log(
@@ -96,6 +97,7 @@ try {
       description: "Benchmark app",
       baseUrl: `http://${id}:3000`,
       routes: [`/app/${id}`],
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
     };
     if (validateAppRegistryEntry(entry)) throw new Error("invalid fixture");

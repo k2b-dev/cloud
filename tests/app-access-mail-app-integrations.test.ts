@@ -3,6 +3,7 @@ import { getSpacesMailIntegrationAvailability } from "../apps/cloud/services/mai
 import * as registry from "../packages/cloud/src/_internal/registry";
 import { type AppRegistryEntry, CapabilityManifestSchema } from "../packages/cloud/src/contracts/index.ts";
 import type { RequestAuthority } from "../packages/cloud/src/server/index.ts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 
 const authority: RequestAuthority = {
   actor: {
@@ -37,6 +38,7 @@ test("mail integration discovery uses request authority and preserves credential
     description: "Catalog fixture",
     routes: [],
     baseUrl: "http://test.invalid",
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     access: { kind: "signedIn" },
   };
   const spies = [

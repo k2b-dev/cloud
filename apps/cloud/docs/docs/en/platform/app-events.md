@@ -25,9 +25,9 @@ when a caller needs an immediate answer or asks another application to do work.
   on that person's behalf. Before every delivery Cloud checks, through the
   reader of the place's Type, that this person may still read the place. An
   event never carries the rights of its publisher or of whoever caused it.
-  If the mandate belongs to a service account that a person created for themselves, the account
-  needs access of its own, and the person must still be able to sign in and have access. An account at rest
-  receives nothing.
+  The answer about who may read a place also counts the service accounts that people created for
+  themselves, as long as the account has access of its own and its person may still sign in and
+  manages the object. Such an account cannot have a mandate, so it gets no events itself.
 - Ordinary application subscriptions receive service events only. An application subscription to a
   resource event stays `blocked` with `resource_events_unsupported`. Applications are not readers of places.
 
@@ -37,7 +37,7 @@ revision, and confirmed mandate. Cloud matches the place and activation cutoff
 before creating a delivery and rechecks the current mandate and place Type
 reader before invoking the workload. A denied read cancels delivery with
 `resource_access_revoked`; an unavailable reader retries. An event also waits while the
-application that answers was built with another major version of Cloud. Waiting spends no attempt. `automation` metadata
+application that answers has other [protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core. Waiting spends no attempt. `automation` metadata
 does not grant authority or install a workload.
 
 Deployed applications are trusted parts of the installation and share the
@@ -538,7 +538,7 @@ when the work fails so the delivery receives a visible retry or failure state.
 
 Subscriptions and event declarations persist while their applications are
 offline. Only a live subscriber's changed manifest can remove its subscription.
-An unreachable subscriber, or one that was built with another major version of Cloud,
+An unreachable subscriber, or one that has other [protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core,
 waits from 30 seconds up to one hour between checks without spending a handler attempt; the 30-day delivery retention bound still
 applies. Connection loss after sending and request timeouts spend an attempt;
 eight failed attempts end the delivery. The framework answers after a 30-second

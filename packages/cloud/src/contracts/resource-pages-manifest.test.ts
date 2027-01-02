@@ -8,6 +8,7 @@ import {
 } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
 const definitions = (pages?: readonly string[]): CapabilityDefinitions => ({
@@ -103,6 +104,7 @@ test("the live registry omits another app's page claims while preserving the Typ
       icon: "ti ti-box",
       baseUrl: "http://demo",
       routes: ["/app/demo"],
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     },
   );

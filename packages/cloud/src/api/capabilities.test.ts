@@ -1573,7 +1573,7 @@ test("Command resolution uses APP_URL and the live owning route without invoking
   expect(invalid.status).toBe(400);
 });
 
-test("a Command link of an app built for another major version names the update", async () => {
+test("a Command link of an app built with another protocol version names the update", async () => {
   const capability = entry();
   const app = buildCapabilityRoutes({
     authenticate,
@@ -2899,7 +2899,7 @@ test("local Core refusal status reaches the SDK independently of transport statu
   }
 });
 
-test("Code gets a code of its own for an app built for another major version", async () => {
+test("Code gets a code of its own for an app built with another protocol version", async () => {
   const claims: runTokens.CodeRunTokenClaims = {
     ver: 1,
     token_use: "code_run",
@@ -2924,19 +2924,22 @@ test("Code gets a code of its own for an app built for another major version", a
     scope: "identity:invoke",
   });
   const token = spyOn(runTokens, "verifyCodeRunToken").mockResolvedValue(claims);
+  const kinds: string[] = [];
   try {
     const route = createCodeRunnerCallRoutes({
       ownOrigins: async () => [],
       host: {
-        withCall: (_call, execute) =>
-          execute({
+        withCall: (call, execute) => {
+          kinds.push(call.kind);
+          return execute({
             mandateId: claims.mandateId,
             mandateRevision: 1,
             ownerAppId: "core",
             withMandateIssueAuthority: async () => {
               throw new Error("No call may be issued");
             },
-          }),
+          });
+        },
       },
       dispatch: {
         getCapability: async () => null,
@@ -2958,6 +2961,8 @@ test("Code gets a code of its own for an app built for another major version", a
       ok: false,
       error: { code: "app_update_required", status: 503 },
     });
+    // A Query has no effect, so the run can be tried again.
+    expect(kinds).toEqual(["query"]);
   } finally {
     token.mockRestore();
     auth.mockRestore();

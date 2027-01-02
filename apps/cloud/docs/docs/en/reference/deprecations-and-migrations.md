@@ -10,7 +10,7 @@ updated: 2027-01-02
 
 # Deprecations and migrations
 
-## Applications and Core come from the same major version
+## Applications must be built with this release
 
 **Breaking:** Rebuild every application with this release of `@k2b/cloud` and set `protocolVersion: 3` in
 its capabilities. See [Capability protocol 3](/en/docs/reference/migrations-platform#capability-protocol-3).

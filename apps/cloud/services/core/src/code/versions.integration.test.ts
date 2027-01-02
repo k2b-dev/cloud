@@ -20,6 +20,7 @@ import {
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
 import { approvalArgsDigest, approvalDecisionHints, approvals, migrateApprovals } from "@k2b/cloud/services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { z } from "zod";
@@ -1351,6 +1352,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       description: "Fixture",
       routes: ["/example"],
       baseUrl: "http://example.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     await sql`INSERT INTO auth.app_access_state(app_id) VALUES('example') ON CONFLICT DO NOTHING`;

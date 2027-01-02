@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { appUpdateRequiredBody, findOtherMajorVersion } from "../_internal/app-major-version";
+import { appUpdateRequiredBody, findOtherProtocolVersion } from "../_internal/app-protocol-version";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { capabilityActionReceiptIssues } from "../_internal/capability-reviews";
 import { getApp, getCapability } from "../_internal/registry";
@@ -303,7 +303,7 @@ export async function dispatchCapabilityStream(
   try {
     const entry = await (dependencies.getCapability ?? getCapability)(grant.appId);
     // The transfer stays open: it goes on once the application has its new version.
-    const outdated = entry ? null : await findOtherMajorVersion([grant.appId], dependencies.getApp ?? getApp);
+    const outdated = entry ? null : await findOtherProtocolVersion([grant.appId], dependencies.getApp ?? getApp);
     if (outdated) {
       const body = appUpdateRequiredBody(outdated, preferredLocale(request.headers));
       await record(503, body.code);

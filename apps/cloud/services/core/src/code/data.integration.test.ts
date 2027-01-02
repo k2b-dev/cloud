@@ -8,6 +8,7 @@ import type { RequestAuthority } from "@k2b/cloud/server";
 import { authorizedId, getEffectivePermission } from "@k2b/cloud/server";
 import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
@@ -1865,6 +1866,7 @@ databaseSuite()("Core Code data and Query authorization", () => {
       description: "Fixture",
       routes: ["/scope-app"],
       baseUrl: "http://scope-app.test",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "grants" },
     });
     try {

@@ -21,6 +21,7 @@ import {
   ResourceActivityEventSchema,
 } from "../contracts/discussions";
 import { typeViewIssues } from "../contracts/resource-types";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { capabilityHash, compileCapabilities, invokeCompiledCapability, validateCapabilityResult } from "./capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "./registry";
 import * as resourcePrincipals from "./resource-principals";
@@ -250,7 +251,11 @@ test("registry retains valid roles and ignores an incompatible role without losi
     resolveLiveCapabilityRegistryEntry(
       "capabilities/inventory",
       { appId: "inventory", manifest },
-      { ...app, capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash } },
+      {
+        ...app,
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+        capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
+      },
     );
   expect(resolve(compiled.manifest)?.manifest.discussions).toEqual(definitions.discussions);
   const { manifestHash: _hash, ...base } = compiled.manifest;

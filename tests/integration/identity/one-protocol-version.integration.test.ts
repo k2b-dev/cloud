@@ -1,11 +1,11 @@
-// Core works only with applications of its own major version. The application here is a real one in a process of its own. It
+// Core works only with applications that have its own protocol versions. The application here is a real one in a process of its own. It
 // starts with the package of this repository, then with the last published package of the release before, and then again with
 // the package of this repository. Core runs all the time.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Hono } from "hono";
 import { z } from "zod";
 import identityInvocationRoutes from "../../../apps/cloud/services/core/src/api/identity-invocation";
@@ -40,7 +40,7 @@ import { serviceAccounts } from "../../../packages/cloud/src/services/service-ac
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
-  const database = await useMigratedDatabase("one_major_version");
+  const database = await useMigratedDatabase("one_protocol_version");
   afterAll(() => database.drop());
 }
 await import("../../../scripts/fixtures/authorization-preload");
@@ -69,7 +69,7 @@ suiteFor(
   "database",
   "valkey",
   "nats",
-)("an application and Core of different major versions", () => {
+)("an application and Core with different protocol versions", () => {
   const folders = { current: "", previous: "" };
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let base = "";
@@ -120,7 +120,10 @@ suiteFor(
       if (started.exitCode !== null) throw new Error(`The application ended:\n${logs}`);
       const entry = await getApp(APP);
       const answers = await fetch(`${base}/api/${APP}/about`).catch(() => null);
-      if (entry?.baseUrl === base && entry.capabilities?.protocolVersion === protocolVersion && answers?.ok) break;
+      const registered = entry?.baseUrl === base && entry.capabilities?.protocolVersion === protocolVersion;
+      // The application and its capabilities are two entries, and the second one can show later.
+      const offers = version === "previous" || (await getCapability(APP))?.endpoint.startsWith(base);
+      if (registered && offers && answers?.ok) break;
       if (Date.now() > deadline) throw new Error(`The application did not start in time:\n${logs}`);
       await Bun.sleep(50);
     }
@@ -181,8 +184,11 @@ suiteFor(
     await cp(join(FIXTURE, "src"), join(folders.current, "src"), { recursive: true });
     await mkdir(join(folders.current, "node_modules/@k2b"), { recursive: true });
     await symlink(CLOUD, join(folders.current, "node_modules/@k2b/cloud"));
-    for (const name of ["hono", "zod", "reflect-metadata"])
-      await symlink(dirname(Bun.resolveSync(`${name}/package.json`, CLOUD)), join(folders.current, "node_modules", name));
+    for (const name of ["hono", "zod", "reflect-metadata"]) {
+      const main = await realpath(Bun.resolveSync(name, CLOUD));
+      const inside = `/node_modules/${name}/`;
+      await symlink(main.slice(0, main.lastIndexOf(inside) + inside.length - 1), join(folders.current, "node_modules", name));
+    }
 
     await sql`CREATE SCHEMA previousapp`.simple();
     await sql`CREATE TABLE previousapp.boxes (id text PRIMARY KEY, title text NOT NULL)`.simple();
@@ -249,7 +255,7 @@ suiteFor(
   const startedBy = async (parentApp: string, targetApp: string) => {
     const { claims, token: parent } = await signInvocationToken({
       targetAppId: parentApp,
-      callingAppId: "core",
+      callingAppId: CALLER,
       operation: "capability.query:box.read",
       schemaHash: null,
       authority: invocationAuthorityFromMandate({
@@ -277,7 +283,7 @@ suiteFor(
       }),
     });
   /** Every way on which a call reaches the application, or comes from it. */
-  const ways: Record<string, () => Promise<Response>> = {
+  const ways: Record<string, () => Response | Promise<Response>> = {
     "a Query over HTTP, as cld sends it": () => post(`/api/capabilities/v1/queries/${APP}/box.read`, { input: { id: "one" } }),
     "a repeated Action": () =>
       post(`/api/capabilities/v1/actions/${APP}/box.rename`, { input: { id: "one", title: "Second name" } }, { "idempotency-key": KEY }),
@@ -304,7 +310,7 @@ suiteFor(
     "the question of another application who may read": () => asks(CALLER),
     "a question from the application itself": () => asks(APP),
   };
-  const CONSUMER = "one-major-version";
+  const CONSUMER = "one-protocol-version";
   const received: string[] = [];
   let forget = () => {};
   beforeAll(() => {
@@ -347,7 +353,7 @@ suiteFor(
   });
   const outdated = async () =>
     assessRuntimeCompatibility(await listApps())
-      .filter((issue) => issue.code === "other-major-version")
+      .filter((issue) => issue.code === "other-protocol-version")
       .flatMap((issue) => issue.appIds);
 
   const works = async () => {
@@ -362,7 +368,7 @@ suiteFor(
   };
 
   let before: Awaited<ReturnType<typeof stored>>;
-  test("with the same major version everything works", async () => {
+  test("with the same protocol versions everything works", async () => {
     const opened = await post(`/api/capabilities/v1/queries/${APP}/box.export`, { input: { id: "one" } });
     stream = z.object({ stream: z.object({ id: z.string() }) }).parse(await opened.json()).stream.id;
     await works();
