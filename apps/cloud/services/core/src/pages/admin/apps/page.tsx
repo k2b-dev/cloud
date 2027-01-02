@@ -309,7 +309,7 @@ export default ssr<AuthContext>(async (c) => {
         const tokens = await serviceAccountCredentials
           .listOverview({
             pagination: { page: 1, perPage: 20 },
-            filter: { serviceAccountKind: "resource_bound", resourceType: "cloud.app", appId: entry.id, resourceId: entry.id },
+            filter: { owner: "object", resourceType: "cloud.app", appId: entry.id, resourceId: entry.id },
           })
           .catch(() => null);
         const people = await keyCreatorNames(keyList ?? []).catch((error: unknown) => {

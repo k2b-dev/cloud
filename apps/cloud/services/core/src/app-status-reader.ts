@@ -9,7 +9,7 @@ import {
   AppStatusSummaryInputSchema,
   type AppStatusWindow,
 } from "@k2b/cloud/contracts";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import { type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import type { z } from "zod";
 
 export type { AppStatusWindow } from "@k2b/cloud/contracts";
@@ -57,8 +57,8 @@ const failureReason = (error: { code: string; status: number }): ProviderFailure
   return "unavailable";
 };
 const admin = (authority: RequestAuthority) => {
-  const user = authority.actor.kind === "user" ? authority.actor.user : authority.actor.delegatedUser;
-  return !!user?.roles.includes("admin") && authority.accessSubject.type === "user" && authority.accessSubject.userId === user.id;
+  const { person } = requestCaller(authority);
+  return !!person?.roles.includes("admin") && authority.accessSubject.type === "user" && authority.accessSubject.userId === person.id;
 };
 
 /** One request-local budget, shared by discovery and every operation of a render. */

@@ -121,6 +121,11 @@ person who owns it. Nobody else finds it, not even with its exact name or ID. On
 administrators, in the [list of keys](/en/docs/identity/service-accounts#see-every-key-and-its-owner)
 and on the record of the person.
 
+Agents and other programs find recipients with the query `core.entities.search`. It gives a
+person the entries that they may see here. A program with all rights of this person
+gets the same entries in the same order, if its sign-in may read. An account with rights of
+its own gets `403`, also one of the organization with shared directory entries.
+
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find

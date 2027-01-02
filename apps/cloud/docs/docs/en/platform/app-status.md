@@ -5,7 +5,7 @@ section: Platform services
 order: 567
 description: Publish administrator-only traffic summaries, failed requests, and offline listing removal through a shared capability role.
 tags: [capabilities, app-status, monitoring]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # App status providers
@@ -194,7 +194,8 @@ failed multi-provider operation can be retried. `forgotten: false` is a failed
 removal from Core's perspective.
 
 Core's administrator-only `DELETE /api/admin/apps/:appId/listing` keeps keys,
-tokens, grants, and subscriptions. It rejects a live app or a rejected registry
+tokens, grants, and subscriptions. A program with all rights of an administrator can use
+it if its sign-in may write; an account with rights of its own gets HTTP 403. It rejects a live app or a rejected registry
 entry at `apps/<appId>` with HTTP 409 and `app_running`. Rejected entries for
 other apps do not block removal. It hides the listing only after every reporting provider
 succeeds. An unavailable provider or failed forget returns HTTP 503 with

@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -188,7 +188,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
   accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
   an account with `owner` can read the activity of the person, which names service
   accounts that the person created or changed. A key with all rights of a person finds in
-  the directory search what that person finds.
+  the [directory search](/en/docs/identity/authorization#discover-principals-safely) what that
+  person finds.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
