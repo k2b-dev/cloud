@@ -68,7 +68,7 @@ Cloud administrators without those rights use only the separate, read-only
 administration source reader for approval review. Administration alone never
 permits source reads through the ordinary APIs or CLI.
 
-There are no reader shares by default. Service accounts of kind `code` cannot
+There are no reader shares by default. The service accounts of Code cannot
 use the Code management Queries, including Queries about their own Code.
 A credential's scopes still limit reads and writes.
 

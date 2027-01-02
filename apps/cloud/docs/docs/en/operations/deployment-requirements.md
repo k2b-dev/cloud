@@ -27,6 +27,11 @@ A standalone application can have additional requirements declared by its
 author. Check the documentation and configuration shipped with the exact
 release you deploy.
 
+Some notes on this page say that an older application or an older Core keeps
+working. This holds only while both have the same
+[protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers).
+Otherwise Core does not work with the application until its new version runs.
+
 The production files are in the repository's `apps/cloud/deploy` folder. Run the
 `docker compose -f compose.prod.yml` commands on this page there or in your own
 copy of that folder.

@@ -288,9 +288,7 @@ The `readable` boolean is an availability claim, not a reference to a person
 Query: Core validates the full manifest first, then retains this fact when
 person catalogs hide the generated Query. `CapabilityCatalogSchema` reads
 that person projection; `CapabilityManifestSchema` reads a full manifest.
-The Query entry itself carries `appOnly: true`, so older readers drop that
-entry. Older Core keeps the Type and its ordinary reader while ignoring the
-new top-level facts. Upgrade Core before deploying providers using this role.
+The Query entry itself carries `appOnly: true`.
 
 Provider tests can run `typeViewIssues(manifest, localTypeId)` and
 `discussionsIssues(manifest)`. Use `assertResourceView(result,

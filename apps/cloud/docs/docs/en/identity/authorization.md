@@ -1048,8 +1048,8 @@ caller's own scope and tie its requests to the `signal` you pass. The service
 still checks every grant change.
 
 In the v1 dialog, **Service accounts** lists only the accounts that Code of an object or an
-app runs as, with the kind `code`. In both dialogs, the account of an object
-(`resource_bound`) is called "Service account". If your page shows the accounts of this
+app runs as (`serviceAccountOwner` is `code`). In both dialogs, the account of an object
+(`object`) is called "Service account". If your page shows the accounts of this
 object in a section of its own, leave them out of the entries that you pass, and keep those of
 other objects. The dialog offers Manage for the account of an object only if its entry has Manage
 now; an account of this object gets Manage in the section

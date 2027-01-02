@@ -128,7 +128,8 @@ Core or another application manages, and for an account that a person owns.
 A person can create service accounts for their own programs. The person chooses the
 access once, and it never changes:
 
-- **`own`:** the account reaches only what the person adds it to. The next section,
+- **`own`:** the account reaches only what the person adds it to, and it can read what
+  is public. The next section,
   [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
   says what your application does for it. The person can also
   [let it use their AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
@@ -717,7 +718,7 @@ The former name in these entries can only be read in the backup.
 
 ## Code accounts
 
-The `code` kind is reserved for Code owned by a resource or an application.
+Core creates a service account for each Code of a resource or an application.
 It is a separate principal: it uses access granted to that exact account, and
 it can read what is public. A public entry gives it `read` at most, also when
 the entry allows more. Group and all-signed-in entries never grant it access.

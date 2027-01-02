@@ -336,9 +336,8 @@ that reads it. Every reader in
   exist and match the contract is checked by `fileProviderIssues`; see
   [File providers](/en/docs/platform/file-providers#understand-compatibility).
 - Optional top-level `resourcePages` contains `{ type: "localId", path }`
-  entries. Older releases ignore it and retain the Types and readers. Newer
-  readers omit invalid entries and pages whose Type or reader is unavailable;
-  Core also omits pages outside the app's registered prefixes.
+  entries. Core omits invalid entries and pages whose Type or reader is unavailable;
+  it also omits pages outside the app's registered prefixes.
 - Core ignores presentation fields it does not know and skips translations of
   left-out entries; the remaining translations still apply.
 - A manifest with a different `protocolVersion` is not read at all

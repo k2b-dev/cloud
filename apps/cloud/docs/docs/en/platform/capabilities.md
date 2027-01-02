@@ -354,9 +354,8 @@ item Type and compatible Queries. See
 for schemas, semantics, startup checks, and provider tests.
 
 Cloud generates app-only reader checks from `access.readable`. Their Query
-entries carry `appOnly: true`; older readers omit them, and person catalogs
-hide them. New Type facts live in top-level `resourceTypes` metadata so older
-readers keep the Type and ordinary reader. Calling applications declare
+entries carry `appOnly: true`, and person catalogs hide them. The facts about a
+Type live in top-level `resourceTypes` metadata. Calling applications declare
 `platformPermissions: ["resources:readers"]`; admission, workload credentials,
 and limits are described in
 [App-to-app reader checks](/en/docs/platform/app-to-app-queries).
@@ -1113,11 +1112,6 @@ The old `approval`, `CapabilityActionReview`, and
 `presentation.sentences` contracts are deprecated and will be removed with the
 next major release. Existing applications keep working in this release.
 
-Upgrade **Core and every application that calls Actions** (at least Assistant
-and Capabilities) before an application returns new reviews or receipts. An
-older Core can discover the Action through its derived `approval`, but older
-Core and caller versions reject these new result shapes.
-
 Choose the widest reach of a silent Action:
 
 | Policy | Meaning |
@@ -1371,8 +1365,7 @@ outcome; declaring it does not itself run a reconciliation or retry.
 Manifests publish policies in an optional top-level `policies` map keyed by
 Action local ID, with sorted keys. Action entries carry derived approval:
 `silent` becomes `rememberable`, `ask` omits `approval`, and both advertise
-`review: true`. A manifest without policies keeps its earlier hash. Older
-readers ignore the new top-level map and keep discovering every Action.
+`review: true`. A manifest without policies keeps its earlier hash.
 
 This release drops an Action whose policy is unreadable, disagrees with its
 derived approval or review flag, or declares silent destructive/open-world

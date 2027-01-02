@@ -234,7 +234,7 @@ from `@k2b/cloud/services`, bind one entry to `ownerAppId: "runner"`,
 `workloadType: "code.version"`, and the immutable version ID in `workloadId`.
 Core creates and confirms it atomically when switching on the version after
 current policy and approval checks. Its `policy` is `null`; the subject is the
-personal owner or the object's or application's service account of kind `code`.
+personal owner, or the service account of the Code of an object or application.
 Personal Code activation requires the owner's browser session. Code entries use
 Core's activation lifecycle rather than the self-service creation or remote
 app-owned lifecycle routes.
