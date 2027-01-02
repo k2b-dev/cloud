@@ -129,7 +129,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
                           {entry.text}
                         </span>
                       </div>
-                      <Show when={entry.maySend}>
+                      <Show when={entry.mayEdit}>
                         <Deed slot="edit" icon="pencil" label={t().edit} about={about} onClick={() => props.onEdit(entry)} />
                       </Show>
                       <Show when={entry.mayRemove}>

@@ -100,6 +100,7 @@ test.each([
       state: "failed",
       createdAt: "2026-11-18T12:00:00.000Z",
       authorIsViewer: false,
+      mayEdit: true,
       maySend: true,
       mayRemove: true,
       error: "dispatch_failed",

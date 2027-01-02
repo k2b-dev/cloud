@@ -119,12 +119,14 @@ export const listQueuedMessages = async (
       author_user_id: string | null;
       created_at: Date;
       send_requested_at: Date | null;
+      may_edit: boolean;
       may_send: boolean;
       may_remove: boolean;
     }[]
   >`
     SELECT queued.id, queued.content, queued.error, queued.status, queued.origin, queued.author_user_id, queued.created_at,
-      queued.send_requested_at, ${rights?.maySend ?? sql`FALSE`} AS may_send, ${rights?.mayRemove ?? sql`FALSE`} AS may_remove
+      queued.send_requested_at, ${rights?.mayEdit ?? sql`FALSE`} AS may_edit, ${rights?.maySend ?? sql`FALSE`} AS may_send,
+      ${rights?.mayRemove ?? sql`FALSE`} AS may_remove
     FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
     WHERE chat.id = ${conversationId}::uuid
       AND (queued.status = 'pending' OR (queued.status = 'failed' AND queued.automation_source IS NULL)) ORDER BY queued.position`;
@@ -144,6 +146,7 @@ export const listQueuedMessages = async (
       state: row.send_requested_at ? "sending" : error ? "failed" : "pending",
       createdAt: new Date(row.created_at).toISOString(),
       authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
+      mayEdit: row.may_edit,
       maySend: row.may_send,
       mayRemove: row.may_remove,
       failed: Boolean(error),
@@ -381,7 +384,7 @@ export const takeBackQueuedMessage = async (input: {
     const [row] = await tx<{ content: StoredAiDraftContentPart[]; origin: AiStoredMessageOrigin }[]>`
       SELECT queued.content, queued.origin FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
       WHERE queued.id = ${input.id}::uuid AND chat.id = ${input.conversationId}::uuid AND queued.status IN ('pending', 'failed')
-        AND ${queuedMessageRightsSql(input.authority).maySend} FOR UPDATE OF queued`;
+        AND ${queuedMessageRightsSql(input.authority).mayEdit} FOR UPDATE OF queued`;
     if (!row) return null;
     const stored = readAiDraftContent(row.content);
     const content: AiDraftContentPart[] =

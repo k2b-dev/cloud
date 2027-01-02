@@ -32,7 +32,7 @@ const view = () => ({
   total: waiting() ? 1 : 0,
   onlyHere: null,
 });
-const entries = () => (queued() ? [{ id: "q1", text: "Und die Kosten für Strom", origin: { kind: "person", id: "u1", name: "Lena Vogt" }, state: "pending", authorIsViewer: true, maySend: true, mayRemove: true }] : []);
+const entries = () => (queued() ? [{ id: "q1", text: "Und die Kosten für Strom", origin: { kind: "person", id: "u1", name: "Lena Vogt" }, state: "pending", authorIsViewer: true, mayEdit: true, maySend: true, mayRemove: true }] : []);
 const queue = (layout, end) => (
   <AssistantQueue entries={entries()} layout={layout} sendingId={null} failedIds={new Set()} busy={false} onSendNow={() => {}} onEdit={() => {}} onRemove={() => {}} end={end} />
 );

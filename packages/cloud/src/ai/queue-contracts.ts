@@ -46,6 +46,8 @@ export const AiQueuedMessageSchema = /* @__PURE__ */ (() =>
     state: z.enum(["pending", "sending", "failed"]),
     createdAt: z.iso.datetime(),
     authorIsViewer: z.boolean(),
+    /** Whether the viewer may edit the entry, which takes it back into their draft. Only what a person wrote, or a program for them. */
+    mayEdit: z.boolean(),
     /** Whether the viewer may send the entry now or try it again. Everybody else gets a refusal. */
     maySend: z.boolean(),
     /** Whether the viewer may remove the entry: the person whose message it is, and whoever manages the agent. */

@@ -98,7 +98,8 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
     const params = c.req.valid("param");
     const conversationId = await chatId(params.conversationId);
     try {
-      if (await isQueuedMessageOfOthers({ asker: authority, conversationId, id: params.messageId })) return refuseQueuedMessage(c);
+      if (await isQueuedMessageOfOthers({ asker: authority, conversationId, id: params.messageId }, "mayEdit"))
+        return refuseQueuedMessage(c);
       const returned = await takeBackQueuedMessage({ authority, conversationId, id: params.messageId });
       if (!returned) return respond(c, fail(err.notFound("Queued message")));
       wakeAiMessageQueue(conversationId);

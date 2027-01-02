@@ -8,6 +8,7 @@ import { createTestAppSession, createTestSession } from "../services/session/ses
 import { defaultAgentId, prepareAgents } from "./agents/agents.test-fixture";
 import { inBrowser } from "./agents/chat-access.test-fixture";
 import { enqueueChatMessage, type QueuedChatSubmission } from "./message-queue";
+import type { QueuedMessageRights } from "./queued-message-rights";
 import { aiRoutes } from "./routes";
 import { aiConversations } from "./store";
 
@@ -91,10 +92,10 @@ suiteFor(
   const waits = async (id: string) =>
     (await sql`SELECT 1 FROM ai.queued_messages WHERE id = ${id}::uuid AND status = 'pending' AND content::text LIKE '%Quote for linen%'`)
       .length === 1;
-  const listed = async (who: string) => {
-    const response = await aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers: headers[who] });
+  const listed = async (who: string, chatId = chat.shortId) => {
+    const response = await aiRoutes.request(`/conversations/${chatId}/queue`, { headers: headers[who] });
     expect(response.status).toBe(200);
-    return (await response.json()) as { id: string; maySend: boolean; mayRemove: boolean }[];
+    return (await response.json()) as ({ id: string } & QueuedMessageRights)[];
   };
   const clear = () => sql`DELETE FROM ai.queued_messages WHERE conversation_id = ${chat.id}::uuid`;
 
@@ -151,6 +152,7 @@ suiteFor(
 
   test("what a program wrote for a person comes back into their draft, and the queue does not hold it any more", async () => {
     for (const [name, origin] of Object.entries(ORIGINS)) {
+      if (name === "of Code") continue;
       const own = await aiConversations.createConversation({ asker: await inBrowser(people.ben) });
       const id = await queue(origin(), own.id);
       const back = await act("ben", "take back", id, own.shortId);
@@ -165,26 +167,48 @@ suiteFor(
   test("the list says to each viewer what the routes let them do", async () => {
     for (const [name, origin] of Object.entries(ORIGINS)) {
       await queue(origin());
-      const rights = async (who: string) => (await listed(who)).map(({ maySend, mayRemove }) => ({ maySend, mayRemove }));
+      const rights = async (who: string) => (await listed(who)).map(({ mayEdit, maySend, mayRemove }) => ({ mayEdit, maySend, mayRemove }));
       const own = name !== "of Code";
       expect({ name, ben: await rights("ben"), clara: await rights("clara"), anna: await rights("anna") }).toEqual({
         name,
-        ben: [{ maySend: own, mayRemove: own }],
-        clara: [{ maySend: false, mayRemove: false }],
-        anna: [{ maySend: false, mayRemove: true }],
+        ben: [{ mayEdit: own, maySend: own, mayRemove: own }],
+        clara: [{ mayEdit: false, maySend: false, mayRemove: false }],
+        anna: [{ mayEdit: false, maySend: false, mayRemove: true }],
       });
       await clear();
     }
   });
 
-  test("in the chat of one person a message of Code is theirs", async () => {
+  test("in the chat of one person, the page and every route agree on each message, and what Code wrote never becomes their words", async () => {
     const own = await aiConversations.createConversation({ asker: await inBrowser(people.ben) });
-    for (const action of ["send now", "remove"] as const) {
-      const id = await queue(ORIGINS["of Code"]!(), own.id);
-      expect({ action, status: (await act("ben", action, id, own.shortId)).status }).toEqual({ action, status: 200 });
-      await sql`DELETE FROM ai.queued_messages WHERE conversation_id = ${own.id}::uuid`;
+    const clearOwn = () => sql`DELETE FROM ai.queued_messages WHERE conversation_id = ${own.id}::uuid`;
+    for (const [name, origin] of Object.entries(ORIGINS)) {
+      const words = name !== "of Code";
+      const expected: Record<Exclude<Action, "edit">, number> = {
+        "take back": words ? 200 : 403,
+        // Only what a person wrote can wait after a failure, and this is what the route tries again.
+        "try again": name === "written by Ben" ? 200 : 404,
+        "send now": 200,
+        remove: 200,
+      };
+      for (const [action, status] of Object.entries(expected) as [Action, number][]) {
+        const id = await queue(origin(), own.id);
+        const [listedEntry] = await listed("ben", own.shortId);
+        const { mayEdit, maySend, mayRemove } = listedEntry!;
+        expect({ name, mayEdit, maySend, mayRemove }).toEqual({ name, mayEdit: words, maySend: true, mayRemove: true });
+        expect({ name, action, status: (await act("ben", action, id, own.shortId)).status }).toEqual({ name, action, status });
+        if (status === 403) expect(await waits(id)).toBe(true);
+        await clearOwn();
+      }
     }
-  });
+    // Code keeps its words also on the way that changes them in place.
+    const id = await queue(ORIGINS["of Code"]!(), own.id);
+    expect((await act("ben", "edit", id, own.shortId)).status).toBe(403);
+    expect(await waits(id)).toBe(true);
+    const draft = await aiRoutes.request(`/conversations/${own.shortId}/draft`, { headers: headers.ben });
+    expect(await draft.text()).not.toContain("Another text");
+    await clearOwn();
+  }, 60_000);
 
   test("somebody who loses Manage while the removal waits for the chat removes nothing", async () => {
     const id = await queue(ofBen());

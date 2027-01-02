@@ -98,9 +98,10 @@ one person, also in a shared chat:
   their own, and it waits until the answer is there. Everybody can stop the answer.
 - **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
   it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
-  message, and so can whoever manages the agent. A message of Code belongs to nobody in the chat of a
-  team agent, so only whoever manages the agent can remove it. Everybody else gets `403` with the code
-  `queued_message_of_others`.
+  message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can
+  change it or take it back. In the chat of one person they can still send it now or remove it. In the
+  chat of a team agent only whoever manages the agent can remove it. Every other try gets `403` with
+  the code `queued_message_of_others`.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
   chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
@@ -358,18 +359,19 @@ The owner-authorized queue API provides:
   `id`, `text`, `content`, `origin`, `state`, `createdAt`, and `authorIsViewer`,
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
-  reads `failed`). `maySend` says whether the caller can change this entry, take it
-  back, or send it now, and `mayRemove` whether they can remove it. Offer only what
-  these two allow. `AiQueuedMessageSchema` parses all of these fields.
+  reads `failed`). `mayEdit` says whether the caller can take this entry back to
+  change it, `maySend` whether they can send it now, and `mayRemove` whether they can
+  remove it. Offer only what these three allow. `AiQueuedMessageSchema` parses all of
+  these fields.
   Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
   message as the part `upload`. Without it, the part is `file` with a path that is
   not in the chat yet, for pages from before this part existed.
   The display states are `pending`, `sending`, and `failed`; storage keeps its
   existing `pending`, `failed`, `submitted`, and `cancelled` statuses.
 - `PATCH /conversations/:id/queue/:messageId` with `{ text }`: edit the person's
-  own queued text while retaining attachments and resource references. Automation
-  and other-chat entries cannot be edited in place, because they name who wrote
-  them. Take them back instead.
+  own queued text while retaining attachments and resource references. What a
+  program wrote cannot be edited in place, because the entry names it as the writer.
+  Take it back instead, if `mayEdit` allows it.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
 - `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch.
 

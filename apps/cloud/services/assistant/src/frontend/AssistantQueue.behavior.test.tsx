@@ -23,6 +23,7 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
     maySend: true,
     mayRemove: true,
   },
@@ -32,6 +33,7 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a1", name: "Morgen-Briefing", href: "/app/code/a1" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: false,
     maySend: true,
     mayRemove: true,
   },
@@ -41,6 +43,7 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "chat", id: "c1", name: "Messe Köln" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: true,
     maySend: true,
     mayRemove: true,
   },
@@ -50,6 +53,7 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
     maySend: true,
     mayRemove: true,
   },
@@ -95,7 +99,13 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 test("the list keeps the order of arrival and gives every entry its buttons in fixed places", () => {
   const { rows, labels, calls } = mount();
   expect(rows().map((row) => row.dataset.entry)).toEqual(["q1", "q2", "q3", "q4"]);
-  expect(rows().map(labels)).toEqual(ENTRIES.map(() => ["Bearbeiten", "Entfernen", "Jetzt senden"]));
+  // What Code wrote is nobody's own, so its place for the edit button stays, empty and without a tab stop.
+  expect(rows().map(labels)).toEqual([
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
+    ["slot", "Entfernen", "Jetzt senden"],
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
+  ]);
   // No reordering: nothing to drag, nothing to move up or down.
   expect(rows().some((row) => row.querySelector("[draggable], [aria-roledescription]"))).toBe(false);
 
@@ -107,13 +117,14 @@ test("the list keeps the order of arrival and gives every entry its buttons in f
 });
 
 test("an entry offers only what the server lets this person do, and the other places stay, empty and without a tab stop", () => {
-  const [own, ofCode] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry];
+  const [own, ofCode, ofProgram] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry, AssistantQueueEntry];
   const { rows, labels } = mount({
     entries: [
-      { ...own, authorIsViewer: false, maySend: false, mayRemove: false },
-      { ...own, id: "managed", authorIsViewer: false, maySend: false },
+      { ...own, authorIsViewer: false, mayEdit: false, maySend: false, mayRemove: false },
+      { ...own, id: "managed", authorIsViewer: false, mayEdit: false, maySend: false },
+      { ...ofProgram, state: "failed", error: "project_file_gone" },
+      { ...ofProgram, id: "of others", state: "failed", error: "project_file_gone", mayEdit: false, maySend: false },
       { ...ofCode, state: "failed", error: "project_file_gone" },
-      { ...ofCode, id: "of others", state: "failed", error: "project_file_gone", maySend: false },
     ],
   });
   expect(rows().map(labels)).toEqual([
@@ -121,6 +132,7 @@ test("an entry offers only what the server lets this person do, and the other pl
     ["slot", "Entfernen", "slot"],
     ["Bearbeiten", "Entfernen", "Erneut senden"],
     ["slot", "Entfernen", "slot"],
+    ["slot", "Entfernen", "Erneut senden"],
   ]);
   for (const slot of rows().flatMap((row) => [...row.querySelectorAll(".assistant-queue__slot")]))
     expect(slot.matches("button, [tabindex]")).toBe(false);
@@ -130,16 +142,17 @@ test("the box of the page offers only what the server lets this person do", () =
   const dom = createDomTestHarness();
   cleanup.push(dom.cleanup);
   const calls: string[] = [];
-  const [own, ofCode] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry];
+  const [own, ofCode, ofProgram] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry, AssistantQueueEntry];
   cleanup.push(
     render(
       () => (
         <LocaleProvider locale="de">
           <AssistantQueueBoxV2
             entries={[
-              { ...own, authorIsViewer: false, maySend: false, mayRemove: false },
-              { ...own, id: "managed", authorIsViewer: false, maySend: false },
-              { ...ofCode, state: "failed", error: "project_file_gone" },
+              { ...own, authorIsViewer: false, mayEdit: false, maySend: false, mayRemove: false },
+              { ...own, id: "managed", authorIsViewer: false, mayEdit: false, maySend: false },
+              { ...ofProgram, state: "failed", error: "project_file_gone" },
+              ofCode,
             ]}
             sendingId={null}
             failedIds={new Set()}
@@ -155,16 +168,16 @@ test("the box of the page offers only what the server lets this person do", () =
   );
   dom.root.querySelector<HTMLButtonElement>(".gq-head")!.click();
   const deeds = [...dom.root.querySelectorAll(".gq-item")].map((row) => [...row.querySelectorAll<HTMLButtonElement>(".gq-deed")]);
-  expect(deeds.map((row) => row.length)).toEqual([0, 1, 3]);
+  expect(deeds.map((row) => row.length)).toEqual([0, 1, 3, 2]);
   for (const deed of deeds.flat()) deed.click();
-  expect(calls).toEqual(["remove:managed", "edit:q2", "remove:q2", "send:q2"]);
+  expect(calls).toEqual(["remove:managed", "edit:q3", "remove:q3", "send:q3", "remove:q2", "send:q2"]);
 });
 
 test("every button is named by aria-label and none shows a word such as Send now", () => {
   for (const locale of ["de", "en"]) {
     const { dom } = mount({}, locale);
     const buttons = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".assistant-queue__actions button"));
-    expect(buttons.length).toBe(12);
+    expect(buttons.length).toBe(11);
     for (const button of buttons) {
       expect(button.getAttribute("aria-label")?.length).toBeGreaterThan(0);
       expect(button.textContent?.trim()).toBe("");
@@ -215,7 +228,7 @@ test("Send now shows a ring in its place and locks every other button until Clou
   const { rows, labels, setSendingId, dom } = mount();
   setSendingId("q2");
   const sending = rows()[1]!;
-  expect(labels(sending)).toEqual(["Bearbeiten", "Entfernen", "ring"]);
+  expect(labels(sending)).toEqual(["slot", "Entfernen", "ring"]);
   expect(sending.querySelector('[role="status"]')!.getAttribute("aria-label")).toBe("Wird gesendet …");
   expect(sending.querySelector(".assistant-queue__actions")!.hasAttribute("data-pinned")).toBe(true);
   expect(

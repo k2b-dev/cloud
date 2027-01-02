@@ -14,6 +14,7 @@ export type AssistantQueueEntry = {
   origin: AssistantQueueOrigin;
   state: "pending" | "sending" | "failed";
   authorIsViewer: boolean;
+  mayEdit: boolean;
   maySend: boolean;
   mayRemove: boolean;
   error?: string | null;
@@ -251,7 +252,7 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                 <Main entry={entry} />
                 <StateWord entry={entry} />
                 <span class="assistant-queue__actions k2b-progressive-action" data-pinned={stateOf(entry) === "sending" ? "" : undefined}>
-                  <Show when={entry.maySend} fallback={<span class="assistant-queue__slot" />}>
+                  <Show when={entry.mayEdit} fallback={<span class="assistant-queue__slot" />}>
                     <IconButton size="sm" label={t().edit} disabled={locked()} onClick={() => props.onEdit(entry)}>
                       <i class="ti ti-pencil" aria-hidden="true" />
                     </IconButton>

@@ -22,6 +22,7 @@ const own: AssistantQueueEntry = {
   origin: { kind: "person", id: "u1", name: "Lena Vogt" },
   state: "pending",
   authorIsViewer: true,
+  mayEdit: true,
   maySend: true,
   mayRemove: true,
 };
@@ -31,6 +32,7 @@ const automation: AssistantQueueEntry = {
   origin: { kind: "automation", id: "a1", name: "Morgen-Briefing" },
   state: "pending",
   authorIsViewer: false,
+  mayEdit: false,
   maySend: true,
   mayRemove: true,
 };
