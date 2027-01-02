@@ -329,8 +329,9 @@ suiteFor(
     // The status and the models answer `200` also when Anna cannot use the model. Then `unavailable` follows the ID.
     const usable = `{"class":"balanced","variantId":"${MODEL}"}`;
     // `refused`: only a person gets in. `own`: every account gets in and sees what is its own or the same for everybody.
+    // `outdated`: a program that saves a draft is an old one. It hears that before anybody looks for the chat.
     // Anna herself succeeds on every way, and the last entry is what she finds there and the account must not.
-    type Way = [account: "refused" | "own", method: string, path: string, body?: unknown, shows?: string];
+    type Way = [account: "refused" | "outdated" | "own", method: string, path: string, body?: unknown, shows?: string];
     const ways: Way[] = [
       ["refused", "GET", "/me"],
       ["refused", "GET", "/me/service-accounts"],
@@ -345,7 +346,8 @@ suiteFor(
       ["refused", "GET", "/ai/conversations/page", undefined, SECRET],
       ["refused", "GET", `/ai/conversations/${chatId}`, undefined, SECRET],
       ["refused", "GET", `/ai/conversations/${chatId}/timeline`],
-      ["refused", "PUT", `/ai/conversations/${chatId}/draft`, draft(revision), SECRET],
+      ["refused", "GET", `/ai/conversations/${chatId}/draft`, undefined, SECRET],
+      ["outdated", "PUT", `/ai/conversations/${chatId}/draft`, draft(revision), SECRET],
       ["refused", "GET", `/ai/conversations/${chatId}/files`, undefined, "recipe.md"],
       ["refused", "GET", `/ai/conversations/${chatId}/files/content?path=/recipe.md`, undefined, SECRET],
       ["refused", "PUT", `/ai/conversations/${chatId}/files/content`, { path: "/recipe.md", content: "Overwritten" }],
@@ -375,7 +377,8 @@ suiteFor(
     for (const [index, way] of ways.entries()) {
       const [account, method, path, , shows] = way;
       const [name, before, after] = [`${method} ${path}`, alone[index]!, afterwards[index]!];
-      expect(before.status, name).toBe(account === "refused" ? 403 : 200);
+      expect(before.status, name).toBe({ refused: 403, outdated: 409, own: 200 }[account]);
+      if (account === "outdated") expect(JSON.parse(before.text), name).toMatchObject({ code: "client_outdated" });
       expect({ ...after, text: times(after.text) }, name).toEqual({ ...before, text: times(before.text) });
       for (const hidden of [SECRET, ...(shows ? [shows] : [])]) expect(after.text, name).not.toContain(hidden);
       // The way works and leads to what it names, so a refusal is one of the account.
