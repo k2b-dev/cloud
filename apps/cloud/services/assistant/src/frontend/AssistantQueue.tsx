@@ -159,18 +159,21 @@ export default function AssistantQueue(props: AssistantQueueProps) {
   /** An entry Cloud could not start and restarts by itself is no failure of the person's: it waits, quietly. */
   const retrying = (entry: AssistantQueueEntry) =>
     stateOf(entry) === "failed" && entry.error === "dispatch_failed" && entry.retrying === true;
-  /** The row keeps one short word; a longer explanation stays in the tooltip and for screen readers. */
+  /**
+   * The row keeps one short word; a longer explanation stays in the tooltip and for screen readers. An explanation that says
+   * what to do stands only where the viewer can do it.
+   */
   const stateWords = (entry: AssistantQueueEntry): { short: string; long?: string } => {
     const refusal = senderRefusal(entry.error);
     return stateOf(entry) === "sending"
       ? { short: t().sending }
       : retrying(entry)
         ? { short: t().retrying, long: t().dispatchRetrying }
-        : entry.error === "dispatch_failed"
+        : entry.error === "dispatch_failed" && entry.maySend
           ? { short: t().notSent, long: t().dispatchFailed }
-          : entry.error === "project_file_gone"
+          : entry.error === "project_file_gone" && entry.mayEdit
             ? { short: t().notSent, long: t().projectFileGone }
-            : refusal
+            : refusal && entry.mayEdit
               ? { short: t().notSent, long: t()[refusal] }
               : { short: t().notSent };
   };

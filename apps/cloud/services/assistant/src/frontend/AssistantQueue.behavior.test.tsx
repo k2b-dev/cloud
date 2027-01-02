@@ -236,6 +236,57 @@ test("Send now shows a ring in its place and locks every other button until Clou
   ).toBe(true);
 });
 
+for (const [locale, notSent, remove, about] of [
+  ["de", "Nicht gesendet", "Entfernen", "Dein Konto"],
+  ["en", "Not sent", "Remove", "your account"],
+] as const)
+  for (const mayRemove of [false, true])
+    test(`whoever may not edit a message whose sender was refused reads only that it was not sent (${locale}, ${mayRemove ? "may" : "may not"} remove it)`, () => {
+      // `maySend` holds here, so only the refusal itself keeps the send button away.
+      const refused: AssistantQueueEntry = {
+        ...ENTRIES[0]!,
+        origin: { kind: "person", id: "u2", name: "Ben Vogt" },
+        state: "failed",
+        error: "sender_blocked",
+        authorIsViewer: false,
+        mayEdit: false,
+        maySend: true,
+        mayRemove,
+      };
+      const line = mount({ entries: [refused] }, locale);
+      expect(line.labels(line.rows()[0]!)).toEqual(["slot", mayRemove ? remove : "slot", "slot"]);
+      expect([...line.dom.root.querySelectorAll(".assistant-queue__state")].map((state) => state.textContent)).toEqual([notSent, notSent]);
+      expect(line.dom.root.innerHTML).not.toContain(about);
+
+      const dom = createDomTestHarness();
+      cleanup.push(dom.cleanup);
+      const nothing = () => undefined;
+      cleanup.push(
+        render(
+          () => (
+            <LocaleProvider locale={locale}>
+              <AssistantQueueBoxV2
+                entries={[refused]}
+                sendingId={null}
+                failedIds={new Set()}
+                busy={false}
+                onSendNow={nothing}
+                onEdit={nothing}
+                onRemove={nothing}
+              />
+            </LocaleProvider>
+          ),
+          dom.root,
+        ),
+      );
+      const head = dom.root.querySelector<HTMLButtonElement>(".gq-head")!;
+      expect(head.querySelector(".gq-sign")!.getAttribute("title")).toBe(notSent);
+      head.click();
+      expect([...dom.root.querySelectorAll(".gq-reason")].map((reason) => reason.textContent)).toEqual([notSent]);
+      expect([...dom.root.querySelectorAll(".gq-deed")].map((deed) => deed.getAttribute("aria-label"))).toEqual(mayRemove ? [remove] : []);
+      expect(dom.root.innerHTML).not.toContain(about);
+    });
+
 test("an entry that was not sent says so in the list and in the row, and its send sign reads Send again", () => {
   const { rows, labels, setFailedIds, dom } = mount();
   setFailedIds(new Set(["q1"]));

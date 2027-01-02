@@ -60,13 +60,13 @@ suiteFor(
 )("a message is sent once, and no text is lost", () => {
   useRegisteredTestApp("core", { kind: "signedIn" });
   const agents = prepareAgents();
-  const people = {} as Record<"anna" | "ben" | "leaving", { id: string; token: string }>;
+  const people = {} as Record<"anna" | "ben" | "clara" | "leaving", { id: string; token: string }>;
   let settingsSpy: { mockRestore(): void };
   let chat: Chat;
 
   beforeAll(async () => {
     await platformSettings.set("security.rate_limit_per_second", 100_000);
-    for (const name of ["anna", "ben"] as const) {
+    for (const name of ["anna", "ben", "clara"] as const) {
       const id = await agents.addPerson(`Example ${name}`);
       people[name] = { id, token: await createTestSession(id) };
     }
@@ -448,7 +448,10 @@ suiteFor(
       body: { code: "draft_not_found" },
     });
     await sql`UPDATE ai.queued_messages SET author_user_id = ${people.ben.id}::uuid WHERE id = ${waiting.body.id}::uuid`;
-    expect(await anna("POST", `/queue/${waiting.body.id}/take-back`)).toMatchObject({ status: 404, body: { code: "NOT_FOUND" } });
+    expect(await anna("POST", `/queue/${waiting.body.id}/take-back`)).toMatchObject({
+      status: 403,
+      body: { code: "queued_message_of_others" },
+    });
     expect((await sql`SELECT status FROM ai.queued_messages WHERE id = ${waiting.body.id}::uuid`)[0].status).toBe("pending");
   });
 
@@ -759,8 +762,9 @@ suiteFor(
   });
 
   test("in a chat of a team the message of somebody who may not use it any more says so, and holds up nobody for good", async () => {
+    const grantTo = (userId: string, level: "read" | "admin") => ({ principal: { type: "user" as const, userId }, level });
     const team = await agents.addTeam({
-      grants: [people.anna.id, people.ben.id].map((userId) => ({ principal: { type: "user" as const, userId }, level: "read" as const })),
+      grants: [grantTo(people.anna.id, "read"), grantTo(people.ben.id, "read"), grantTo(people.clara.id, "admin")],
     });
     chat = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId: team.id }) }))!;
     const ben = as("ben");
@@ -779,7 +783,11 @@ suiteFor(
     await drain();
     expect(await started("Words of Anna")).toBe(0);
     expect((await anna("POST", `/queue/${annas.body.id}/retry`)).status).toBe(404);
-    expect((await ben("DELETE", `/queue/${annas.body.id}`)).status).toBe(200);
+    // Whoever may only use the agent removes no message of others. Whoever manages it does.
+    expect(await ben("DELETE", `/queue/${annas.body.id}`)).toMatchObject({ status: 403, body: { code: "queued_message_of_others" } });
+    await drain();
+    expect(await waiting()).toHaveLength(2);
+    expect((await as("clara")("DELETE", `/queue/${annas.body.id}`)).status).toBe(200);
     await drain();
     expect([await started("Words of Anna"), await started("Words of Ben"), await waiting()]).toEqual([0, 1, []]);
   });

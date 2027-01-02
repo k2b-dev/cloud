@@ -54,7 +54,10 @@ export const AiQueuedMessageSchema = /* @__PURE__ */ (() =>
     state: z.enum(["pending", "sending", "failed"]),
     createdAt: z.iso.datetime(),
     authorIsViewer: z.boolean(),
-    /** Whether the viewer may edit the entry, which takes it back into their draft. Only what a person wrote, or a program for them. */
+    /**
+     * Whether the viewer may edit the entry, which takes it back into their draft: what they wrote, and what a program with
+     * their key, their alarm or their own agent in another chat wrote for them. Never what Code wrote.
+     */
     mayEdit: z.boolean(),
     /** Whether the viewer may send the entry now or try it again, in the session that asks: the app sends only what was queued in the app. */
     maySend: z.boolean(),

@@ -121,6 +121,8 @@ type Entry = {
   program?: number;
   /** The status for the others of a team, where a part of the chat belongs to the person who wrote it. */
   others?: number;
+  /** The status for whoever manages the agent of a team, where they may do more than the others. */
+  manager?: number;
   /** The status for the person in their private chat, where it differs. */
   inPrivate?: number;
   /** What a program hears in a private chat, where it does not hear that only the person may write there. */
@@ -324,12 +326,15 @@ const ROUTES: Record<string, Entry> = {
     answers: 200,
     // Only the author may change what they wrote, and a program is not the author.
     program: 403,
-    others: 404,
+    others: 403,
     call: (c) => ({ path: at(c, `/queue/${c.queued}`), body: { text: "New text" } }),
   },
   "DELETE /ai/conversations/:conversationId/queue/:messageId": {
     needs: "use",
     answers: 200,
+    // Of the others only whoever manages the agent removes what somebody else wrote.
+    others: 403,
+    manager: 200,
     call: (c) => ({ path: at(c, `/queue/${c.queued}`) }),
   },
   "POST /ai/conversations/:conversationId/queue/:messageId/retry": {
@@ -355,7 +360,7 @@ const ROUTES: Record<string, Entry> = {
     needs: "use",
     answers: 200,
     // It goes back into the draft of its author.
-    others: 404,
+    others: 403,
     gate: "signed in",
     call: (c) => ({ path: at(c, `/queue/${c.queued}/take-back`) }),
   },
@@ -818,7 +823,7 @@ suiteFor(
       "%s",
       async (route, entry) => {
         const { needs, call, answers, gate = "every person", program = answers, others = answers, inPrivate = answers } = entry;
-        const { inPersonOnly, missing = 404, before } = entry;
+        const { manager = others, inPersonOnly, missing = 404, before } = entry;
         const [found, expected]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
         for (const [name, asker, level] of everyQuestion()) {
           const content = await addContent(name);
@@ -838,7 +843,8 @@ suiteFor(
           const answer = `${given.status} ${given.text.slice(0, 300)}`;
           if (passesGate && chatLevelReaches(level, needs)) {
             const inPerson = name === "private to the owner" ? inPrivate : answers;
-            const status = asker === "a program of the owner" ? program : OTHERS.includes(asker) ? others : inPerson;
+            const ofOthers = asker === 'somebody with "Manage"' ? manager : others;
+            const status = asker === "a program of the owner" ? program : OTHERS.includes(asker) ? ofOthers : inPerson;
             // What a program or the others may not do changes nothing either.
             expected[key] = status === answers ? status : `${status}, nothing changed`;
             found[key] = given.status !== status ? answer : status === answers ? status : `${status}, ${unchanged}`;
