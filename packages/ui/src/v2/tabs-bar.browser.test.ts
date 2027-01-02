@@ -172,7 +172,7 @@ test("narrowed, the tabs fold into the menu tab and its count grows; widened aga
   }
 }, 30_000);
 
-test("the focus mark keeps to a link's words, and with forced colors every tab shows a focus outline", async () => {
+test("the focus ring keeps to a link's words, and with forced colors every tab shows a focus outline", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 600 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -181,13 +181,9 @@ test("the focus mark keeps to a link's words, and with forced colors every tab s
     const kunde = page.getByRole("link", { name: /^Kunde.*öffnet eine andere Seite$/ });
     const mark = (tab: typeof kunde) =>
       tab.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return {
-          shadow: style.boxShadow,
-          image: style.backgroundImage,
-          size: style.backgroundSize,
-          outline: `${style.outlineWidth} ${style.outlineStyle}`,
-        };
+        const own = getComputedStyle(element);
+        const ring = getComputedStyle(element, "::after");
+        return { shadow: ring.boxShadow, start: ring.left, end: ring.right, outline: `${own.outlineWidth} ${own.outlineStyle}` };
       });
     const reach = async () => {
       await page.getByRole("link", { name: "Notizen" }).focus();
@@ -197,18 +193,16 @@ test("the focus mark keeps to a link's words, and with forced colors every tab s
     };
     await reach();
     const plain = await mark(kunde);
-    expect(plain.shadow).toBe("none");
-    expect(plain.image).toContain("linear-gradient");
-    expect(plain.size).toBe("calc(100% - 25px) 2px");
-    // under 768 px the room after the line is 20 px: the mark leaves out the line and those 20 px
+    expect(plain.shadow).toContain("0px 0px 0px 3px");
+    expect([plain.start, plain.end]).toEqual(["22px", "-3px"]);
+    // under 768 px the room after the line is 20 px: the ring leaves out the line and stands 3 px before the words
     await page.setViewportSize({ width: 640, height: 600 });
     await settled(page);
     await reach();
     const near = await mark(kunde);
-    expect(near.shadow).toBe("none");
-    expect(near.image).toContain("linear-gradient");
-    expect(near.size).toBe("calc(100% - 21px) 2px");
-    // forced colors drop the gradient and the shadow: an outline marks the focus instead
+    expect(near.shadow).toContain("0px 0px 0px 3px");
+    expect([near.start, near.end]).toEqual(["18px", "-3px"]);
+    // forced colors drop the shadow: an outline marks the focus instead
     await page.emulateMedia({ forcedColors: "active" });
     await settled(page);
     expect((await mark(kunde)).outline).toBe("2px solid");

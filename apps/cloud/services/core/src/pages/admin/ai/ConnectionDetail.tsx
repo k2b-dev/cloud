@@ -255,6 +255,7 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
         {(current) => (
           <ConflictNotice<Draft>
             conflict={current()}
+            moved={providerMoved(base(), current().current) && current().current}
             fields={[
               { key: "label", label: t().name },
               { key: "baseUrl", label: t().baseUrl },
@@ -272,10 +273,8 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
             onMerge={(merged) => {
               const theirs = current().current;
               const known = base().requestHeaderNames;
-              // after this conflict no typed key or header follows to a provider the person has not seen; the choice above
-              // has shown their address when both changed it
-              const addressShown = draft().baseUrl !== draftOf(base()).baseUrl;
-              const moved = providerMoved(addressShown ? { ...base(), baseUrl: theirs.baseUrl } : base(), theirs);
+              // nothing that was typed or chosen here follows to a provider the person has not seen
+              const moved = providerMoved(base(), theirs);
               const secret = Boolean(key().trim()) || headers().some((row) => row.value);
               setConflict(null);
               // the headers the other person added or removed are theirs, those typed or removed here stay
@@ -290,8 +289,8 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
               ]);
               setBase(theirs);
               setDraft(merged);
-              if (moved && secret) setError({ title: t().secretsNotSaved, reason: t().checkProvider });
-              else void save(merged, theirs.revision);
+              if (!moved) void save(merged, theirs.revision);
+              else if (dirty()) setError({ title: secret ? t().secretsNotSaved : t().changesNotSaved, reason: t().checkProvider });
             }}
             onDiscard={() => {
               const theirs = current().current;

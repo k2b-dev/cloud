@@ -5,6 +5,7 @@ import { isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../../content/MarkdownView";
 import { Tooltip } from "../../feedback/Tooltip";
 import { standAbovePopover } from "../../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../../internal/top-layer";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
 import {
@@ -165,7 +166,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
         preview.scrollTop = textarea.scrollTop;
         preview.scrollLeft = textarea.scrollLeft;
       }
-      if (dropdown?.matches(":popover-open")) positionDropdown();
+      if (dropdown?.matches(POPOVER_OPEN)) positionDropdown();
     };
     if (!overlayInitialized) {
       overlayInitialized = true;
@@ -187,7 +188,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   };
 
   const closeDropdown = (): void => {
-    if (dropdown?.matches(":popover-open")) dropdown.hidePopover();
+    if (dropdown?.matches(POPOVER_OPEN)) hidePopover(dropdown);
     setDropdownOpen(false);
   };
 
@@ -218,8 +219,8 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
       dropdown.style.setProperty("top", `${rect.bottom + 4}px`, "important");
       dropdown.style.setProperty("bottom", "auto", "important");
     }
-    if (!dropdown.matches(":popover-open")) {
-      dropdown.showPopover();
+    if (!dropdown.matches(POPOVER_OPEN)) {
+      showPopover(dropdown);
       standAbovePopover(dropdown);
     }
     // The list sizes to its suggestions in CSS; measured once shown, it is
@@ -408,14 +409,14 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
     // would `showPopover()` a dropdown that is deliberately closed (a
     // ghost-only completion keeps state without a dropdown).
     const reposition = (): void => {
-      if (dropdown?.matches(":popover-open")) positionDropdown();
+      if (dropdown?.matches(POPOVER_OPEN)) positionDropdown();
     };
     document.addEventListener("selectionchange", selectionChange);
     window.addEventListener("resize", reposition);
     onCleanup(() => {
       document.removeEventListener("selectionchange", selectionChange);
       window.removeEventListener("resize", reposition);
-      if (dropdown?.matches(":popover-open")) dropdown.hidePopover();
+      if (dropdown?.matches(POPOVER_OPEN)) hidePopover(dropdown);
       completionAbort?.abort();
       if (completionTimer) clearTimeout(completionTimer);
       if (overlayFrame !== undefined) cancelAnimationFrame(overlayFrame);

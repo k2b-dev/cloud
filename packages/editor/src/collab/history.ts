@@ -4,10 +4,20 @@ import { EditorView } from "@codemirror/view";
 import { ySyncAnnotation } from "y-codemirror.next";
 import { mergeDeleteSets, type UndoManager } from "yjs";
 
-/** A transaction's own history boundary; a local line break, such as Enter, is an undo step of its own. */
+/**
+ * A transaction's own history boundary; a local line break, such as Enter, is an undo step of its own. One that comes with
+ * typed letters is not: an editor adds it, such as the empty line between a table and the text beside it.
+ */
 const isolation = (tr: Transaction) => {
   const explicit = tr.annotation(isolateHistory);
-  if (explicit || tr.annotation(ySyncAnnotation) || !tr.isUserEvent("input") || tr.isUserEvent("input.paste")) return explicit;
+  if (
+    explicit ||
+    tr.annotation(ySyncAnnotation) ||
+    !tr.isUserEvent("input") ||
+    tr.isUserEvent("input.paste") ||
+    tr.isUserEvent("input.type")
+  )
+    return explicit;
   let lineBreak = false;
   tr.changes.iterChanges((_from, _to, _fromB, _toB, text) => {
     if (text.lines > 1) lineBreak = true;
@@ -39,6 +49,20 @@ export const isolateYjsHistory = (undoManager: UndoManager): Extension => [
 ];
 
 /**
+ * Runs a change of this editor that no undo takes back, and that leaves every step as it is. Pass it as `withoutUndo` to the
+ * table host of an editor in which several people write.
+ */
+export const withoutUndoStep = (undoManager: UndoManager, change: () => void): void => {
+  const origins = [...undoManager.trackedOrigins];
+  undoManager.trackedOrigins.clear();
+  try {
+    change();
+  } finally {
+    for (const origin of origins) undoManager.trackedOrigins.add(origin);
+  }
+};
+
+/**
  * Opens an undo step in the Yjs undo stack; the returned function closes it. Everything this person did in between is
  * one step then, also after a pause. Pass it as `groupUndo` to the table host of an editor with formulas.
  */
@@ -46,6 +70,8 @@ export const groupUndoSteps = (undoManager: UndoManager): (() => void) => {
   undoManager.stopCapturing();
   const before = undoManager.undoStack.at(-1);
   return () => {
+    // Also when there is nothing to join: what comes next is a step of its own.
+    undoManager.stopCapturing();
     const { undoStack } = undoManager;
     const start = before ? undoStack.indexOf(before) + 1 : 0;
     // Without the step before it, an undo went further back and there is no telling where this one started.
@@ -55,6 +81,5 @@ export const groupUndoSteps = (undoManager: UndoManager): (() => void) => {
     first.insertions = mergeDeleteSets([first, ...rest].map((step) => step.insertions));
     first.deletions = mergeDeleteSets([first, ...rest].map((step) => step.deletions));
     undoStack.length = start + 1;
-    undoManager.stopCapturing();
   };
 };

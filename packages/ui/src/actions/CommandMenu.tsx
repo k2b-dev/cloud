@@ -1,5 +1,6 @@
 import { createEffect, createSignal, createUniqueId, type JSX, on, onCleanup } from "solid-js";
 import { replaceTextareaRange } from "../inputs/editor-dom";
+import { POPOVER_OPEN } from "../internal/top-layer";
 import { CommandList, commandListKey, commandOptionId, createCommandNavigator } from "./CommandList";
 import { dockCommandList, followComposer } from "./command-dock";
 import { type CommandSource, commandPlace } from "./command-items";
@@ -137,12 +138,12 @@ function CommandMenuRoot(props: CommandMenuProps): JSX.Element {
         if (open && dock && docked) {
           // A phone's keyboard moves the visible viewport, which the menu follows like the slash list.
           const follow = () => {
-            if (docked.matches(":popover-open")) dockCommandList(docked, dock);
+            if (docked.matches(POPOVER_OPEN)) dockCommandList(docked, dock);
           };
           follow();
           const stop = followComposer(dock, follow);
           const closed = () => {
-            if (!docked.matches(":popover-open")) {
+            if (!docked.matches(POPOVER_OPEN)) {
               stop();
               docked.removeEventListener("toggle", closed);
             }
@@ -153,7 +154,7 @@ function CommandMenuRoot(props: CommandMenuProps): JSX.Element {
         if (open) {
           // The width it opened with stays its least, so filtering never narrows it.
           queueMicrotask(() => {
-            if (menu?.matches(":popover-open")) menu.style.minWidth = `min(${menu.getBoundingClientRect().width}px, 100vw - 2rem)`;
+            if (menu?.matches(POPOVER_OPEN)) menu.style.minWidth = `min(${menu.getBoundingClientRect().width}px, 100vw - 2rem)`;
           });
           return;
         }

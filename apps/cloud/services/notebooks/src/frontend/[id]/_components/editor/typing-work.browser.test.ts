@@ -115,12 +115,12 @@ test("a click into a table cell places the caret once and measures only the tool
     const counted = await count(page, () => cell.click({ position: ON_WORDS }).then(() => pause(page)));
     const { toolbarBoxes, ...click } = summary(counted);
     // The press, the caret and the release; the blocks wait for the release so nothing moves under the pointer.
-    // The cell shows its source instead of the tag, which takes one caret; the browser has set every other one.
+    // A chosen cell stays as it is drawn, so nothing places a caret in it.
     expect(click).toEqual({
       updates: 3,
       withoutEdit: expect.any(Array),
       selections: 1,
-      cellCarets: 1,
+      cellCarets: 0,
       noteReads: expect.any(Number),
       blocks: 0,
       tables: 0,
@@ -133,7 +133,7 @@ test("a click into a table cell places the caret once and measures only the tool
   }
 }, 60_000);
 
-test("a click shows the caret in the cell first, and the toolbar gets the menu of the table after that frame", async () => {
+test("a click selects the cell first, and the toolbar gets the menu of the table after that frame", async () => {
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
@@ -141,7 +141,7 @@ test("a click shows the caret in the cell first, and the toolbar gets the menu o
     const first = await page.evaluateHandle((menu) => {
       let withMenu: boolean | undefined;
       const shown = window.editorTimes.until("pointerdown", () => {
-        if (!document.querySelector('.k2b-ste-cell[data-editing="1"]:focus')) return false;
+        if (!document.querySelector(".k2b-ste-table[data-active-r] > .k2b-ste-field:focus")) return false;
         withMenu = !!document.querySelector(menu);
         return true;
       });
