@@ -419,7 +419,7 @@ function Harness() {
       },
       mounts: () => editorMounts,
       uploads: () => [...uploads],
-      canUndo: () => undoManager.undoStack.length > 0,
+      canUndo: () => actions.canUndo(),
       undo: async () => {
         await actions.undo();
       },
@@ -680,6 +680,7 @@ export type NoteHarness = {
   blockDrift: () => { block: string; top: number | null; height: number | null }[];
   mounts: () => number;
   uploads: () => string[];
+  canUndo: () => boolean;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** What this person writes from here to the next call is one step to undo. Otherwise the time between two edits decides. */

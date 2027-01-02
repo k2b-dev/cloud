@@ -339,7 +339,7 @@ const drawn = (page: Page) =>
     const dots = editor
       ? all(".custom-list-dot").map(sign)
       : all("ul > li")
-          .filter((entry) => !task(entry))
+          .filter((entry) => !task(entry) && !entry.closest(".nb-head"))
           .map(before);
     const numbers = editor ? all(".custom-list-marker-ordered").map(sign) : all("ol > li").map(before);
     const named = <T>(name: string, items: T[], see: (item: T) => { left: number; top: number; look: string }) =>

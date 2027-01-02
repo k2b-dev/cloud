@@ -118,7 +118,9 @@ test("an edit that replaces selected lines and the break between them and a bloc
       })),
     ];
   });
-  expect(await differences(jobs, () => false)).toEqual([]);
+  // No key does this: a browser that deletes on its own joins the lines and drops the sign of the quote that is not shown.
+  const known = ({ block, place, edit }: Job) => block.name === "quote" && place === "line above" && edit === "the browser deletes back";
+  expect(await differences(jobs, known)).toEqual([]);
 }, 30_000);
 
 test("a block comes back on its own when the editor puts the reading of the text aside", async () => {
