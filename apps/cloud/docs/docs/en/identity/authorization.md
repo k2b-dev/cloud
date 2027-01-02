@@ -352,10 +352,10 @@ anonymous caller. Return the list as `AccessMember` values from
 display name, avatar, and service-account kind, without grant IDs, dates, or
 scopes. Keep the full `AccessEntry` list for people who may manage access.
 
-Service accounts stand in this list like people and groups. Everyone with access of
-their own to an object sees which service accounts have access to it, with name and
-level. Only people with **Manage** see the keys of its accounts. If a person added a
-service account of their own, the list does not say whose it is.
+Service accounts stand in this list like people and groups. Whoever sees the list
+sees which service accounts have access to the object, with name and level. Only
+people with **Manage** see the keys of its accounts. If a person added a service
+account of their own, the list does not say whose it is.
 
 ```ts
 import { toAccessMember } from "@k2b/cloud/contracts";
