@@ -85,7 +85,7 @@ test("the one-off SDK omits place Actions while retaining resource queries", asy
   const h = fixture();
   spyOn(capabilityClient, "listCapabilityCatalog").mockResolvedValue({
     ok: true,
-    data: { protocolVersion: 2, apps: [h.app], page: { hasMore: false } },
+    data: { protocolVersion: 3, apps: [h.app], page: { hasMore: false } },
   });
   const sdk = await codeRunSdk(h.authority, "en");
   expect(sdk.declarations).not.toContain("reply");

@@ -35,9 +35,9 @@ const entry = (appId: string, subscriptions = false): CapabilityRegistryEntry =>
   manifest: compileCapabilityManifest(
     appId,
     subscriptions
-      ? { protocolVersion: 2, subscribes: { "eventsource.changed": { version: 1, schema, run: async () => {} } } }
+      ? { protocolVersion: 3, subscribes: { "eventsource.changed": { version: 1, schema, run: async () => {} } } }
       : {
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { item: { title: "Item", description: "An item." } },
           events: { changed: { version: 1, title: "Changed", description: "An item changed.", subject: "item", schema } },
         },

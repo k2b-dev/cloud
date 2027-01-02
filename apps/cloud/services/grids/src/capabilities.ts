@@ -8,7 +8,7 @@ import { v2SearchQueries } from "./v2/search";
 
 /** What Grids offers Cloud: its bases as resources, their records, their files, global search and Code. */
 export const gridsCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   // a base's Code page, "Automationen" (`v2Paths.automations`); links to a base's Code lead there
   code: {
     owners: ["base"],

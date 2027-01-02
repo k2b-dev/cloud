@@ -85,7 +85,7 @@ const entrySearchView = (base: BaseSummary, entry: FileEntry, id: string, contex
 
 export const filesCapabilities = defineCapabilities({
   sdkExportName: "files",
-  protocolVersion: 2,
+  protocolVersion: 3,
   events: filesEvents,
   subscribes: {
     "core.user.created": {

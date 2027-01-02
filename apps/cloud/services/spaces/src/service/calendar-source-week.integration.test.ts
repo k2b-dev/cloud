@@ -42,7 +42,7 @@ const read = async () => {
       transport: async (request) => {
         if (new URL(request.url).pathname.endsWith("/catalog"))
           return Response.json({
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: [{ appId: "spaces", appName: "Spaces", appIcon: "ti ti-layout-kanban", appDescription: "Spaces", manifest }],
             page: { hasMore: false },
           });

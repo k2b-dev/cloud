@@ -12,7 +12,7 @@ import type { RequestAuthority } from "../../packages/cloud/src/server";
 import type { ServiceAccount } from "../../packages/cloud/src/services/service-accounts";
 
 export const appStatusDeclaration = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   appStatus: { summary: "status.summary", detail: "status.detail", forget: "status.forget" },
   queries: {
     "status.summary": {

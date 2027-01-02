@@ -94,7 +94,7 @@ const itemServiceAccounts: ObjectServiceAccountsDeclaration = {
 };
 
 export const inventoryAccountCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Inventory item",

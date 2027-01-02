@@ -7,6 +7,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
 import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "@k2b/cloud/services/identity";
 import { z } from "zod";
 import type { AcceptanceProviderSchema } from "../../../../../scripts/fixtures/code-acceptance-provider";
 
@@ -33,6 +34,7 @@ export async function publishProvider(
     value: {
       ...meta,
       baseUrl,
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       capabilities: { protocolVersion: provider.manifest.protocolVersion, manifestHash: provider.manifest.manifestHash },
     },
   });
@@ -42,7 +44,7 @@ export async function publishProvider(
 export function importsApp() {
   const imported: { name: string; bytes: number; sha256: string }[] = [];
   const definitions = {
-    protocolVersion: 2 as const,
+    protocolVersion: 3 as const,
     actions: {
       import: {
         title: "Import file",

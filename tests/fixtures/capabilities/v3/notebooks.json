@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "notebooks",
-  "manifestHash": "c842c54186cb5c8323a2fe461e3f60d75ddcbfe0cc3e2ee5842360b3b459f64e",
+  "manifestHash": "9940731e8b9f61e8b210ebe27907d91eecd51f76f6c2a2c1acbd679bc202d9e6",
   "types": [
     {
       "localId": "comment",

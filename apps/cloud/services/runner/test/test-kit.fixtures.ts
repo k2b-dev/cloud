@@ -7,7 +7,7 @@ export const target = { type: "spaces.space", id: "sp_fixture" };
 export const sdk = generateCodeSdk(
   [
     compileCapabilityManifest("spaces", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { space: { title: "Space", description: "A fixture Space." } },
       actions: {
         "task.create": {

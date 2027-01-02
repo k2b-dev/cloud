@@ -272,7 +272,7 @@ export const startChatHarness = async (
     openWorld: false,
   });
   const catalog = {
-    protocolVersion: 2,
+    protocolVersion: 3,
     apps: [
       {
         appId: "spaces",
@@ -280,7 +280,7 @@ export const startChatHarness = async (
         appIcon: "ti ti-layout-kanban",
         appDescription: "",
         manifest: {
-          protocolVersion: 2,
+          protocolVersion: 3,
           appId: "spaces",
           manifestHash: "0".repeat(64),
           types: [

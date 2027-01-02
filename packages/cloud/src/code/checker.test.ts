@@ -211,7 +211,7 @@ const textFileSdk = () =>
   generateCodeSdk(
     [
       compileCapabilityManifest("core", {
-        protocolVersion: 2,
+        protocolVersion: 3,
         queries: {
           "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"],
           "file.text.from-pieces.v1": generatedFileQueries["file.text.from-pieces.v1"],
@@ -589,7 +589,7 @@ test("cld code init's html page passes cld code check and its generated editor t
 }, 60_000);
 
 test("core.ai.decide is AI in the generated SDK and mail triage checks category before urgency", async () => {
-  const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.decide": aiDecisionQuery } })];
+  const manifests = [compileCapabilityManifest("core", { protocolVersion: 3, queries: { "ai.decide": aiDecisionQuery } })];
   const sdk = generateCodeSdk(manifests, { mode: "code_run" });
   const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-ai-examples.md")).text();
   // The Code authoring skill's own examples are checked by its examples test in apps/cloud/services/assistant.
@@ -656,7 +656,7 @@ test("the documented query loop checks against a third-party SDK with a bounded 
 });
 
 test("text and JSON generation SDK example passes the real checker as AI for one-off and lasting Code", async () => {
-  const manifests = [compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.generate": aiGenerationQuery } })];
+  const manifests = [compileCapabilityManifest("core", { protocolVersion: 3, queries: { "ai.generate": aiGenerationQuery } })];
   const docs = await Bun.file(resolve(import.meta.dir, "../../../../apps/cloud/docs/docs/en/platform/code-ai-examples.md")).text();
   const source = docs.split("<!-- gate-1a-generation -->")[1]!.split("```ts\n")[1]!.split("```")[0]!.trim();
   const aiOperations = ["core.ai.generate"];
@@ -1618,7 +1618,7 @@ test("html types its values: objects, promises and functions are type errors, an
 test("personal scheduled Code generates a summary and posts it into the owner's selected Chat", async () => {
   const sdk = generateCodeSdk(
     [
-      compileCapabilityManifest("core", { protocolVersion: 2, queries: { "ai.generate": aiGenerationQuery } }),
+      compileCapabilityManifest("core", { protocolVersion: 3, queries: { "ai.generate": aiGenerationQuery } }),
       compileCapabilityManifest("chat", chatCapabilities),
     ],
     { mode: "personal" },

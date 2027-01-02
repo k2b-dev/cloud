@@ -258,8 +258,8 @@ test("the SDK index classifies inference queries as AI and keeps non-inference q
 });
 
 test("declaration selection resolves custom and reserved export names without generating unselected apps", () => {
-  const custom = compileCapabilityManifest("example", { protocolVersion: 2, sdkExportName: "installed", queries: {}, actions: {} });
-  const reserved = compileCapabilityManifest("atob", { protocolVersion: 2, queries: {}, actions: {} });
+  const custom = compileCapabilityManifest("example", { protocolVersion: 3, sdkExportName: "installed", queries: {}, actions: {} });
+  const reserved = compileCapabilityManifest("atob", { protocolVersion: 3, queries: {}, actions: {} });
   for (const [name, appId] of [
     ["installed", "example"],
     ["_atob", "atob"],

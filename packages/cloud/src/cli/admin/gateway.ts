@@ -16,7 +16,15 @@ export type GatewayHealth = {
     healthy: boolean;
     lastSeenAt: string;
     offlineForMs: number;
+    /** What is wrong with the app, in words. Missing in the answer of an older Gateway Ops. */
+    signals?: string[];
   }[];
+};
+
+/** In words below the table, so a long sentence never squeezes its columns. JSON already has the same field. */
+const printSignals = (ctx: CloudCliContext, apps: GatewayHealth["apps"]): void => {
+  if (ctx.options.output !== "text") return;
+  for (const app of apps) for (const signal of app.signals ?? []) ctx.print(`${app.id}: ${signal}`);
 };
 
 export type GatewayRoute = {
@@ -67,6 +75,7 @@ export const gatewayCommands = [
         { key: "lastSeen" },
         { key: "name" },
       ]);
+      printSignals(ctx, health.apps);
     },
   }),
   command("apps get", {
@@ -98,6 +107,7 @@ export const gatewayCommands = [
           { key: "offlineMs" },
         ],
       );
+      printSignals(ctx, [app]);
     },
   }),
   command("apps remove", {

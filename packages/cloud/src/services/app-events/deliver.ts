@@ -6,7 +6,7 @@ import { signAppEventInvocation } from "../identity/invocation-token";
 import { logger } from "../logging";
 import { databaseFailure } from "../logging/database-error";
 import { toPgTextArray } from "../postgres";
-import { authorizeResourceEvent, ResourceEventBindingSchema, resourceEventConsumer } from "./resources";
+import { authorizeResourceEvent, ResourceEventBindingSchema, ResourceEventReaderOutdatedError, resourceEventConsumer } from "./resources";
 
 export const APP_EVENT_DELIVERY_BACKOFF_MS = [1_000, 5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
 export const APP_EVENT_DELIVERY_ATTEMPTS = APP_EVENT_DELIVERY_BACKOFF_MS.length + 1;
@@ -249,6 +249,10 @@ export function createEventDelivery(
       }
       throw new Error(`Subscriber returned HTTP ${response.status}`);
     } catch (error) {
+      if (error instanceof ResourceEventReaderOutdatedError) {
+        await postpone(row);
+        return;
+      }
       const failure = databaseFailure(error);
       if (failure) log.error("App event delivery failed in the database", { deliveryId: row.id, appId: row.app_id, ...failure });
       await finish(

@@ -8,7 +8,7 @@ import { generateCodeSdk } from "./generator";
 import type { CodeSdkMode } from "./types";
 
 const manifest = compileCapabilityManifest("core", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { "ai.chat": { title: "Chat", description: "An owned chat." } },
   queries: { "ai.generate": aiGenerationQuery, "ai.decide": aiDecisionQuery },
   actions: { "ai.chat.send": aiChatSendAction },

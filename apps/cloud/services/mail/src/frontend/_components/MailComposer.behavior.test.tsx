@@ -671,7 +671,7 @@ describe("MailComposer signature choice", () => {
     const listCatalog = spyOn(capabilities, "listCapabilityCatalog").mockResolvedValue({
       ok: true,
       data: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         apps: [
           {
             appId: "customers",
@@ -681,7 +681,7 @@ describe("MailComposer signature choice", () => {
             manifest: compileCapabilityManifest(
               "customers",
               defineCapabilities({
-                protocolVersion: 2,
+                protocolVersion: 3,
                 queries: {
                   "customer.match": {
                     title: "Match customers",

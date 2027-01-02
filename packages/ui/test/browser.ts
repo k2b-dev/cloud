@@ -650,7 +650,7 @@ const answerShellCatalog = () => {
       const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
       if (url?.origin !== location.origin || url.pathname !== "/api/capabilities/v1/catalog" || method !== "GET")
         return Reflect.apply(network, self, args);
-      return Promise.resolve(Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } }));
+      return Promise.resolve(Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } }));
     },
   });
 };

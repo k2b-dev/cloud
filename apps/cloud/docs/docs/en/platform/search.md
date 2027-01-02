@@ -117,7 +117,7 @@ import {
 import { ok } from "@k2b/stdlib";
 
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Inventory item",

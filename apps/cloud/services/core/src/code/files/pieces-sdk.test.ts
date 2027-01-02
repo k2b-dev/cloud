@@ -13,7 +13,7 @@ import { csvDecimal, generatedFileQueries, renderCsv } from "./capabilities";
 import { filePiecesMessages } from "./pieces-messages";
 
 // The generated SDK of a script against a store in memory: what leaves the sandbox, in which order, and what stays there.
-const sdk = generateCodeSdk([compileCapabilityManifest("core", { protocolVersion: 2, queries: generatedFileQueries })], {
+const sdk = generateCodeSdk([compileCapabilityManifest("core", { protocolVersion: 3, queries: generatedFileQueries })], {
   mode: "personal",
 });
 const ref = { id: "opaque", name: "file", mediaType: "text/plain", size: 1 };

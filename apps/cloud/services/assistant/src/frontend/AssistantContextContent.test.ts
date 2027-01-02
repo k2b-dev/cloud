@@ -124,7 +124,7 @@ describe("Assistant Cloud references", () => {
     const catalog: CapabilityCatalogClientResult = {
       ok: true,
       data: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         apps: [
           {
             appId: "notebooks",
@@ -132,7 +132,7 @@ describe("Assistant Cloud references", () => {
             appIcon: "ti ti-notebook",
             appDescription: "Markdown notebooks.",
             manifest: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               appId: "notebooks",
               manifestHash: "a".repeat(64),
               types: [

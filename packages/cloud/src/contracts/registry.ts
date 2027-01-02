@@ -98,6 +98,8 @@ export type AppRegistryEntry = {
   baseUrl: string;
   /** Build metadata reported by the running app. Missing on older app releases. */
   runtime?: AppRuntimeMetadata;
+  /** Version of the signed calls between applications that the running app speaks. Missing on older app releases. */
+  invocationVersion?: number;
   /** Process start time (epoch ms) reported by the running app; the registry cannot know it. */
   startedAt?: number;
   /**

@@ -15,7 +15,7 @@ import type { CodeSdkInvocation, CodeSdkOptions } from "./types";
 const manifest = compileCapabilityManifest(
   "core",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { "ai.chat": { title: "Chat", description: "A person's chat." } },
     queries: { "ai.generate": aiGenerationQuery },
     actions: {

@@ -29,7 +29,7 @@ export const providerApp = (appId: string, container = "collection", item = "ite
     appIcon: "ti ti-box",
     appDescription: "A discussion provider.",
     manifest: compileCapabilityManifest(appId, {
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {
         [container]: {
           access: { readable: async ({ principals }: ResourceReadableInput) => principals },
@@ -85,7 +85,7 @@ export const mockDiscussionCatalog = (apps = [providerApp("spaces", "space", "it
           const limit = Number(url.searchParams.get("limit"));
           const next = offset + limit;
           return Response.json({
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: apps.slice(offset, next),
             page: next < apps.length ? { hasMore: true, nextCursor: String(next) } : { hasMore: false },
           });

@@ -12,7 +12,7 @@ import { HealthTileDataSchema, HealthTileInputSchema, runHealthTile } from "./he
 import { metricsServiceAccounts } from "./observability/metrics/accounts";
 
 export const gatewayOpsCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   appStatus: { summary: "app-status.summary", detail: "app-status.detail", forget: "app-status.forget" },
   presentation: {
     baseLocale: "en",

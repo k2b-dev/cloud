@@ -6,6 +6,7 @@ import { appAccess } from "../../contracts/app-access";
 import type { AppRegistryEntry } from "../../contracts/registry";
 import { sql } from "../../runtime/clients";
 import { discoverableAppEntries } from "../app-discovery";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "./constants";
 import type { InvocationAuthority } from "./invocation-token";
 import { prepareFanoutIssuance, resolveIssuanceAuthority } from "./issue-invocation";
 
@@ -28,6 +29,7 @@ const registry = (count: number): AppRegistryEntry[] =>
     icon: "ti ti-box",
     description: "Fan-out fixture",
     baseUrl: `http://fanout-${index}.test:3000`,
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
     routes: [],
     access: [appAccess.grants({ until: appAccess.signedIn() }), appAccess.signedIn(), appAccess.noGuests(), appAccess.roles(["user"])][
       index % 4

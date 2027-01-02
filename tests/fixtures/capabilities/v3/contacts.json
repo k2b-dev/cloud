@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "contacts",
   "manifestHash": "902ab89bdcf65f0b6a79214cd996abdcfec8ec91c14dcc519461a3df24f117fb",
   "types": [

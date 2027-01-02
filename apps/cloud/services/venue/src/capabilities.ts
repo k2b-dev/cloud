@@ -567,7 +567,7 @@ const runAssignmentCancel = async (input: z.infer<typeof AssignmentCancelInputSc
 };
 
 export const venueCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: venueCapabilityPresentation,
   types: {
     venue: {

@@ -123,7 +123,7 @@ ledger and capability call log. See the
 
 Cloud validates the declaration at startup:
 
-- `protocolVersion` is currently `2`;
+- `protocolVersion` is currently `3`, and Core compares it with its own ([protocol numbers](#protocol-numbers));
 - the declaration and every Type, Query, Action, Command, Universal Search
   block, search tag, and stream in it use only fields that your `@k2b/cloud`
   release defines, so a field from a newer release fails startup instead of
@@ -341,9 +341,17 @@ that reads it. Every reader in
   Core also omits pages outside the app's registered prefixes.
 - Core ignores presentation fields it does not know and skips translations of
   left-out entries; the remaining translations still apply.
-- A manifest with a different `protocolVersion` is not read at all. Core also
-  rejects the whole manifest when its app ID, unique local IDs, or
-  `manifestHash` do not check out.
+- A manifest with a different `protocolVersion` is not read at all
+  ([protocol numbers](#protocol-numbers)). Core also rejects the whole manifest when its
+  app ID, unique local IDs, or `manifestHash` do not check out.
+
+### Protocol numbers
+
+`@k2b/cloud` brings two protocol numbers: one for capabilities, which an application declares as
+`protocolVersion`, and one for calls between applications, which its registration carries. Core works
+with an application only when both numbers equal its own. Otherwise it offers nothing of the
+application, and a caller gets `APP_UPDATE_REQUIRED` until a version of the application with the same
+numbers runs. The application's own pages stay reachable.
 
 Producers stay strict. `app.start()` and `compileCapabilityManifest()` reject
 every declaration field their release does not define, at every level, so an
@@ -549,7 +557,7 @@ descriptions; validation feedback is recovery, not primary documentation.
 Framework errors include `VALIDATION_FAILED`, `SCHEMA_MISMATCH`,
 `IDEMPOTENCY_KEY_REQUIRED`, `IDEMPOTENCY_KEY_NOT_ALLOWED`,
 `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_UNCERTAIN`,
-`APP_UNAVAILABLE`, `CAPABILITY_NOT_FOUND`,
+`APP_UNAVAILABLE`, `APP_UPDATE_REQUIRED`, `CAPABILITY_NOT_FOUND`,
 `DEADLINE_EXCEEDED`, `ACTION_OUTCOME_UNKNOWN`, `REQUEST_CANCELLED`,
 `INVALID_APP_RESPONSE`, and `RESPONSE_TOO_LARGE`. Applications may return their
 own domain error codes. Provider failures accept the explicit HTTP statuses
@@ -565,6 +573,11 @@ semantics. Provider-owned failures remain the application's responsibility and
 must already contain their final localized message. Follow
 [Product language and tone](/en/docs/build/product-language-and-tone) for
 specific, recoverable error wording.
+`APP_UPDATE_REQUIRED` has status `503` and means that the application has other
+[protocol numbers](#protocol-numbers) than Core. The call has not reached it. Repeating the call
+works as soon as the new version of the application runs, so do not delete or
+end anything that you stored for it. An administrator finds the application under
+**Administration → Apps**.
 `DEADLINE_EXCEEDED` is retry-safe for Queries and required-idempotency Actions.
 `ACTION_OUTCOME_UNKNOWN` means a non-idempotent
 Action may already have taken effect and must not be retried automatically.

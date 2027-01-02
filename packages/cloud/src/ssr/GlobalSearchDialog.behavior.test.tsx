@@ -37,7 +37,7 @@ const searchResponse = (title: string) =>
     ],
   });
 
-const commandCatalogResponse = () => Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+const commandCatalogResponse = () => Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } });
 
 const catalogResponse = () =>
   Response.json({
@@ -63,7 +63,7 @@ test("context commands replace their catalog entry and expose only the active sh
     async (input: RequestInfo | URL) =>
       String(input).includes("/capabilities/v1/catalog")
         ? Response.json({
-            protocolVersion: 2,
+            protocolVersion: 3,
             apps: [
               {
                 appId: "notebooks",
@@ -71,7 +71,7 @@ test("context commands replace their catalog entry and expose only the active sh
                 appDescription: "",
                 appIcon: "ti ti-notebook",
                 manifest: {
-                  protocolVersion: 2,
+                  protocolVersion: 3,
                   appId: "notebooks",
                   manifestHash: "0".repeat(64),
                   types: [],

@@ -11,6 +11,7 @@ import { dispatchCapability } from "../../api/capabilities";
 import { defineCapabilities, type ResourcePrincipal } from "../../contracts/capabilities";
 import type { PermissionLevel } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../../services/identity/constants";
 import { resolveInvocationAuthority } from "../../services/identity/invocation-actor";
 import { authorityFromParentInvocation, invocationAuthorityFromRequest } from "../../services/identity/invocation-authority";
 import { invocationAuthorityFromMandate } from "../../services/identity/invocation-mandate";
@@ -54,7 +55,7 @@ const read = {
 const compiled = compileCapabilities(
   APP,
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       note: { title: "Note", description: "A place of events.", reader: "note.read" },
       board: {
@@ -156,6 +157,7 @@ const mayRead = async (type: "note" | "board", id: string, principal: ResourcePr
         icon: "",
         routes: [],
         baseUrl: "http://caller.test",
+        invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
         platformPermissions: ["resources:readers"],
       }),
       getCapability: async () => ({
@@ -358,12 +360,11 @@ suiteFor(
       appBoard: await appSays("board", id, who.principal),
     };
   };
-  const expected = (level: PermissionLevel, own = false) => ({
+  const expected = (level: PermissionLevel) => ({
     direct: level,
     throughTwoApps: level,
-    // `own` accounts are the one exception at the event check; #7496 removes it.
-    event: level !== "none" && !own,
-    eventOfHook: level !== "none" && !own,
+    event: level !== "none",
+    eventOfHook: level !== "none",
     appNote: level !== "none",
     appBoard: level !== "none",
   });
@@ -394,13 +395,13 @@ suiteFor(
     test("with access, without access, and with what is public", async () => {
       const who = await add(null);
       const { id } = await addNote(who, "write");
-      expect(await ways(who, id)).toEqual(expected(name === SIGN_IN ? "none" : "write", own));
+      expect(await ways(who, id)).toEqual(expected(name === SIGN_IN ? "none" : "write"));
       const foreign = crypto.randomUUID();
       await share(foreign, { userId: await addUser() }, "admin");
-      expect(await ways(who, foreign)).toEqual(expected("none", own));
+      expect(await ways(who, foreign)).toEqual(expected("none"));
       const open = crypto.randomUUID();
       await share(open, {}, "read");
-      expect(await ways(who, open)).toEqual(expected("read", own));
+      expect(await ways(who, open)).toEqual(expected("read"));
     });
 
     if (own)
@@ -409,11 +410,11 @@ suiteFor(
         const { id, basis } = await addNote(who, "write");
         const before = await who.passedOn();
         await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${basis}::uuid`;
-        expect(await ways(who, id, before)).toEqual(expected("none", own));
+        expect(await ways(who, id, before)).toEqual(expected("none"));
         await sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${basis}::uuid`;
-        expect(await ways(who, id, before)).toEqual(expected("write", own));
+        expect(await ways(who, id, before)).toEqual(expected("write"));
         await sql`DELETE FROM auth.access WHERE id = ${basis}::uuid`;
-        expect(await ways(who, id, before)).toEqual(expected("none", own));
+        expect(await ways(who, id, before)).toEqual(expected("none"));
       });
 
     if (limited)
@@ -441,7 +442,7 @@ suiteFor(
       if (who.person) await sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${who.person}::uuid`;
       else if (who.principal.type === "service_account")
         await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${who.principal.serviceAccountId}::uuid`;
-      for (const note of [id, open]) expect(await ways(who, note, before)).toEqual(expected("none", own));
+      for (const note of [id, open]) expect(await ways(who, note, before)).toEqual(expected("none"));
     });
   });
 

@@ -57,7 +57,10 @@ test("resource probe accepts only Core's signed target/operation-bound invocatio
     expect((await probe(await token({ appId: "other" }))).status).toBe(401);
     expect(resolve).not.toHaveBeenCalled();
     const signed = await token();
+    // The version of calls between applications can rise without a change here, so pages stay reachable.
+    expect(decodeJwt(signed).ver).toBe(1);
     for (const change of [
+      { ver: 2 },
       { act: { sub: "app:other" } },
       { op: "search.query" },
       { unexpected: "claim" },

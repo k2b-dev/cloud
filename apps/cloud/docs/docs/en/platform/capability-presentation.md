@@ -75,7 +75,7 @@ under `presentation` when the application ships another language:
 
 ```ts
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: {
     baseLocale: "en",
     translations: {
@@ -181,7 +181,7 @@ Action local ID, and each translation under the Action's entry in
 
 ```ts
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   presentation: {
     baseLocale: "en",
     sentences: {

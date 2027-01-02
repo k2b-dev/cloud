@@ -4,6 +4,7 @@ import { compileCapabilities } from "../_internal/capabilities";
 import { defineCapabilities } from "../contracts/capabilities";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
 import type { RequestAuthority } from "../server";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import type { AiSkillSummary } from "./skills";
 
 export const recentTestApp: CapabilityRegistryEntry = {
@@ -17,7 +18,7 @@ export const recentTestApp: CapabilityRegistryEntry = {
   manifest: compileCapabilities(
     "demo",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {
         item: { title: "Item", description: "An item.", icon: "ti ti-note", reader: "item.read" },
         other: { title: "Other", description: "No reader." },
@@ -82,4 +83,5 @@ export const recentTestRegistryApp: AppRegistryEntry = {
   description: recentTestApp.appDescription,
   routes: [],
   baseUrl: "http://test.invalid",
+  invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
 };

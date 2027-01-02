@@ -19,7 +19,7 @@ const read = {
   run: () => ({ ok: true as const, data: { data: {} } }),
 };
 const core = compileCapabilityManifest("core", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: { "ai.generate": aiGenerationQuery, catalog: read, "catalog.list": read },
 });
 const sdk = generateCodeSdk([fixture, core], { mode: "personal" });
@@ -205,7 +205,7 @@ test("distinct action executions have distinct idempotency keys even if a provid
 
 test("stream-write tools accept the SDK FileRef projection and preserve it for the shared dispatcher", async () => {
   const manifest = compileCapabilityManifest("imports", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       import: {
         ...read,

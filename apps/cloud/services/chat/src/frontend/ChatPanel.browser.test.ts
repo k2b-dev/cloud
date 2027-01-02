@@ -1539,7 +1539,7 @@ for (const preparation of ["resource", "image"] as const) {
         await page.route("**/api/capabilities/v1/catalog?*", (route) =>
           route.fulfill({
             json: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               apps: [
                 {
                   appId: "notebooks",
@@ -1547,7 +1547,7 @@ for (const preparation of ["resource", "image"] as const) {
                   appDescription: "Synthetic notes",
                   appIcon: "ti ti-notebook",
                   manifest: {
-                    protocolVersion: 2,
+                    protocolVersion: 3,
                     appId: "notebooks",
                     manifestHash: "a".repeat(64),
                     types: [
@@ -1869,7 +1869,7 @@ const routeTaskCommand = (page: Page) =>
   page.route("**/api/capabilities/v1/catalog?*", (route) =>
     route.fulfill({
       json: {
-        protocolVersion: 2,
+        protocolVersion: 3,
         apps: [
           {
             appId: "chat",
@@ -1877,7 +1877,7 @@ const routeTaskCommand = (page: Page) =>
             appIcon: "ti ti-layout-kanban",
             appDescription: "Tasks",
             manifest: {
-              protocolVersion: 2,
+              protocolVersion: 3,
               appId: "chat",
               manifestHash: "a".repeat(64),
               types: [],
@@ -2277,7 +2277,7 @@ for (const editDuringSave of [false, true]) {
 }
 
 const catalog = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps: [
     {
       appId: "notebooks",
@@ -2287,7 +2287,7 @@ const catalog = {
       manifest: compileCapabilityManifest(
         "notebooks",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           types: { note: { title: "Note", description: "One note.", reader: "read" } },
           queries: {
             read: {

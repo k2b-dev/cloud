@@ -4,6 +4,7 @@ import { createRemoteJWKSet, decodeProtectedHeader, errors, type JWTVerifyGetKey
 import { z } from "zod";
 import { AppEventEnvelopeSchema } from "../../contracts/app-events";
 import {
+  CLOUD_ACCESS_PROBE_VERSION,
   CLOUD_IDENTITY_ALGORITHM,
   CLOUD_INVOCATION_PROTOCOL_VERSION,
   CLOUD_INVOCATION_TOKEN_TTL_SECONDS,
@@ -174,8 +175,11 @@ const AppAccessProbeSchema = InvocationPayloadBaseSchema.extend({
   act: z.object({ sub: z.literal("app:core") }).strict(),
   op: z.literal("app-access.check"),
   schema_hash: z.null(),
+  ver: z.literal(CLOUD_ACCESS_PROBE_VERSION),
   parent_invocation_id: z.never().optional(),
-}).superRefine((claims, context) => validateInvocationClaims({ ...claims, token_use: "invocation" }, context, true));
+}).superRefine((claims, context) =>
+  validateInvocationClaims({ ...claims, token_use: "invocation", ver: CLOUD_INVOCATION_PROTOCOL_VERSION }, context, true),
+);
 
 export type CloudInvocationClaims = z.infer<typeof InvocationPayloadSchema>;
 export type InvocationAuthority = Pick<
@@ -481,7 +485,7 @@ export const signAppAccessProbe = async (input: {
     act: { sub: "app:core" },
     op: "app-access.check",
     schema_hash: null,
-    ver: CLOUD_INVOCATION_PROTOCOL_VERSION,
+    ver: CLOUD_ACCESS_PROBE_VERSION,
     iat: now,
     nbf: now,
     exp: now + CLOUD_INVOCATION_TOKEN_TTL_SECONDS,

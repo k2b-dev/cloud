@@ -14,7 +14,7 @@ const manifest = (appId: string) =>
   compileCapabilityManifest(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: {
         "thing.find": {
           title: "Find things",

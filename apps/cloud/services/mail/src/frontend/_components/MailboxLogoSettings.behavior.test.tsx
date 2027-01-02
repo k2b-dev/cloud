@@ -80,7 +80,7 @@ describe("Mailbox logo settings", () => {
         const path = new URL(request.url).pathname;
         // Page-idle discovery of Cloud apps that offer files.
         if (path.startsWith("/api/capabilities/v1/catalog"))
-          return Response.json({ protocolVersion: 2, apps: [], page: { hasMore: false } });
+          return Response.json({ protocolVersion: 3, apps: [], page: { hasMore: false } });
         requests.push({ method: request.method, path, body: request.method === "PUT" ? await request.json() : null });
         if (path === endpoint) {
           if (request.method === "GET") return getResponse();

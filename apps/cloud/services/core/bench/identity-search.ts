@@ -246,7 +246,7 @@ try {
   sessionKeys = await identity.listIdentityJwks("session");
   invocationKeys = await identity.listIdentityJwks("invocation");
   const definitions = defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: { item: { title: "Item", description: "A benchmark item." } },
     queries: {
       search: {

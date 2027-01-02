@@ -9,6 +9,7 @@ import * as capabilityServer from "../packages/cloud/src/capabilities/server.ts"
 import { compileCapabilityManifest } from "../packages/cloud/src/capabilities/testing.ts";
 import { defineCapabilities } from "../packages/cloud/src/index.ts";
 import type { RequestAuthority } from "../packages/cloud/src/server/index.ts";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../packages/cloud/src/services/identity/constants";
 
 const caller: CapabilityCaller = {
   cookie: "session=test",
@@ -19,7 +20,7 @@ const caller: CapabilityCaller = {
 const manifest = compileCapabilityManifest(
   "provider",
   defineCapabilities({
-    protocolVersion: 2,
+    protocolVersion: 3,
     types: {
       item: { title: "Item", description: "One readable item.", icon: "ti ti-box", reader: "item.read" },
       navigation: { title: "Navigation", description: "One navigation-only item." },
@@ -75,6 +76,7 @@ test("default reference discovery retains scope caps and leaves denied snapshots
       description: "Fixture",
       routes: [],
       baseUrl: "http://test.invalid",
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
       access: { kind: "signedIn" },
     }),
     spyOn(registry, "getCapability").mockResolvedValue({

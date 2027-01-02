@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import "../../../../scripts/fixtures/authorization-preload";
 import { compileCapabilities } from "../_internal/capabilities";
 import { appRegistry, capabilityRegistry, listWidgets } from "../_internal/registry";
@@ -54,7 +55,7 @@ suiteFor(
         const compiled = compileCapabilities(
           appId,
           defineCapabilities({
-            protocolVersion: 2,
+            protocolVersion: 3,
             queries: {
               overview: {
                 title: "Overview",
@@ -119,9 +120,10 @@ suiteFor(
           icon: "ti ti-box",
           description: "Widget access fixture",
           baseUrl: server.url.origin,
+          invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
           routes: [`/app/${appId}`],
           access: { kind: "grants" },
-          capabilities: { protocolVersion: 2, manifestHash: compiled.manifest.manifestHash },
+          capabilities: { protocolVersion: 3, manifestHash: compiled.manifest.manifestHash },
         };
         await appRegistry().upsert({ key: `apps/${appId}`, value: entry });
         await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest: compiled.manifest } });

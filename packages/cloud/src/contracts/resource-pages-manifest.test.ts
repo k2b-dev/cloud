@@ -8,10 +8,11 @@ import {
 } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
 const definitions = (pages?: readonly string[]): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { item: { title: "Item", description: "An item.", reader: "read", ...(pages ? { pages } : {}) } },
   queries: {
     read: {
@@ -103,7 +104,8 @@ test("the live registry omits another app's page claims while preserving the Typ
       icon: "ti ti-box",
       baseUrl: "http://demo",
       routes: ["/app/demo"],
-      capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+      invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+      capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
     },
   );
   expect(entry?.manifest.resourcePages).toEqual(compiled.resourcePages);

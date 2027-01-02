@@ -22,7 +22,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 const manifest = compileCapabilityManifest("demo", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: { folder: { title: "Folder", description: "Fixture folder" } },
   queries: {
     list: {
@@ -735,7 +735,7 @@ const fileMetadata = { name: "invoice.pdf", mediaType: "application/pdf", size: 
 // App-local fictional provider: this test uses only the public capability contract.
 const fileImportManifest = (maxBytes: number) =>
   compileCapabilityManifest("imports", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     actions: {
       import: {
         title: "Import file",
@@ -770,7 +770,7 @@ const fileImportManifest = (maxBytes: number) =>
   });
 
 const mailFileManifest = compileCapabilityManifest("mail", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "message.content.read": {
       title: "Read message text",
@@ -1030,7 +1030,7 @@ test.each([
 const stream = { maxBytes: 50 * 1024 * 1024 };
 const piecesManifests = [
   compileCapabilityManifest("core", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: {
       "file.sheet.rows-to-csv.v1": {
         title: "Create CSV in pieces",
@@ -1046,7 +1046,7 @@ const piecesManifests = [
     },
   }),
   compileCapabilityManifest("filesv2", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     sdkExportName: "files",
     types: { entry: { title: "File or folder", description: "Fixture entry" } },
     actions: {

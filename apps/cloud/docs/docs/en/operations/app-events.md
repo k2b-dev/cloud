@@ -543,7 +543,8 @@ checker and fake-only Runner jobs; real-message bodies never enter event
 payloads. See [Mail automations](/en/docs/platform/mail-code-automations).
 
 Historical Code admission reserves half of its event backlog for live delivery.
-When that share fills, the existing catch-up pump waits without consuming its
+When that share fills, or while the application of the place has other
+[protocol numbers](/en/docs/platform/capability-contracts#protocol-numbers) than Core, the existing catch-up pump waits without consuming its
 three failure attempts. Its total capacity wait is bounded by selected message
 count times the run wall-clock budget. Editors see waiting progress, can cancel,
 and can resume a stopped snapshot. Each dispatch rechecks the current resource

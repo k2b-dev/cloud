@@ -214,7 +214,7 @@ const app = {
   manifest: compileCapabilities(
     "mail",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: { draft: { title: "Draft", description: "Mail draft", reader: "draft.read" } },
       queries: {
         "draft.read": {
@@ -362,7 +362,7 @@ beforeAll(async () => {
       // Mail's own API, as in MailDraftPanel.browser.test.ts.
       if (path === "/fixture-draft") return Response.json(draft);
       if (path === "/fixture-delivery") return Response.json({ delivery: null, now: serverNow() });
-      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
+      if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 3, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
           data: {},

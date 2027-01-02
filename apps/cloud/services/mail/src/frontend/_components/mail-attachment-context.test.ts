@@ -21,7 +21,7 @@ const app = (appId: string, ids = ["contact.resolve"]): CapabilityCatalog["apps"
   manifest: compileCapabilityManifest(
     appId,
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: Object.fromEntries(
         ids.map((id) => [
           id,
@@ -40,7 +40,7 @@ const app = (appId: string, ids = ["contact.resolve"]): CapabilityCatalog["apps"
 });
 const catalog = (apps: CapabilityCatalog["apps"], nextCursor?: string): CapabilityCatalogClientResult => ({
   ok: true,
-  data: { protocolVersion: 2, apps, page: nextCursor ? { hasMore: true, nextCursor } : { hasMore: false } },
+  data: { protocolVersion: 3, apps, page: nextCursor ? { hasMore: true, nextCursor } : { hasMore: false } },
 });
 const item = (type: string, id: string, email: string) => ({
   ref: { type, id },

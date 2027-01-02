@@ -22,7 +22,7 @@ const loadItemForActor = async (itemId: string, _actor: AuthContext["Variables"]
 });
 
 export const inventoryCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     item: {
       title: "Inventory item",

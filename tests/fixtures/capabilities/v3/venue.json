@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "venue",
-  "manifestHash": "f78848dfd1e6550367d9b40d64ef9f14c0b6adbcb3686bc82f24f628c6e8f383",
+  "manifestHash": "abf83ac53e2126e2ebbc4a5002ecb96e95ad3778c86ee60abc9b1123206ca100",
   "types": [
     {
       "localId": "assignment",

@@ -39,7 +39,7 @@ const claims: CloudInvocationClaims = {
   scopes: ["read"],
   op: "capability.query:read",
   schema_hash: "a".repeat(64),
-  ver: 1,
+  ver: 2,
   jti: "22222222-2222-4222-8222-222222222222",
   iat: 100,
   nbf: 100,

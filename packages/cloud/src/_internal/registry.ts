@@ -22,6 +22,7 @@ import {
 } from "../contracts/widgets";
 import type { PlatformBootstrapMetadata } from "../runtime/connections";
 import { resolveAppPresentations } from "../shared/app-presentation";
+import { hasOtherProtocolVersion } from "./app-protocol-version";
 import {
   compileCapabilityPresentation,
   isPersonVisibleCapabilityQuery,
@@ -622,7 +623,7 @@ export const resolveLiveCapabilityRegistryEntry = (
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Partial<CapabilityRegistryRecord>;
   if (!app || typeof record.appId !== "string" || key !== `capabilities/${record.appId}` || record.appId !== app.id) return null;
-  if (!app.capabilities) return null;
+  if (!app.capabilities || hasOtherProtocolVersion(app)) return null;
   const endpoint = capabilityEndpoint(app.baseUrl);
   if (!endpoint) return null;
   try {
@@ -892,6 +893,6 @@ export const dashboardWidgetsOf = (
 
 /** Every declared widget, with titles and descriptions in `locale` when given. */
 export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => {
-  const apps = await listApps();
+  const apps = (await listApps()).filter((app) => !hasOtherProtocolVersion(app));
   return dashboardWidgetsOf(apps, locale, await listCapabilities(apps));
 };

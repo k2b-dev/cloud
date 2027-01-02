@@ -3,6 +3,7 @@ import { z } from "zod";
 import { capabilityHash, compileCapabilities } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
+import { CLOUD_INVOCATION_PROTOCOL_VERSION } from "../services/identity/constants";
 import * as source from "./account-source";
 import { type CapabilityDefinitions, CapabilityManifestSchema } from "./capabilities";
 
@@ -13,7 +14,7 @@ const signIn = {
   run: async () => ({ ok: true as const, data: { data: { outcome: "invalid" as const } } }),
 };
 const definitions = (): CapabilityDefinitions => ({
-  protocolVersion: 2,
+  protocolVersion: 3,
   actions: {
     verify: {
       title: "Verify sign-in",
@@ -117,7 +118,7 @@ test("app.callers lists distinct application IDs and is part of the operation's 
   const verify = definitions().actions!.verify!;
   const compile = (callers: readonly string[] | undefined) =>
     compileCapabilities("freeipa", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       actions: { verify: { ...verify, app: { ...signIn, callers } } },
     }).actions.get("verify")!.manifest;
   for (const callers of [[], ["Core"], ["core", "core"], Array.from({ length: 17 }, (_, i) => `app-${i}`)])
@@ -144,7 +145,8 @@ test("registry ignores an account source whose sign-in Action accepts other call
     description: "Directory",
     baseUrl: "http://freeipa:3000",
     routes: ["/app/freeipa"],
-    capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+    invocationVersion: CLOUD_INVOCATION_PROTOCOL_VERSION,
+    capabilities: { protocolVersion: 3, manifestHash: manifest.manifestHash },
   };
   const log = spyOn(console, "error").mockImplementation(() => {});
   const warn = spyOn(console, "warn").mockImplementation(() => {});

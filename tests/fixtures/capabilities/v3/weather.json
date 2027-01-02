@@ -1,7 +1,7 @@
 {
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "appId": "weather",
-  "manifestHash": "6c300752c4d76c9e708b6b69ce701d4c3c4c9dff96b64afcee733b0249a3a5ac",
+  "manifestHash": "57e5b000c104c0ea831599caf3f3abd531a5ccd832fad5d29cb85eba48ffd904",
   "types": [
     {
       "localId": "location",

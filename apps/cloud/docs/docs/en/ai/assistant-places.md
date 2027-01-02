@@ -67,7 +67,7 @@ import { z } from "zod";
 export const createPlaceCapabilities = (conversations: {
   read(id: string, ctx: CapabilityExecutionContext): Promise<{ title: string; summary: string }>;
 }) => defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     conversation: {
       title: "Conversation",

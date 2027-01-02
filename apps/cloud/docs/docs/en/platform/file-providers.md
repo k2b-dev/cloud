@@ -396,7 +396,7 @@ import { z } from "zod";
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export const archiveCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "folder.list": {
       title: "Browse archived documents",
@@ -561,7 +561,7 @@ import { FileProviderContextListInputSchema, FileProviderListDataSchema } from "
 import { ok } from "@k2b/stdlib";
 
 export const invoiceCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   queries: {
     "invoice.list": {
       title: "Browse invoices",

@@ -278,7 +278,7 @@ export const recentItems: (SearchItem & { openedAt: string })[] = [
 
 /** The apps' new-thing Commands that the empty search offers ("Neue Mail"), as the capability catalog lists them. */
 export const commandCatalog = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   apps: [
     ["mail", "compose", "Neue Mail", "Eine neue Nachricht schreiben", "ti ti-pencil"],
     ["notebooks", "note.compose", "Neue Notiz", "Eine neue Notiz anlegen", "ti ti-file-plus"],
@@ -289,7 +289,7 @@ export const commandCatalog = {
     appDescription: "",
     appIcon: fixtureApps.find((app) => app.id === appId)!.icon,
     manifest: {
-      protocolVersion: 2,
+      protocolVersion: 3,
       appId,
       manifestHash: "0".repeat(64),
       types: [],

@@ -5,7 +5,7 @@ import { CommandPathSchema, clearCommand, commandPath, readCommand } from "../co
 import { resolveCommandLink } from "./command-link";
 
 const compiled = compileCapabilities("demo", {
-  protocolVersion: 2,
+  protocolVersion: 3,
   commands: {
     compose: {
       title: "Compose",
@@ -21,7 +21,7 @@ test("Command compile/registry contract is a clean protocol cut with localized p
   expect(compiled.manifest.commands).toHaveLength(1);
   expect(parseCapabilityManifest(compiled.manifest, "demo").commands).toHaveLength(1);
   expect(resolveCapabilityManifestPresentation(compiled.manifest, compiled.presentation, "de").commands[0]?.title).toBe("Verfassen");
-  expect(() => parseCapabilityManifest({ ...compiled.manifest, protocolVersion: 1 }, "demo")).toThrow();
+  expect(() => parseCapabilityManifest({ ...compiled.manifest, protocolVersion: compiled.manifest.protocolVersion - 1 }, "demo")).toThrow();
 });
 test("resolution uses configured public origin, validates input, and never calls app code", () => {
   const command = compiled.manifest.commands[0]!;

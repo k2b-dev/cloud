@@ -29,7 +29,7 @@ const capabilityEntry = (reader = true): CapabilityRegistryEntry => {
   const manifest = compileCapabilities(
     "contacts",
     defineCapabilities({
-      protocolVersion: 2,
+      protocolVersion: 3,
       types: {
         contact: {
           title: "Contact",

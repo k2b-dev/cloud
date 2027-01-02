@@ -14,7 +14,7 @@ export const coreUserEvents = {
     schema: z.object({ userId: z.uuid(), provider: z.enum(["local", "ipa"]) }).strict(),
   },
 } as const;
-const declarations = defineCapabilities({ protocolVersion: 2, types: coreUserEventTypes, events: coreUserEvents });
+const declarations = defineCapabilities({ protocolVersion: 3, types: coreUserEventTypes, events: coreUserEvents });
 const publisher = appEvents(declarations);
 
 /** Creation services explicitly bind Core's shared event declarations before publishing. */

@@ -17,7 +17,7 @@ import {
 } from "./resource-reference";
 import { AuthenticatedPrincipalSchema } from "./shared";
 
-export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
+export const CAPABILITY_PROTOCOL_VERSION = 3 as const;
 /** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
 export const CAPABILITY_WIDGET_SIZE_HEADER = "x-cloud-widget-size";
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;
@@ -27,6 +27,8 @@ export const CAPABILITY_APP_ID_MAX_LENGTH = 80;
 
 export const CAPABILITY_FRAMEWORK_ERROR_CODES = {
   appUnavailable: "APP_UNAVAILABLE",
+  /** The called or the calling application was built with other protocol versions. */
+  appUpdateRequired: "APP_UPDATE_REQUIRED",
   capabilityNotFound: "CAPABILITY_NOT_FOUND",
   validationFailed: "VALIDATION_FAILED",
   schemaMismatch: "SCHEMA_MISMATCH",

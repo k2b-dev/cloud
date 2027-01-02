@@ -43,6 +43,14 @@ test("a provider with many quiet requests does not hide another provider's failu
   expect(deriveApp({ ...app("chat"), numbers: [{ ...failing, traffic: { requests: 5, errors: 5, avgMs: 1 } }] }).status).toBe("ok");
 });
 
+test("an app built with another protocol version runs with a problem, which the list and the overview count", () => {
+  const entry = deriveApp({ ...app("mail"), runtimeIssues: [{ severity: "warn", message: "Built for another version of Cloud." }] });
+  expect(entry.status).toBe("warn");
+  expect(entry.hints).toEqual([{ kind: "runtime", severity: "warn", message: "Built for another version of Cloud." }]);
+  expect(hasProblem(entry)).toBe(true);
+  expect(hasProblem(deriveApp(app("mail")))).toBe(false);
+});
+
 test("the list keeps name order, so a new hint never moves a row", () => {
   const sorted = sortApps(fixtureApps().map(deriveApp), "de").map((entry) => entry.id);
   expect(sorted).toEqual(["chat", "files", "grids", "inventar", "lager", "mail", "notebooks", "pulse", "spaces", "tools", "wiki"]);

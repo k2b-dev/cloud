@@ -1075,7 +1075,7 @@ suite("Cloud app pairing and app sessions", () => {
       act: { sub: "app:assistant" },
       op: "query:x",
       schema_hash: null,
-      ver: 1,
+      ver: 2,
       jti: crypto.randomUUID(),
       iat: now,
       nbf: now,

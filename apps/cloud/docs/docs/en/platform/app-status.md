@@ -39,7 +39,7 @@ const adminError = (context: CapabilityExecutionContext) => {
     ? null : fail(err.forbidden("Administrator access required"));
 };
 export const monitoringCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   appStatus: { summary: "status.summary", detail: "status.detail", forget: "status.forget" },
   queries: {
     "status.summary": {

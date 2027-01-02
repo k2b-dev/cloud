@@ -1207,7 +1207,7 @@ suite("AI executor integration", () => {
     const compiled = compileCapabilities(
       "demo",
       defineCapabilities({
-        protocolVersion: 2,
+        protocolVersion: 3,
         actions: {
           write: {
             title: "Write item",
@@ -5198,7 +5198,7 @@ suiteFor(
       const { manifest } = compileCapabilities(
         "demo",
         defineCapabilities({
-          protocolVersion: 2,
+          protocolVersion: 3,
           actions: {
             create: {
               title: "Create event",

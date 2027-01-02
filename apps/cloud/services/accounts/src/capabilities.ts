@@ -2,7 +2,7 @@ import { defineCapabilities, UniversalSearchDataSchema, UniversalSearchInputSche
 import { searchAccounts } from "./search";
 
 export const accountsCapabilities = defineCapabilities({
-  protocolVersion: 2,
+  protocolVersion: 3,
   types: {
     user: { title: "Account", description: "An account in the existing Core directory." },
     group: { title: "Group", description: "A group in the existing Core directory." },

@@ -52,7 +52,7 @@ const create = (idempotency: "required" | "none" = "required", policy?: Capabili
 });
 const provider = (appId: string, queries = { "draft.senders": senders() }, actions = { "draft.create": create() }) =>
   compileCapabilityManifest(appId, {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries,
     actions,
     messageDrafts: { senders: "draft.senders", create: "draft.create" },
@@ -79,7 +79,7 @@ test("a role with another schema, an open world, or a create without idempotency
   expect(() => provider("post", undefined, { "draft.create": create("none") })).toThrow("idempotency key");
   expect(() =>
     compileCapabilityManifest("post", {
-      protocolVersion: 2,
+      protocolVersion: 3,
       queries: { "draft.senders": senders() },
       messageDrafts: { senders: "draft.senders", create: "draft.create" },
     }),
@@ -142,21 +142,21 @@ test("the create input fits the capability request budget, counting text and JSO
 test("discovery returns the matching providers of the person catalog and skips a role with another schema", async () => {
   // A registry entry is checked once; a role whose Query changed its data schema no longer matches and is skipped.
   const changed = compileCapabilityManifest("other", {
-    protocolVersion: 2,
+    protocolVersion: 3,
     queries: { "draft.senders": senders(z.array(z.object({ id: z.string() }).strict())) },
     actions: { "draft.create": create() },
   });
   const apps = [
     catalogApp("post", provider("post")),
     catalogApp("other", { ...changed, messageDrafts: { senders: "draft.senders", create: "draft.create" } }),
-    catalogApp("plain", compileCapabilityManifest("plain", { protocolVersion: 2, queries: { "draft.senders": senders() } })),
+    catalogApp("plain", compileCapabilityManifest("plain", { protocolVersion: 3, queries: { "draft.senders": senders() } })),
   ];
   const found = await messageDraftProviders(
     {
       cookie: "session=fixture",
       transport: async (request) => {
         expect(request.headers.get("cookie")).toBe("session=fixture");
-        return Response.json({ protocolVersion: 2, apps, page: { hasMore: false } });
+        return Response.json({ protocolVersion: 3, apps, page: { hasMore: false } });
       },
     },
     { deadline: now + 60_000 },
@@ -166,7 +166,7 @@ test("discovery returns the matching providers of the person catalog and skips a
 
 test("discovery is bounded like every role discovery", async () => {
   let calls = 0;
-  const page = (next: string) => Response.json({ protocolVersion: 2, apps: [], page: { hasMore: true, nextCursor: next } });
+  const page = (next: string) => Response.json({ protocolVersion: 3, apps: [], page: { hasMore: true, nextCursor: next } });
   await expect(messageDraftProviders({ transport: async () => page(`cursor-${++calls}`) }, { deadline: now + 60_000 })).rejects.toThrow(
     "MESSAGE_DRAFT_CALL_BUDGET",
   );
