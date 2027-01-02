@@ -42,8 +42,8 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   /** The view's head (`ViewBar`). */
   head?: JSX.Element;
   /**
-   * How the tiles show (count, order, kind) at the end of the filters' line, as the table view has them: a quiet head
-   * holds them beside "+ Filter", and set filters take their row with them.
+   * How the tiles show (count, order, kind) at the end of the filters' line directly above the tiles, as the table
+   * view has them.
    */
   tools?: ViewTools;
   /** The choice the tiles stand in columns of (`ColumnsMenu`), before the order. */
