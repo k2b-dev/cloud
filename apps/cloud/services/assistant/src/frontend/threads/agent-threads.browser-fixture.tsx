@@ -20,11 +20,19 @@ declare global {
     threadsPage: ThreadsPageProps & {
       /** Reports a live update of the person's chats. */
       changed?: () => Promise<void>;
-      /** The text of the server's markup, before the browser drew the page again. */
-      served?: string;
+      /** The words of the list now. */
+      parts?: () => string[];
+      /** The words of the server's markup, before the browser drew the page again. */
+      served?: string[];
     };
   }
 }
+
+/** What a person reads in the list: its head, its filters, the heads of its groups and its rows. */
+export const partsOf = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLElement>(".at-head, .at-bar, [data-group], .at-row")].map((part) =>
+    part.innerText.replace(/\s+/g, " ").trim(),
+  );
 
 const openIn = (url: URL) => url.pathname.slice(AGENT_PATH.length + 1) || null;
 

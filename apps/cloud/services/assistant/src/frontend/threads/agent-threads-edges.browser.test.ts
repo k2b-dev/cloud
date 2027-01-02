@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Locator, Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
-import { shoot, threadServer, visit } from "./agent-threads.browser.test-fixture";
+import { exampleThreads, shoot, threadServer, visit } from "./agent-threads.browser.test-fixture";
 
 // The edges of the list and the frames of its controls, measured in the browser: with the mouse, with the keyboard, on a
 // wide screen and on a phone.
@@ -66,7 +66,7 @@ test("the list is at most 820 px wide, with 28 px beside it, and 20 px where its
 
 test("the ground and the focus frame of a row are one box with 8 px of air, and no line runs through it", async () => {
   for (const width of WIDTHS)
-    await visit({ width }, async (page) => {
+    await visit({ width, touch: false }, async (page) => {
       const row = page.locator(".at-row").filter({ hasText: "Compare three suppliers" });
       const link = row.getByRole("link");
       const box = await boxOf(row);
@@ -114,68 +114,128 @@ test("the ground and the focus frame of a row are one box with 8 px of air, and 
       expect(focused.ends[1]).not.toBe(surface);
       await shoot(page, `focus-${width}`);
 
-      if (width === 1440) {
-        await link.evaluate((element) => element.blur());
-        await row.hover();
-        const hovered = await look();
-        expect(hovered.lines).toEqual([surface]);
-        expect([hovered.ends[0], hovered.ends[3]]).toEqual([surface, surface]);
-        expect(hovered.ends[1]).toBe(hovered.ends[2]!);
-        expect([surface, focused.ends[1]]).not.toContain(hovered.ends[1]);
-        await shoot(page, "hover");
-      }
+      await link.evaluate((element) => element.blur());
+      await row.hover();
+      const hovered = await look();
+      expect(hovered.lines).toEqual([surface]);
+      expect([hovered.ends[0], hovered.ends[3]]).toEqual([surface, surface]);
+      expect(hovered.ends[1]).toBe(hovered.ends[2]!);
+      expect([surface, focused.ends[1]]).not.toContain(hovered.ends[1]);
+      await shoot(page, `hover-${width}`);
     });
 }, 40_000);
 
-/** The control with the focus, its frame, and what cuts the frame. */
-const controlsOf = (page: Page) =>
-  page.evaluate(async () => {
-    type Box = { left: number; top: number; right: number; bottom: number };
-    const round = ({ left, top, right, bottom }: Box) => [left, top, right, bottom].map((value) => Math.round(value * 2) / 2);
-    const active = document.activeElement as HTMLElement;
-    const area = active.closest<HTMLElement>(".at, .k2-pager")!;
-    const near: HTMLElement[] = [active, ...active.querySelectorAll<HTMLElement>("*")];
-    for (let at = active.parentElement; at && area.contains(at) && at !== area; at = at.parentElement) near.push(at);
-    const frameOf = (element: HTMLElement): Box | null => {
-      const style = getComputedStyle(element);
-      if (style.outlineStyle === "none" || !Number.parseFloat(style.outlineWidth)) return null;
-      const out = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth);
-      const box = element.getBoundingClientRect();
-      return { left: box.left - out, top: box.top - out, right: box.right + out, bottom: box.bottom + out };
-    };
-    const framed = near.find((element) => frameOf(element));
-    const frame = framed ? frameOf(framed)! : null;
-    const cut: string[] = [];
-    if (framed && frame)
-      for (let at = framed.parentElement; at; at = at.parentElement) {
-        const { overflowX, overflowY } = getComputedStyle(at);
-        const box = at.getBoundingClientRect();
-        if (overflowX !== "visible" && (frame.left < box.left - 0.1 || frame.right > box.right + 0.1)) cut.push(`${at.className} x`);
-        if (overflowY !== "visible" && (frame.top < box.top - 0.1 || frame.bottom > box.bottom + 0.1)) cut.push(`${at.className} y`);
-      }
-    return { name: active.getAttribute("aria-label") ?? active.innerText.split("\n")[0], frame: frame && round(frame), cut };
-  });
+type Box = [left: number, top: number, right: number, bottom: number];
+/**
+ * How a control looks now: the grounds of its parts, the frame around it, and whether something cuts them. The boxes are
+ * measured from the corner of the list, which scrolls.
+ */
+const lookOf = (control: Element) => {
+  const area = control.closest(".at, .k2-pager")!;
+  const parts = [control, ...control.querySelectorAll("*")];
+  for (let part = control.parentElement; part && part !== area; part = part.parentElement) parts.push(part);
+  const grounds: { color: string; box: Box; cut: boolean }[] = [];
+  const corner = area.getBoundingClientRect();
+  const fromCorner = ([left, top, right, bottom]: Box): Box => [
+    left - corner.left,
+    top - corner.top,
+    right - corner.left,
+    bottom - corner.top,
+  ];
+  let frame: { box: Box; cut: boolean } | null = null;
+  const boxOfPart = (part: Element, out: number): Box => {
+    const { left, top, right, bottom } = part.getBoundingClientRect();
+    return [left - out, top - out, right + out, bottom + out];
+  };
+  const isCut = (part: Element, [left, top, right, bottom]: Box) => {
+    for (let around = part.parentElement; around; around = around.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(around);
+      const box = around.getBoundingClientRect();
+      if (overflowX !== "visible" && (left < box.left - 0.1 || right > box.right + 0.1)) return true;
+      if (overflowY !== "visible" && (top < box.top - 0.1 || bottom > box.bottom + 0.1)) return true;
+    }
+    return false;
+  };
+  for (const part of parts) {
+    const { backgroundColor, outlineStyle, outlineWidth, outlineOffset, boxShadow } = getComputedStyle(part);
+    grounds.push({ color: backgroundColor, box: fromCorner(boxOfPart(part, 0)), cut: isCut(part, boxOfPart(part, 0)) });
+    // A frame is an outline, or a ring without blur around a field.
+    const ring = /\) 0px 0px 0px ([\d.]+)px(?! inset)/.exec(boxShadow)?.[1];
+    const out =
+      outlineStyle !== "none" && Number.parseFloat(outlineWidth)
+        ? Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset)
+        : ring;
+    if (out === undefined || frame) continue;
+    const box = boxOfPart(part, Number(out));
+    frame = { box: fromCorner(box), cut: isCut(part, box) };
+  }
+  return { name: control.getAttribute("aria-label") || (control.textContent ?? "").slice(0, 30), grounds, frame };
+};
 
-test("every control that Tab reaches shows its whole focus frame", async () => {
+test("every control shows its whole frame with the keyboard, and with the mouse a whole ground inside of it", async () => {
+  // All of them stand on one page, so nothing loads while the test goes from one to the next.
+  const few = exampleThreads().slice(0, 10);
+  // In a narrow window the thread covers the list, so each has its own turn.
   for (const width of WIDTHS)
     for (const at of width === 1440 ? ["/today-2"] : ["", "/today-2"])
-      await visit({ width, at }, async (page) => {
-        const seen: { name: string | null | undefined; frame: number[] | null; cut: string[] }[] = [];
+      await visit({ width, at, touch: false, server: threadServer(few) }, async (page) => {
         const controls = page.locator(".at, .k2-pager").locator("a[href], button, input").filter({ visible: true });
-        const count = await controls.count();
-        // From the first control with Tab alone, so that the browser shows every frame.
-        await controls.first().focus();
+        const all = await controls.all();
+        expect(all.length).toBeGreaterThanOrEqual(at && width === 390 ? 2 : few.length + 6);
+        await page.mouse.move(0, 0);
+        await settled(page);
+        const quiet = await Promise.all(all.map((control) => control.evaluate(lookOf)));
+        expect(quiet.filter(({ frame }) => frame)).toEqual([]);
+
+        // From the first control on with the keys alone, so that the browser shows every frame.
+        await all[0]!.focus();
         await page.keyboard.press("Tab");
         await page.keyboard.press("Shift+Tab");
-        for (let turn = 0; turn < 120 && seen.length < count; turn++) {
-          if (await page.evaluate(() => !!document.activeElement?.closest(".at, .k2-pager"))) {
+        const frames = new Map<number, Box>();
+        for (let turn = 0; turn < 100 && frames.size < all.length; turn++) {
+          const index = await controls.evaluateAll((elements) => elements.indexOf(document.activeElement!));
+          if (index >= 0) {
             await settled(page);
-            seen.push(await controlsOf(page));
+            const { name, frame } = await all[index]!.evaluate(lookOf);
+            if (!frame || frame.cut) throw new Error(`${name} at ${width} px: ${frame ? "its frame is cut" : "it has no frame"}`);
+            frames.set(index, frame.box);
           }
           await page.keyboard.press("Tab");
         }
-        expect(seen.map(({ name }) => name)).toHaveLength(count);
-        expect(seen.filter(({ frame, cut }) => !frame || cut.length)).toEqual([]);
+        expect(frames.size).toBe(all.length);
+
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        let rows = 0;
+        for (const [index, control] of all.entries()) {
+          await control.hover();
+          await settled(page);
+          const { name, grounds } = await control.evaluate(lookOf);
+          const [left, top, right, bottom] = frames.get(index)!;
+          for (const [part, ground] of grounds.entries()) {
+            if (ground.color === quiet[index]!.grounds[part]!.color) continue;
+            const inside = [ground.box[0] - left, ground.box[1] - top, right - ground.box[2], bottom - ground.box[3]];
+            if (ground.cut || Math.min(...inside) < -0.5) throw new Error(`${name} at ${width} px: its ground leaves its frame, ${inside}`);
+          }
+          const row = await control.evaluate((element) => {
+            const around = element.closest(".at-row");
+            if (!around) return null;
+            const own = around.getBoundingClientRect();
+            const corner = element.closest(".at")!.getBoundingClientRect();
+            const [first, last] = [around.querySelector(".at-dot")!, around.querySelector(".at-time")!].map((part) =>
+              part.getBoundingClientRect(),
+            );
+            return {
+              box: [own.left - corner.left, own.top - corner.top, own.right - corner.left, own.bottom - corner.top],
+              air: [first!.left - own.left, own.right - last!.right],
+            };
+          });
+          if (!row) continue;
+          rows++;
+          // The ground of a row is its box, and the frame is drawn inside of it.
+          const round = (numbers: number[]) => numbers.map((number) => Math.round(number * 10) / 10);
+          expect({ name, box: round(row.box), air: round(row.air) }).toEqual({ name, box: round([left, top, right, bottom]), air: [8, 8] });
+        }
+        expect(rows).toBe(at && width === 390 ? 0 : few.length);
       });
 }, 60_000);
 

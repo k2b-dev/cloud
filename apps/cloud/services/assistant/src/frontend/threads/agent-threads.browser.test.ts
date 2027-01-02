@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
-import { exampleThreads, LIST, PAGE_SIZE, shoot, threadServer, visit } from "./agent-threads.browser.test-fixture";
+import { exampleThreads, LIST, PAGE_SIZE, ready, shoot, threadServer, visit } from "./agent-threads.browser.test-fixture";
 
 // The list of an agent's threads and the way through them with ↑ and ↓. What only a browser knows stands in this file: the
 // keys, the history, the scrolled rows and what the server draws. The edges and the focus frames have their own file.
@@ -163,6 +163,21 @@ describe("the way through the threads", () => {
     });
   }, 30_000);
 
+  test("a refresh of the list does not swallow a step into the next page", async () => {
+    await visit({ width: 390, at: "/older-4" }, async (page, server) => {
+      const answer = Promise.withResolvers<void>();
+      server.held = answer.promise;
+      const asked = page.waitForRequest("**/threads**");
+      await returnToWindow(page);
+      await asked;
+      await page.getByRole("link", { name: "Next (↓)" }).click();
+      answer.resolve();
+      await page.waitForURL(`**${LIST}/older-5`);
+      expect(server.asked[0]).not.toContain("cursor=");
+      expect(server.asked.at(-1)).toContain("cursor=");
+    });
+  }, 30_000);
+
   test("a step to a thread out of sight brings its row into view, and the focus stays where it was", async () => {
     await visit({ at: "/older-3" }, async (page) => {
       const next = page.getByRole("link", { name: "Next (↓)" });
@@ -187,7 +202,7 @@ describe("the address", () => {
       await row(page, "Offer for Example Kitchens").click();
       await step(page, "ArrowDown", "wait-2");
       await page.reload();
-      await page.locator("body[data-ready]").waitFor();
+      await ready(page);
       expect(openThread(page)).toBe("wait-2");
       expect(await page.getByRole("heading", { name: "Invoice without an order number" }).count()).toBe(1);
       await page.goBack();
@@ -213,7 +228,7 @@ describe("the address", () => {
       await row(page, "Offer for Example Kitchens").waitFor({ state: "detached" });
       expect(await list(page).locator(".at-title").allInnerTexts()).toEqual(["Weekly figures for Clara", "Move the meeting with Clara"]);
       await page.reload();
-      await page.locator("body[data-ready]").waitFor();
+      await ready(page);
       expect(await page.getByRole("searchbox", { name: "Search threads" }).inputValue()).toBe("clara");
       expect(await list(page).getByRole("link").count()).toBe(2);
       // One question for each pause in typing, not for each letter.
@@ -227,12 +242,15 @@ describe("the states", () => {
     for (const locale of ["en", "de"] as const)
       for (const at of ["", "/today-1?filter=open"])
         await visit({ locale, at }, async (page, server) => {
-          const shown = await page.locator("#root").innerText();
-          const words = (text: string) => text.split(/\s+/).filter(Boolean);
-          const served = words(await page.evaluate(() => window.threadsPage.served!));
-          expect(served).toContain(locale === "en" ? "threads" : "Vorgänge");
-          expect(words(shown).slice(0, served.length)).toEqual(served);
-          expect(server.asked).toEqual([]);
+          // The first rows are enough: how many more the browser draws depends on the height of the window.
+          const count = at ? 4 : 14;
+          const served = (await page.evaluate(() => window.threadsPage.served!)).slice(0, count);
+          expect(served).toHaveLength(count);
+          expect(served[0]).toContain(locale === "en" ? "threads today" : "Vorgänge heute");
+          const shown = await page.evaluate(() => window.threadsPage.parts!());
+          expect(shown.slice(0, count)).toEqual(served);
+          // The browser asks for the next page at most, and never again for the first one.
+          expect(server.asked.filter((asked) => !asked.includes("cursor="))).toEqual([]);
           await shoot(page, `list-${locale}${at ? "-open" : ""}`);
         });
   }, 40_000);
@@ -279,12 +297,17 @@ describe("the states", () => {
 
   test("an error keeps the rows that are there and says so", async () => {
     await visit({}, async (page, server) => {
-      const rows = await list(page).getByRole("link").count();
+      const first = () =>
+        list(page)
+          .locator(".at-title")
+          .evaluateAll((titles) => titles.slice(0, 10).map((title) => title.textContent));
+      const rows = await first();
+      expect(rows).toHaveLength(10);
       server.mode = "cut";
       await returnToWindow(page);
       await page.getByText("The server cannot be reached. Check your connection and try again.").waitFor();
       expect(await page.getByText("The list shows what was loaded before.").count()).toBe(1);
-      expect(await list(page).getByRole("link").count()).toBe(rows);
+      expect(await first()).toEqual(rows);
       await shoot(page, "error-with-rows");
       server.mode = "answer";
       await page.getByRole("button", { name: "Try again" }).click();

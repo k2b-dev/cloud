@@ -272,20 +272,25 @@ type Visit = {
   /** The address below the list, such as `/today-1?filter=failed`. */
   at?: string;
   width?: 1440 | 390;
+  /** A screen that is touched, as on a phone. A narrow window on a computer has a mouse. */
+  touch?: boolean;
   locale?: "en" | "de";
   /** Without the first page of the server, the browser asks for it. */
   first?: boolean;
 };
 
+/** The browser has drawn the page. Its body has no height of its own, so it never counts as visible. */
+export const ready = (page: Page) => page.locator("body[data-ready]").waitFor({ state: "attached" });
+
 /** Opens the page, runs the test, and fails on every error that the page reported. */
 export const visit = async (
-  { server = threadServer(), at = "", width = 1440, locale = "en", first = true }: Visit,
+  { server = threadServer(), at = "", width = 1440, touch = width === 390, locale = "en", first = true }: Visit,
   run: (page: Page, server: ThreadServer) => Promise<void>,
 ) => {
   const context = await browser.newContext({
-    viewport: { width, height: width === 390 ? 844 : 900 },
-    isMobile: width === 390,
-    hasTouch: width === 390,
+    viewport: { width, height: touch ? 844 : 900 },
+    isMobile: touch,
+    hasTouch: touch,
     reducedMotion: "reduce",
     locale,
     timezoneId: "UTC",
@@ -322,7 +327,7 @@ export const visit = async (
   });
   try {
     await page.goto(`${ORIGIN}${LIST}${at}`);
-    await page.locator("body[data-ready]").waitFor();
+    await ready(page);
     await settled(page);
     await run(page, server);
     expect(errors).toEqual([]);

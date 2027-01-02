@@ -152,6 +152,14 @@ export const createAgentThreads = (options: AgentThreadsOptions) => {
     // The step ended a search that was still on its way.
     if (threadsPlace(place().filter, text()).search !== place().search) search(text());
   };
+  /** Loads the next page, also when a refresh of the list runs or comes in between, which stops it. */
+  const loadNext = async () => {
+    const loaded = list.pages().length;
+    await list.loadMore();
+    if (list.error() || list.pages().length > loaded) return;
+    await list.refresh();
+    await list.loadMore();
+  };
   const target = (step: 1 | -1): PagerTarget | undefined => {
     const to = stepInWalk(walk()!, step);
     if (!to) return undefined;
@@ -159,11 +167,11 @@ export const createAgentThreads = (options: AgentThreadsOptions) => {
     return {
       href: threadsHref(options.path, place()),
       onNavigate: async (nav) => {
-        await list.loadMore();
+        await loadNext();
         if (nav.signal.aborted || options.open() === null) return;
         const loaded = stepInWalk(walk()!, step);
         if (loaded && loaded !== "next page") openThread(loaded.id, "step", nav);
-        else if (list.error()) toast(t().nextFailed, { status: "bad" });
+        else if (loaded) toast(t().nextFailed, { status: "bad" });
       },
     };
   };
