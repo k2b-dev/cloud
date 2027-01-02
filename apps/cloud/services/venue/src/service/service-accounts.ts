@@ -45,7 +45,7 @@ export const venueServiceAccounts: ObjectServiceAccountsDeclaration = {
         venue,
         entries: [entry, ...further],
       } = await accountEntries(tx, id, serviceAccountId);
-      if (!entry) return giveAccess(tx, { id: venue.id, shortId: id }, { type: "service_account", serviceAccountId }, level);
+      if (!entry) return giveAccess(tx, { id: venue.id, shortId: id }, { type: "service_account", serviceAccountId }, level, null);
       const removed = await removeEntries(tx, further);
       return removed.ok ? updateAccess({ id: entry.id, permission: level, object: ref }, tx) : removed;
     },

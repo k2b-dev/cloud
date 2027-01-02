@@ -187,7 +187,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
 - No API key can use these routes, also not one of the person. The pages **Service
   accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
   an account with `owner` can read the activity of the person, which names service
-  accounts that the person created or changed.
+  accounts that the person created or changed. A key with all rights of a person finds in
+  the directory search what that person finds.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -324,6 +325,10 @@ above, such as the entries of its folder. If your objects inherit nothing, pass
 `inherited: null`. Cloud picks the entry through which the owner manages the object
 and stores it as the basis. An entry of the object itself comes first.
 
+Only the owner adds the account. So pass the `accessSubject` of the request as
+`requestedBy`. For the person in the browser and for a program that acts with all their
+rights, it is the person.
+
 ```ts
 const created = await createAccess(
   {
@@ -333,6 +338,7 @@ const created = await createAccess(
       own: tx`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
       inherited: null,
     },
+    requestedBy: c.get("accessSubject"),
   },
   tx,
 );
@@ -346,8 +352,17 @@ const created = await createAccess(
 - If the owner does not manage the object through one of these entries, the answer
   is `403` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
 - The answer is the same if the owner loses **Manage** at the same moment.
-- Without `resourceAccess`, `createAccess()` refuses such an account. For
-  every other recipient the option changes nothing.
+- Everybody else gets `403` with the code `ACCOUNT_NOT_AVAILABLE`, also with the exact
+  ID. The answer is the same for an account that does not exist or is disabled. Pass it on
+  as it is, and do not say more, such as that the account belongs to somebody else.
+- An account with [all rights of its person](#an-account-with-all-rights-of-its-person)
+  gets no entry, because it reaches what the person reaches. The owner gets `403` with the
+  code `ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`. An entry from before stays and works as before.
+- If nobody makes the request, such as in work of your application itself, pass
+  `requestedBy: null`. Then no account of a person can be added.
+- Without `resourceAccess` and `requestedBy`, `createAccess()` refuses every account of a
+  person with `ACCOUNT_NOT_AVAILABLE`. For every other recipient the two options change
+  nothing.
 
 ### Check it
 
@@ -423,9 +438,11 @@ If objects inherit entries, call `accessAtRest({ resourceAccessIds })` with the 
 query as above, and pass `resourceAccessIds` to `getAccess()`. Without it, every
 permission with an inherited basis is shown at rest.
 
-If somebody adds the account again and it has an entry at the object, call
-`renewAccess({ id, permission, resourceAccess })` instead of answering that it
-exists already. An entry at rest gets a new basis and the new level, unless an app
+If the person adds the account again and it has an entry at the object, call
+`renewAccess({ id, permission, resourceAccess, requestedBy })` instead of answering that it
+exists already. Only the owner renews it, with the same answers as `createAccess()`.
+Everybody else who manages the object can still lower the entry with `updateAccess()` or
+remove it. An entry at rest gets a new basis and the new level, unless an app
 signs in with the account. An entry that
 counts stays as it is, and the answer is `409`.
 
@@ -437,9 +454,10 @@ link row has to go as well, so its foreign key to `auth.access` needs
 
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
-access list that contains the account shows its name to everyone who may see the
-list. Only the administration shows the account and its key to administrators, so that
-they can [stop it](#disable-and-enable).
+access list that contains the account shows its name and the name of the owner to everyone
+who may see the list. `resolveDisplayNames()` adds the owner as `serviceAccountOwnerName`;
+`toAccessMember()` leaves it out. Only the administration shows the account and its key to
+administrators, so that they can [stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 

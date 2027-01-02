@@ -188,10 +188,13 @@ const share = async (key: string, target: { userId?: string; groupId?: string })
 };
 const addTo = async (key: string, serviceAccountId: string, permission: "read" | "write" = "write") => {
   const ids = things.get(key) ?? [];
+  const [account] = await sql<{ owner: string | null }[]>`
+    SELECT owned_by_user_id AS owner FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid`;
   const granted = await createAccess({
     principal: { type: "service_account", serviceAccountId },
     permission,
     resourceAccess: { own: ids, inherited: null },
+    requestedBy: account?.owner ? { type: "user", userId: account.owner } : null,
   });
   if (!granted.ok) throw new Error(granted.error.message);
   things.set(key, [...ids, granted.data.id]);

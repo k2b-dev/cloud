@@ -133,12 +133,15 @@ allows Edit. An account that the notebook was also shared with has the access of
 | Of the organization | What was shared with it, up to Manage |
 
 The search under **Access** does not find your own service accounts yet, so share the
-notebook with them in the terminal. Copy the ID of the account from the list:
+notebook with them in the terminal, by the name or ID of the account:
 
 ```bash
 cld account service-accounts list
-cld notebooks access grant "Team handbook" --service-account <account-id> --permission write
+cld notebooks access grant "Team handbook" --service-account "Backup script" --permission write
 ```
+
+Only you can add your account. Other managers see it in the list with your name, and can lower or
+remove its entry. An account that has all your rights needs no share.
 
 The entry of your account rests on the entry that let you manage the notebook when you shared it.
 If that one no longer allows **Manage**, the entry of your account says **Paused** and gives no

@@ -218,6 +218,12 @@ export const accountWorld = () => {
     for (const id of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   };
 
+  /** A key with all rights of this person, as they use it in the terminal. */
+  const personalKey = async (person: Person, notebook: Notebook) =>
+    keyOf(await addAccount("owner", { person, notebook, name: "Terminal" }), null);
+  /** Notebooks at an address of its own, for `cld`. */
+  const serve = () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => router.fetch(request) });
+
   /** Only the process of Notebooks ends what belongs to a notebook. */
   const open = () => initializeTestPlatform("notebooks");
 
@@ -230,6 +236,8 @@ export const accountWorld = () => {
     addAccount,
     share,
     signIn,
+    personalKey,
+    serve,
     close,
   };
 };

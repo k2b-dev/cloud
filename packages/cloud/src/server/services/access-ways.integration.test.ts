@@ -376,13 +376,15 @@ suiteFor(
         await share(id, who.target, level);
         return { id, basis: null };
       }
-      const basis = await share(id, { userId: who.person }, "admin");
+      const { person } = who;
+      const basis = await share(id, { userId: person }, "admin");
       const { serviceAccountId } = who.target;
-      if (!serviceAccountId || (level !== "read" && level !== "write")) throw new Error("fixture");
+      if (!person || !serviceAccountId || (level !== "read" && level !== "write")) throw new Error("fixture");
       const added = await createAccess({
         principal: { type: "service_account", serviceAccountId },
         permission: level,
         resourceAccess: { own: accessIds(id), inherited: null },
+        requestedBy: { type: "user", userId: person },
       });
       if (!added.ok) throw new Error(added.error.message);
       entries.set(id, [...accessIds(id), added.data.id]);

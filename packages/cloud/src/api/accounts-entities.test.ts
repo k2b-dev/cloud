@@ -67,12 +67,14 @@ describe("accounts entity routes", () => {
     ).toBe(200);
     expect((await routes.request("/entities?service_account_kinds=%20,%20")).status).toBe(200);
     expect((await routes.request("/entities?service_account_owner=organization")).status).toBe(200);
+    expect((await routes.request("/entities?service_account_owner=me")).status).toBe(200);
     expect(seen).toEqual([
       { kinds: undefined, status: undefined },
       { kinds: ["standalone", "agent"], status: "active" },
       { kinds: ["user_delegated", "resource_bound"], status: "disabled" },
       { kinds: undefined, status: undefined },
       { kinds: undefined, owner: "organization", status: undefined },
+      { kinds: undefined, owner: "me", status: undefined },
     ]);
     for (const query of [
       "service_account_kinds=agent,unknown",
@@ -82,7 +84,7 @@ describe("accounts entity routes", () => {
     ]) {
       expect((await routes.request(`/entities?${query}`)).status).toBe(400);
     }
-    expect(seen).toHaveLength(5);
+    expect(seen).toHaveLength(6);
   });
 
   test("asks for the accounts with which apps sign in only when the request names them", async () => {

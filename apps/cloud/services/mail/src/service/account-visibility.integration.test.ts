@@ -126,7 +126,8 @@ suiteFor(
       if (level !== "none")
         for (const mailbox of [open, gone]) {
           const granted = await grantMailboxAccess({
-            context: manager.context,
+            // Nobody else can add it.
+            context: (sort === "own" ? caller.person : manager).context,
             mailboxId: mailbox.id,
             principal: caller.principal,
             ...GRANTS[level],
