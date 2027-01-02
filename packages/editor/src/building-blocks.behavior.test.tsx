@@ -386,8 +386,8 @@ describe("slash menu matching", () => {
       const head = view.dom.querySelector(".cm-slash-back")!;
       for (const type of ["mousedown", "mouseup"]) head.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
     };
+    // Found by nothing, by the first step together with the name, and by no language either.
     for (const back of [() => menu.key("Escape"), () => menu.key("ArrowLeft"), press])
-      // Found by nothing, by the first step together with the name, and by no language either.
       for (const name of ["", "code", "co"])
         for (const letters of ["", "py", "ru", "xyz"]) {
           menu.type(`/${name}`);
