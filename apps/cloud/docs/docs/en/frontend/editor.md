@@ -614,7 +614,8 @@ formula, the grid colors its addresses, frames the cells, shows the letters and
 numbers, and adds the cell that the person clicks. It asks `formulas.read` which
 cells a formula names and `formulas.point` what a click writes at the caret;
 `null` means that no address fits there, and the click selects the cell. Both
-come with `createNotebookTablePresentation` too.
+come with `createNotebookTablePresentation` too; without them a formula stays
+plain text while a person writes it.
 
 Without `formulas`, as in Mail, there is no such line, and the text of the other
 cells stays as it is. A server that plans table actions for a

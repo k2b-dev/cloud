@@ -112,8 +112,9 @@ export type TableHost = {
   formulas?: {
     move: T.MoveFormulas;
     rename: T.RenameFormulas;
-    read: T.ReadFormula;
-    point: T.PointFormula;
+    /** With both of these, an open formula shows its cells, and a click on a cell adds its address. */
+    read?: T.ReadFormula;
+    point?: T.PointFormula;
   };
 };
 export type MenuAction = T.MenuAction;
@@ -1261,7 +1262,7 @@ const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
 /** Undo and redo end the writing, and the field goes to the cell that they changed. An open cell and a formula stay open. */
 const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") => {
   const edit = choices.get(view)?.edit;
-  const formula = hostOf(view)?.formulas && fieldOf(wrap).textContent!.startsWith("=");
+  const formula = hostOf(view)?.formulas?.point && fieldOf(wrap).textContent!.startsWith("=");
   finish(view);
   if (edit && (!edit.over || formula)) open(view, wrap, edit.caret[1]);
   undoing.set(view, choices.get(view));
@@ -1363,7 +1364,7 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
   }
   if (altKey) {
     if (!arrow) return;
-    if (edit && a.r && hostOf(view)?.formulas && field.textContent!.startsWith("=")) {
+    if (edit && a.r && hostOf(view)?.formulas?.point && field.textContent!.startsWith("=")) {
       taken();
       return deferredParts()?.pointByKey(view, tableTools, wrap, event);
     }

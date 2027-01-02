@@ -58,8 +58,8 @@ const cellOf = (target: EventTarget | null) =>
 /** The formula that a person writes in this grid, in the cell or in the line above. The header holds only titles. */
 const openFormula = (view: EditorView, tools: TableTools, wrap: HTMLElement) => {
   const choice = tools.choices.get(view);
-  const formulas = view.state.facet(tools.tableHost)?.formulas;
-  if (!formulas || !choice?.held || !choice.a.r || view.state.readOnly || tools.chosenWrap(view) !== wrap) return null;
+  const { read, point } = view.state.facet(tools.tableHost)?.formulas ?? {};
+  if (!read || !point || !choice?.held || !choice.a.r || view.state.readOnly || tools.chosenWrap(view) !== wrap) return null;
   const field = tools.fieldOf(wrap);
   if (!(choice.edit || choice.composing) || !field.textContent!.startsWith("=")) return null;
   if (choice.composing === true) {
@@ -68,7 +68,9 @@ const openFormula = (view: EditorView, tools: TableTools, wrap: HTMLElement) => 
   }
   const table = tools.tableOf(view);
   const { edit } = choice;
-  return edit && table ? { formulas, field, table, edit, row: choice.a.r, own: choice.a, text: tools.textOf(field) } : null;
+  return edit && table
+    ? { formulas: { read, point }, field, table, edit, row: choice.a.r, own: choice.a, text: tools.textOf(field) }
+    : null;
 };
 type OpenFormula = NonNullable<ReturnType<typeof openFormula>>;
 
@@ -283,9 +285,10 @@ export const attachFormula = (view: EditorView, tools: TableTools, wrap: HTMLEle
         : writes
           ? textOf(field)
           : cellDisplayMap(tools.cellOf(table, choice.a)?.text ?? "").text;
-    const isFormula = shown.startsWith("=");
+    const read = view.state.facet(tableHost)?.formulas?.read;
+    const isFormula = !!read && shown.startsWith("=");
     wrap.toggleAttribute("data-addresses", isFormula);
-    const found = isFormula ? (view.state.facet(tableHost)?.formulas?.read(shown, table!, choice!.a.r) ?? []) : [];
+    const found = isFormula ? read(shown, table!, choice!.a.r) : [];
     // The same cells have the same color, so a cell never has two frames.
     const colors = new Map<string, number>();
     areas = [];
