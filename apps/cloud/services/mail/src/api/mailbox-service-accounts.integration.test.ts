@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -10,6 +13,7 @@ import { withAdminOAuth } from "../../../../../../scripts/fixtures/admin-oauth";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { objectServiceAccountsHttp } from "../../../../../../scripts/fixtures/object-service-accounts-http";
+import { installFirstPartyModules } from "../../../../cli/test/fixtures/first-party";
 import { mailCapabilities } from "../capabilities";
 import { app } from "../config";
 import { accountSorts } from "../service/account-sorts.test-fixture";
@@ -379,6 +383,86 @@ suiteFor(
       (SELECT count(*)::int FROM auth.access WHERE service_account_id = ${id}::uuid) AS entries`;
     expect(left).toEqual({ accounts: 0, entries: 0 });
   });
+
+  /** Anna and Ben both manage the mailbox, and Anna has an account with rights of its own. */
+  const withOwnAccount = async () => {
+    const mailbox = await addMailbox("Orders", []);
+    const [anna, ben] = [await signedIn(), await signedIn()];
+    const basis = await give(mailbox, "user_id", anna.id, "admin");
+    await give(mailbox, "user_id", ben.id, "admin");
+    const own = await addCaller("own", mailbox, { person: anna });
+    /** Takes "Manage" from Anna, so the entry of her account is paused. */
+    const pause = async () =>
+      expect((await mail(ben.headers, "PATCH", `/${mailbox.shortId}/access/${basis}`, { permission: "write" })).status).toBe(200);
+    return { mailbox, anna, ben, own, pause };
+  };
+
+  test("only the person who owns an account adds it; for somebody else who manages the mailbox it does not exist", async () => {
+    const { mailbox, anna, ben, own, pause } = await withOwnAccount();
+    const add = async (by: Headers, serviceAccountId: string, scope: "mailbox" | "assigned" = "mailbox") => {
+      const principal = { type: "service_account", serviceAccountId };
+      const response = await mail(by, "POST", `/${mailbox.shortId}/access`, { principal, permission: "read", scope });
+      return { status: response.status, body: (await response.json()) as unknown };
+    };
+    const unknown = await add(ben.headers, crypto.randomUUID());
+    expect(unknown).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+    for (const scope of ["mailbox", "assigned"] as const) expect(await add(ben.headers, own.id, scope)).toEqual(unknown);
+    expect(await entryOf(ben.headers, mailbox, own.id)).toBeUndefined();
+
+    expect((await add(anna.headers, own.id)).status).toBe(200);
+    const added = await entryOf(ben.headers, mailbox, own.id);
+    expect(added).toMatchObject({ permission: "read", serviceAccountOwnerName: "Anna Example" });
+    // Everybody who reads the whole mailbox sees the members, without the owner of an account.
+    const members = await mail(ben.headers, "GET", `/${mailbox.shortId}/access/members`);
+    expect(members.status).toBe(200);
+    expect(await members.text()).not.toContain("serviceAccountOwnerName");
+
+    await pause();
+    expect(await entryOf(ben.headers, mailbox, own.id)).toMatchObject({ id: added?.id, atRest: true });
+    expect(await add(ben.headers, own.id)).toEqual(unknown);
+    expect(await entryOf(ben.headers, mailbox, own.id)).toMatchObject({ id: added?.id, atRest: true });
+  });
+
+  test("`cld` adds the account for its owner, and gives somebody else the same answer as for an unknown ID", async () => {
+    const { mailbox, anna, ben, own } = await withOwnAccount();
+    const home = await mkdtemp(join(tmpdir(), "cld-mail-own-"));
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: router.fetch });
+    try {
+      await installFirstPartyModules(home, ["mail"]);
+      const entry = new URL("../../../../cli/src/index.ts", import.meta.url).pathname;
+      /** `cld mail access …` with a personal API key of this person. */
+      const cldOf = async (person: typeof anna) => {
+        const { account } = await addCaller("owner", mailbox, { person });
+        const scopes = ["read", "write", "admin"];
+        const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name: "cld", scopes });
+        if (!key.ok) throw new Error(key.error.message);
+        const signIn = ["--server", `http://127.0.0.1:${server.port}`, "--token", key.data.token];
+        return async (...args: string[]) => {
+          const child = Bun.spawn({
+            cmd: [process.execPath, "run", entry, ...signIn, "mail", "access", ...args],
+            cwd: home,
+            env: { ...process.env, CLD_LOCALE: "en", HOME: home, XDG_CONFIG_HOME: home },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+          });
+          const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+          return { code, out, err };
+        };
+      };
+      const [asAnna, asBen] = [await cldOf(anna), await cldOf(ben)];
+      const grant = (by: typeof asAnna, id: string) => by("grant", mailbox.shortId, "--service-account", id, "--permission", "read");
+      const [foreign, unknown] = [await grant(asBen, own.id), await grant(asBen, crypto.randomUUID())];
+      expect(foreign).toEqual(unknown);
+      expect(foreign.code).not.toBe(0);
+      expect(foreign.err).toContain("Only the person who owns an account can add it");
+      expect(await grant(asAnna, own.id)).toMatchObject({ code: 0, err: "" });
+      expect((await asBen("list", mailbox.shortId)).out).toMatch(/OWNER[\s\S]*service account +Anna Example +read /);
+    } finally {
+      await server.stop(true);
+      await rm(home, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   test("showing that somebody looks at a conversation is no change, and composing is one", async () => {
     const { mailbox, anna } = await managed(["mine"]);
