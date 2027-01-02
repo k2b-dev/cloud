@@ -58,7 +58,6 @@ describe("accessMemberEntries", () => {
           displayName: "Empfang",
           serviceAccountKind: "agent",
           serviceAccountDescription: "Agent",
-          serviceAccountManagedByApp: true,
         },
       ],
       { locale: "de" },

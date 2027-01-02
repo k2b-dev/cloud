@@ -752,7 +752,7 @@ export const list = async (
   const { t } = accessMessages.resolve(params.locale ? [params.locale] : []);
   return {
     items: await Promise.all(
-      rows.map(async (row) => {
+      rows.map(async (row): Promise<EntityListItem> => {
         const entity = mapEntityRow(row);
         if (entity.kind === "service_account" && entity.serviceAccount.kind === "code") {
           const presentation = await presentCode({
