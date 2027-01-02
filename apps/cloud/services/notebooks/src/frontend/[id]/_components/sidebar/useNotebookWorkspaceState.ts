@@ -15,6 +15,7 @@ type WorkspaceState = {
   favoriteNoteIds: string[] | null;
   tags: TagSummary[];
   attachmentCount: number;
+  trashCount?: number | null;
   pageTemplates: PageTemplateSummary[];
   calloutLooks?: CalloutLook[];
 };
@@ -48,6 +49,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
           favoriteNoteIds: null,
           tags: ctx.tags,
           attachmentCount: ctx.attachmentCount,
+          trashCount: ctx.trashCount,
           pageTemplates: ctx.pageTemplates,
           calloutLooks: ctx.calloutLooks,
         },
@@ -74,6 +76,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
   });
   const tags = createMemo(() => current()?.tags ?? ctx.tags);
   const attachmentCount = createMemo(() => current()?.attachmentCount ?? ctx.attachmentCount);
+  const trashCount = createMemo(() => current()?.trashCount ?? 0);
   const pageTemplates = createMemo(() => current()?.pageTemplates ?? ctx.pageTemplates);
   /** A title typed in the editor shows in the sidebar before the next save reaches every reader. */
   const titleOf = (note: { id: string; title: string }) => optimisticTitles().get(note.id) ?? note.title;
@@ -166,6 +169,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
     selectedNoteId,
     tags,
     attachmentCount,
+    trashCount,
     pageTemplates,
     workspaceError: () => workspace.error() ?? refreshError() ?? tree.error() ?? list.error(),
     workspaceRefreshing: () => workspace.refreshing() || refreshing(),

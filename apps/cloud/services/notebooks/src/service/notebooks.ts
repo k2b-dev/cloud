@@ -16,6 +16,7 @@ import {
   NOTEBOOKS_APP_ID,
 } from "./access";
 import * as activity from "./activity";
+import { liveNotes } from "./live-notes";
 import * as notes from "./notes";
 import { welcomeMarkdown } from "./welcome";
 import { invalidated, notebookUpdated, workspaceTransaction } from "./workspace-events";
@@ -135,7 +136,7 @@ const noteExistsInNotebook = async (noteId: string, notebookId: string): Promise
   const [row] = await sql<{ exists: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
-      FROM notebooks.notes
+      FROM ${liveNotes()} AS notes
       WHERE id = ${noteId}::uuid
         AND notebook_id = ${notebookId}::uuid
     ) AS exists
@@ -191,7 +192,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
             n.updated_at,
             visible.permission_rank
           FROM notebooks.notebooks n
-          LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
+          LEFT JOIN ${liveNotes()} h ON h.id = n.homepage_note_id
           JOIN LATERAL (
             SELECT MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
             FROM notebooks.notebook_access na
@@ -225,7 +226,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
             n.updated_at,
             visible.permission_rank
           FROM notebooks.notebooks n
-          LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
+          LEFT JOIN ${liveNotes()} h ON h.id = n.homepage_note_id
           JOIN LATERAL (
             SELECT MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
             FROM notebooks.notebook_access na
@@ -334,7 +335,7 @@ export const listAdmin = async (
       COUNT(na.access_id)::int AS permission_count
     FROM notebooks.notebooks n
     LEFT JOIN notebooks.notebook_access na ON na.notebook_id = n.id
-    LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
+    LEFT JOIN ${liveNotes()} h ON h.id = n.homepage_note_id
     WHERE (
       ${pattern}::text IS NULL
       OR LOWER(n.name) LIKE ${pattern}
@@ -462,7 +463,7 @@ export const adminActivity = async (params: { notebookIds: string[] } & Activity
     )
     SELECT
       n.id,
-      (SELECT COUNT(*)::int FROM notebooks.notes nt WHERE nt.notebook_id = n.id) AS note_count,
+      (SELECT COUNT(*)::int FROM ${liveNotes()} nt WHERE nt.notebook_id = n.id) AS note_count,
       (
         SELECT e.last_occurred_at FROM notebooks.activity_events e
         WHERE e.notebook_id = n.id
@@ -586,7 +587,7 @@ export const get = async (params: { id: string }): Promise<Notebook | null> => {
       n.created_at,
       n.updated_at
     FROM notebooks.notebooks n
-    LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
+    LEFT JOIN ${liveNotes()} h ON h.id = n.homepage_note_id
     WHERE n.id = ${params.id}::uuid
   `;
   return row ? mapToNotebook(row) : null;
@@ -610,7 +611,7 @@ export const getByShortId = async (params: { shortId: string }): Promise<Noteboo
       n.created_at,
       n.updated_at
     FROM notebooks.notebooks n
-    LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
+    LEFT JOIN ${liveNotes()} h ON h.id = n.homepage_note_id
     WHERE n.short_id = ${params.shortId}
   `;
   return row ? mapToNotebook(row) : null;

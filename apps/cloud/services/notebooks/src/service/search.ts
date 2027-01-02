@@ -3,6 +3,7 @@ import type { PaginationParams } from "@k2b/cloud/contracts";
 import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
 import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { liveNotes } from "./live-notes";
 import type { Note } from "./notes";
 
 export type SearchFilters = {
@@ -204,7 +205,7 @@ export const searchPageQuery = (params: {
   return sql<DbSearchHit[]>`
     WITH page AS MATERIALIZED (
       SELECT n.id AS sort_id, n.updated_at AS sort_updated_at, ${ranking} n.notebook_id
-      FROM notebooks.notes n
+      FROM ${liveNotes()} n
       WHERE ${params.condition}
       ORDER BY ${order}
       LIMIT ${params.pagination.perPage} OFFSET ${params.pagination.offset}
@@ -212,7 +213,7 @@ export const searchPageQuery = (params: {
     SELECT
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
-      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children,
+      EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = n.id) AS has_children,
       n.icon,
       CASE WHEN n.cover_kind = 'image' AND NOT EXISTS (
         SELECT 1 FROM notebooks.attachments cover WHERE cover.notebook_id = n.notebook_id AND cover.short_id = n.cover_value
@@ -225,7 +226,7 @@ export const searchPageQuery = (params: {
           : sql`NULL::text`
       } AS snippet
     FROM page
-    JOIN notebooks.notes n ON n.id = page.sort_id
+    JOIN ${liveNotes()} n ON n.id = page.sort_id
     JOIN notebooks.notebooks nb ON nb.id = n.notebook_id
     ORDER BY ${order}
   `;
@@ -250,7 +251,7 @@ const searchWithCondition = async (params: {
   });
   const [rows, counts] = await Promise.all([
     rowsPromise,
-    sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM notebooks.notes n WHERE ${condition}`,
+    sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM ${liveNotes()} n WHERE ${condition}`,
   ]);
   return { hits: rows.map(mapHit), total: counts[0]?.count ?? 0 };
 };

@@ -4,7 +4,8 @@ import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infr
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";
-import { create, get, getTree, list, move, type Note, type NotePlacement, remove, resetOrder, update } from "./notes";
+import { create, get, getTree, list, move, type Note, type NotePlacement, resetOrder, update } from "./notes";
+import { moveToTrash } from "./trash";
 import * as workspaceEvents from "./workspace-events";
 
 const postgresTest = testFor("database");
@@ -251,7 +252,12 @@ postgresTest("moves between levels never deadlock with creates, reorders, resets
       await settle(
         [
           move({ id: inside.id, parentId: sibling.id, locale: "en" }),
-          remove({ id: folder.id, notebookId, permissions: testPermissions(crypto.randomUUID(), true) }),
+          moveToTrash({
+            id: folder.id,
+            notebookId,
+            permissions: testPermissions(crypto.randomUUID(), true),
+            actor: { kind: "user", id: crypto.randomUUID() },
+          }),
         ],
         false,
       );

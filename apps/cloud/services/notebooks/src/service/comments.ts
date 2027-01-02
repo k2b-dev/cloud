@@ -3,6 +3,7 @@ import { err, fail, ok, type PageParams, type Paginated, paginate, type Result }
 import { publishNotebooksEvent } from "../app-events";
 import { generateUniqueShortId } from "../lib/short-id";
 import * as activity from "./activity";
+import { liveNotes } from "./live-notes";
 import * as workspaceEvents from "./workspace-events";
 
 export const COMMENT_CONTENT_MAX_LENGTH = 5_000;
@@ -63,7 +64,7 @@ const mapComment = (row: DbNoteComment, viewerUserId?: string | null): NoteComme
 const verifyNoteInNotebook = async (config: { notebookId: string; noteId: string }): Promise<boolean> => {
   const [row] = await sql<{ id: string }[]>`
     SELECT id
-    FROM notebooks.notes
+    FROM ${liveNotes()} AS notes
     WHERE id = ${config.noteId}::uuid
       AND notebook_id = ${config.notebookId}::uuid
   `;

@@ -323,14 +323,19 @@ cld notebooks mv kolb-docs:betrieb/backup --after kolb-docs:betrieb/setup
 cld notebooks mv ns98Kq --first
 cld notebooks mv ns98Kq --position 0                        # 0-based place
 cld notebooks cp <note> "Archive:2026"                     # copy into another notebook
-cld notebooks rm <note> --yes                              # delete with all children
+cld notebooks rm <note> --yes                              # to the trash, with all children
+cld notebooks trash list Docs                              # what was deleted, by whom, and until when
+cld notebooks trash restore Docs <note-id>                 # back in the old place
+cld notebooks trash delete Docs <note-id> --yes            # gone for good
 cld notebooks lock <note> --yes                            # permanent lock
 cld notebooks favorites add <note>
 ```
 
+`rm` moves a note and all notes below it to the trash of its notebook. There they are missing from every other command, and open links to them stop working. Cloud deletes them for good after 30 days. Until then, `trash restore` puts them back in the old place, or on the top level if the note above is gone or in the trash too (`movedToTop` in the JSON output). `trash delete` removes them at once and cannot be undone; ask the person first. Only people who may delete notes in the notebook can restore them or delete them for good. Editors can list the trash, readers cannot. The trash takes note IDs, no paths.
+
 Each level starts alphabetically, with every note at position 0. Placing a note with `--first`, `--last`, `--before`, `--after`, or `--position` renumbers that level to 1..n in hand order, which the sidebar, Book, `ls`, and `tree` follow. New notes join the end of a hand-ordered level. Without a target, exactly one placement flag is required; an anchor supplies its parent, and first/last/position keep the current parent. With a target and no placement, the target level keeps its order mode. Reset to alphabetical order in the web UI.
 
-`mv` moves into the target when it names an existing note, like `mv file dir/`. Otherwise the last target segment becomes the new title below its parent path. Moving between notebooks is not supported; use `cp` and `rm`. `rm` and `lock` ask for confirmation in a terminal and require `--yes` otherwise. A lock is permanent. A notebook admin can reserve deleting and locking notes for admins with `cld notebooks update <notebook> --note-delete-permission admin` (`write` restores the default). Then `rm` and `lock` by anyone else fail with status 403 and the message that deleting or locking is reserved for admins (API codes `NOTE_DELETE_ADMIN_ONLY` and `NOTE_LOCK_ADMIN_ONLY`); editing, including removing content, still works. Do not work around the rule by emptying the note; ask an admin instead.
+`mv` moves into the target when it names an existing note, like `mv file dir/`. Otherwise the last target segment becomes the new title below its parent path. Moving between notebooks is not supported; use `cp` and `rm`. `rm`, `trash delete`, and `lock` ask for confirmation in a terminal and require `--yes` otherwise. A lock is permanent. A notebook admin can reserve deleting and locking notes for admins with `cld notebooks update <notebook> --note-delete-permission admin` (`write` restores the default). Then `rm` and `lock` by anyone else fail with status 403 and the message that deleting or locking is reserved for admins (API codes `NOTE_DELETE_ADMIN_ONLY` and `NOTE_LOCK_ADMIN_ONLY`); editing, including removing content, still works. Do not work around the rule by emptying the note; ask an admin instead.
 
 ## Page templates
 
@@ -435,7 +440,8 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `preview <note>` | Validate query, TOC and chart blocks of the saved page or a draft. |
 | `mv <note> [target] [--before <note> \| --after <note> \| --first \| --last \| --position <n>]` | Move, rename, or order (position is 0-based). |
 | `cp <note> <notebook>[:<path>]` | Copy into another notebook. |
-| `rm <note>` | Delete with children; confirmation or `--yes`. |
+| `rm <note>` | Move to the trash with children; confirmation or `--yes`. |
+| `trash list\|restore\|delete` | Deleted notes: list, put back, or delete for good. |
 | `lock <note>` | Permanent lock; confirmation or `--yes`. |
 | `attach <note> <file>` | Upload and print a Markdown link. |
 | `pull [<notebook>] <dir>` | Download a notebook as a Markdown mirror; `--force`. |
@@ -463,6 +469,7 @@ Treat JSON fields as the contract and tolerate additional fields.
 - `cat --json` returns `{ note, content, contentHash, firstLine, lineCount, blocks: [{ name, type, line, startLine, endLine, hash }] }`; `cat --block --json` returns `{ note, block: { name, type, index, startLine, endLine, hash, content } }`. `firstLine` is the number of the first `content` line, and block lines use the same numbering: 1 for a note ID or `<notebook>:<path>`, below the front matter for a mirror file. `lineCount` counts the lines of `content`.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.
+- `trash list --json` returns `{ data: [{ id, title, icon, subnotes, deletedAt, deletedBy, expiresAt }], pagination, notes }`; `notes` counts every note in the trash, including those below the listed ones. `trash restore --json` returns `{ id, title, notes, movedToTop }`.
 - `attach --json` returns `{ attachment, markdown }`.
 - Errors in `--json` mode are printed to stderr as `{ "error": { "message", "status", "exitCode" } }`.
 

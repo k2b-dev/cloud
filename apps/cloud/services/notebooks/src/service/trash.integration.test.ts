@@ -1,0 +1,264 @@
+import { afterAll, beforeAll, expect, spyOn } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
+import { migrate } from "../migrate";
+import { testPermissions } from "../permissions.test-fixture";
+import { create, get, getRoomAccessState, move, type Note, type NotePlacement, save } from "./notes";
+import * as trash from "./trash";
+import { tree } from "./tree-levels";
+import * as workspaceEvents from "./workspace-events";
+
+const postgresTest = testFor("database");
+const notebookIds: string[] = [];
+const actor = { kind: "user", id: crypto.randomUUID() } as const;
+const permissions = testPermissions(actor.id, true);
+const at = (iso: string) => new Date(iso);
+
+beforeAll(async () => {
+  if (testInfra.database) await migrate();
+}, 30_000);
+
+afterAll(async () => {
+  if (!testInfra.database) return;
+  for (const id of notebookIds) await sql`DELETE FROM notebooks.notebooks WHERE id = ${id}::uuid`;
+});
+
+const newNotebook = async () => {
+  const id = crypto.randomUUID();
+  await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${id}::uuid, ${testShortId()}, 'Trash')`;
+  notebookIds.push(id);
+  return id;
+};
+const note = async (notebookId: string, title: string, parentId: string | null = null): Promise<Note> => {
+  const created = await create({ data: { notebookId, parentId, contentMd: `# ${title}\n` }, creatorId: null, locale: "en" });
+  if (!created.ok) throw new Error(created.error);
+  return created.data;
+};
+const put = async (target: Note, now?: Date) => {
+  const moved = await trash.moveToTrash({ id: target.id, notebookId: target.notebookId, permissions, actor, now });
+  if (!moved.ok) throw new Error(moved.error.message);
+  return moved.data.notes;
+};
+const restore = async (target: Note, now?: Date) => {
+  const restored = await trash.restore({ shortId: target.shortId, notebookId: target.notebookId, permissions, locale: "en", now });
+  if (!restored.ok) throw new Error(restored.error.message);
+  return restored.data;
+};
+const level = async (notebookId: string, parentId: string | null = null) =>
+  (
+    await sql<{ title: string }[]>`SELECT title FROM notebooks.notes
+      WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NOT DISTINCT FROM ${parentId}::uuid AND trashed_at IS NULL
+      ORDER BY position, title, short_id`
+  ).map((row) => row.title);
+const stored = async (notebookId: string) =>
+  (await sql<{ title: string }[]>`SELECT title FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid ORDER BY title`).map(
+    (row) => row.title,
+  );
+const place = async (target: Note, placement: NotePlacement) => {
+  const moved = await move({ id: target.id, placement, locale: "en" });
+  if (!moved.ok) throw new Error(moved.error);
+};
+
+postgresTest("deleting and restoring returns to the start, also in a level arranged by hand", async () => {
+  const notebookId = await newNotebook();
+  const [a, b, c] = [await note(notebookId, "A"), await note(notebookId, "B"), await note(notebookId, "C")];
+  const below = await note(notebookId, "Below", b.id);
+  await note(notebookId, "Deep", below.id);
+  await place(c, { position: "first" });
+  await place(b, { position: 1 });
+  const start =
+    async () => sql`SELECT title, position, parent_id, trashed_at, trash_root_id, trash_parent_id, trashed_by_kind, trashed_by_id
+    FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid ORDER BY title`;
+  const before = [...(await start())];
+  expect(await level(notebookId)).toEqual(["C", "B", "A"]);
+
+  // Each note in turn, also one inside another, deleted in one order and restored in the other.
+  expect(await put(b)).toBe(3);
+  expect(await level(notebookId)).toEqual(["C", "A"]);
+  expect(await trash.count({ notebookId })).toBe(3);
+  await put(a);
+  expect(await restore(a)).toMatchObject({ notes: 1, movedToTop: false });
+  expect(await restore(b)).toMatchObject({ notes: 3, movedToTop: false });
+  expect([...(await start())]).toEqual(before);
+
+  await put(below);
+  await put(b);
+  expect(
+    (await trash.list({ notebookId, pagination: { limit: 10, offset: 0 } })).items.map((entry) => [entry.title, entry.subnotes]),
+  ).toEqual([
+    ["B", 0],
+    ["Below", 1],
+  ]);
+  await restore(b);
+  await restore(below);
+  expect([...(await start())]).toEqual(before);
+});
+
+postgresTest("a note whose parent is gone or in the trash comes back on the top level; its name may exist again", async () => {
+  const notebookId = await newNotebook();
+  const parent = await note(notebookId, "Parent");
+  const child = await note(notebookId, "Child", parent.id);
+  const other = await note(notebookId, "Other", parent.id);
+  await put(child);
+  await put(other);
+  await put(parent);
+  await note(notebookId, "Child");
+
+  expect(await restore(child)).toMatchObject({ title: "Child", movedToTop: true });
+  expect(await level(notebookId)).toEqual(["Child", "Child"]);
+
+  const gone = await trash.deleteForGood({ shortId: parent.shortId, notebookId, permissions });
+  expect(gone).toMatchObject({ ok: true, data: { notes: 1 } });
+  // The note that was deleted on its own before is not taken along.
+  expect(await restore(other)).toMatchObject({ movedToTop: true });
+  expect(await level(notebookId)).toEqual(["Child", "Child", "Other"]);
+  const sidebar = await tree({ notebookId, sort: "title", locale: "en", homepageId: null, selectedNoteId: null });
+  expect(sidebar.total).toBe(3);
+});
+
+postgresTest("nobody puts a note below one that somebody else deletes at the same time", async () => {
+  const notebookId = await newNotebook();
+  for (let round = 0; round < 8; round++) {
+    const parent = await note(notebookId, `Parent ${round}`);
+    const free = await note(notebookId, `Free ${round}`);
+    await Promise.all([
+      put(parent),
+      create({ data: { notebookId, parentId: parent.id, contentMd: "# New" }, creatorId: null, locale: "en" }),
+      move({ id: free.id, parentId: parent.id, locale: "en" }),
+    ]);
+  }
+  const lost = await sql`SELECT 1 FROM notebooks.notes child JOIN notebooks.notes parent ON parent.id = child.parent_id
+    WHERE child.notebook_id = ${notebookId}::uuid AND child.trashed_at IS NULL AND parent.trashed_at IS NOT NULL`;
+  expect(lost).toHaveLength(0);
+});
+
+postgresTest("words typed before the note was deleted are stored, and are there after restoring", async () => {
+  const notebookId = await newNotebook();
+  const target = await note(notebookId, "Draft");
+  await put(target);
+  const updated = spyOn(workspaceEvents, "noteUpdated");
+  try {
+    const { Doc, encodeStateAsUpdate } = await import("yjs");
+    const doc = new Doc();
+    doc.getText("codemirror").insert(0, "# Draft\n\nthe last words\n");
+    const saved = await save({
+      noteId: target.id,
+      contentMd: "# Draft\n\nthe last words\n",
+      yjsState: encodeStateAsUpdate(doc),
+      createdBy: null,
+    });
+    expect(saved.ok).toBe(true);
+    // Nobody is told about a change of a note that is in the trash.
+    expect(updated).not.toHaveBeenCalled();
+  } finally {
+    updated.mockRestore();
+  }
+  expect(await get({ id: target.id })).toBeNull();
+  // The same answer closes every open connection to the note's text, so nobody writes into it.
+  expect(await getRoomAccessState({ noteId: target.id })).toBeNull();
+  await restore(target);
+  expect(await getRoomAccessState({ noteId: target.id })).not.toBeNull();
+  const [row] = await sql<{ content_md: string }[]>`SELECT content_md FROM notebooks.notes WHERE id = ${target.id}::uuid`;
+  expect(row?.content_md).toContain("the last words");
+});
+
+postgresTest("a note is deleted for good 30 days after it was deleted, not earlier, also after days without a server", async () => {
+  const notebookId = await newNotebook();
+  const old = await note(notebookId, "Old");
+  await note(notebookId, "Old below", old.id);
+  const young = await note(notebookId, "Young");
+  const live = await note(notebookId, "Live");
+  await put(old, at("2026-03-01T12:00:00Z"));
+  await put(young, at("2026-03-20T12:00:00Z"));
+
+  const lastMoment = at("2026-03-31T11:59:59Z");
+  await trash.purgeExpired({ now: lastMoment });
+  expect(await stored(notebookId)).toEqual(["Live", "Old", "Old below", "Young"]);
+  expect(await trash.count({ notebookId, now: lastMoment })).toBe(3);
+
+  // From that moment on nobody sees or restores it, even before the next run.
+  const after = at("2026-03-31T12:00:00Z");
+  expect(await trash.count({ notebookId, now: after })).toBe(1);
+  expect(await trash.has({ notebookId, shortId: old.shortId, now: after })).toBe(false);
+  expect(await trash.restore({ shortId: old.shortId, notebookId, permissions, locale: "en", now: after })).toMatchObject({
+    ok: false,
+    error: { status: 404 },
+  });
+  // The server was off for three weeks.
+  await trash.purgeExpired({ now: at("2026-04-18T00:00:00Z") });
+  expect(await stored(notebookId)).toEqual(["Live", "Young"]);
+  expect(await get({ id: live.id })).not.toBeNull();
+});
+
+postgresTest("deleting for good goes in small steps, survives a stop, and two servers never delete a note twice", async () => {
+  const notebookId = await newNotebook();
+  const root = await note(notebookId, "Root");
+  // 140 notes in a chain of three levels below one deleted note, more than two steps hold.
+  await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, parent_id, position)
+    SELECT gen_random_uuid(), ${`${testShortId().slice(0, 3)}`} || lpad(i::text, 3, '0'), ${notebookId}::uuid, 'Below ' || i, ${root.id}::uuid, 0
+    FROM generate_series(1, 139) i`;
+  await put(root, at("2026-03-01T12:00:00Z"));
+  const now = at("2026-04-02T00:00:00Z");
+  const remaining = async () => (await stored(notebookId)).length;
+  expect(await remaining()).toBe(140);
+
+  const stop = new AbortController();
+  const steps: number[] = [];
+  await expect(
+    trash.purgeExpired({
+      now,
+      signal: stop.signal,
+      onStep: async () => {
+        steps.push(await remaining());
+        stop.abort();
+      },
+    }),
+  ).rejects.toThrow();
+  // One step is done, the rest is whole: no note below is left without its deletion.
+  expect(steps).toEqual([90]);
+  expect(await sql`SELECT 1 FROM notebooks.notes WHERE id = ${root.id}::uuid AND trashed_at IS NOT NULL`).toHaveLength(1);
+
+  const deleted = spyOn(workspaceEvents, "noteDeleted");
+  try {
+    const counts = await Promise.all([trash.purgeExpired({ now }), trash.purgeExpired({ now })]);
+    // What one server had to leave to the other comes with the next run.
+    const rest = await trash.purgeExpired({ now });
+    expect(counts[0] + counts[1] + rest).toBe(90);
+    expect(deleted.mock.calls.filter(([event]) => event.noteId === root.id)).toHaveLength(1);
+  } finally {
+    deleted.mockRestore();
+  }
+  expect(await remaining()).toBe(0);
+});
+
+postgresTest("deleting for good leaves the notebook's files and takes only its own notes along", async () => {
+  const notebookId = await newNotebook();
+  const root = await note(notebookId, "Root");
+  const live = await note(notebookId, "Live");
+  const [file] = await sql<{ id: string }[]>`
+    INSERT INTO notebooks.attachments (short_id, notebook_id, filename, mime_type, size_bytes, kind, content)
+    VALUES (${testShortId()}, ${notebookId}::uuid, 'plan.txt', 'text/plain', 1, 'file', ${new Uint8Array([65])}) RETURNING id`;
+  await sql`INSERT INTO notebooks.note_attachments (note_id, notebook_id, attachment_id) VALUES (${root.id}::uuid, ${notebookId}::uuid, ${file!.id}::uuid)`;
+  await put(root, at("2026-03-01T12:00:00Z"));
+  // An older server of a running update does not know the trash and puts a note below the deleted one.
+  await sql`UPDATE notebooks.notes SET parent_id = ${root.id}::uuid WHERE id = ${live.id}::uuid`;
+  await trash.purgeExpired({ now: at("2026-04-02T00:00:00Z") });
+  expect(await level(notebookId)).toEqual(["Live"]);
+  // Deleting a note never deleted a file, and still does not.
+  expect(await sql`SELECT 1 FROM notebooks.attachments WHERE id = ${file!.id}::uuid`).toHaveLength(1);
+});
+
+postgresTest("the new columns are empty in every existing note and change none of them", async () => {
+  const notebookId = await newNotebook();
+  const target = await note(notebookId, "Same");
+  const read = async () => [
+    ...(await sql`SELECT to_jsonb(n) AS row, n.xmin::text AS written FROM notebooks.notes n WHERE id = ${target.id}::uuid`),
+  ];
+  const before = await read();
+  await migrate();
+  expect(await read()).toEqual(before);
+  const [empty] = await sql<{ notes: number }[]>`SELECT COUNT(*)::int AS notes FROM notebooks.notes
+    WHERE id = ${target.id}::uuid AND (trashed_at, trashed_by_kind, trashed_by_id, trash_root_id, trash_parent_id) IS NULL`;
+  expect(empty?.notes).toBe(1);
+});

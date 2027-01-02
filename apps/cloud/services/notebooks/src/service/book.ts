@@ -173,6 +173,22 @@ const renderBookDocument = async (params: {
   return { document, diagnostics };
 };
 
+/** A note in the trash as Book would show it, to read. Call only for people who may write in the notebook. */
+export const renderTrashedNote = async ({
+  note,
+  ...params
+}: Omit<BookRequest, "permissions" | "noteShortId" | "pages"> & { note: { internalId: string; id: string; contentMd: string } }) =>
+  (
+    await renderBookDocument({
+      ...params,
+      noteId: note.internalId,
+      noteShortId: note.id,
+      markdown: note.contentMd,
+      pages: new Map(),
+      linkMode: "readonly",
+    })
+  ).document.html;
+
 /** Drafts are never persisted. Read-only callers can preview only the saved document. */
 export const loadBookBlockPreview = async ({
   notebookId: requested,

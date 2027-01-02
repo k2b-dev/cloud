@@ -19,6 +19,7 @@ import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { fileIcons } from "@k2b/stdlib";
 import { type ImageSize, readImageSize } from "../lib/image-size";
 import { generateUniqueShortId } from "../lib/short-id";
+import { liveAttachment, liveNotes } from "./live-notes";
 
 export type AttachmentKind = "image" | "file";
 
@@ -97,11 +98,14 @@ export const get = async (params: { id: string }): Promise<Attachment | null> =>
   return row ? mapRow(row) : null;
 };
 
+/** `trash` also finds a file that only notes in the trash use: for people who may read those notes. */
+type PublicAttachment = { shortId: string; trash?: boolean };
+
 /** Resolve the public attachment identity to its internal UUID-backed model. */
-export const getByShortId = async (params: { shortId: string }): Promise<Attachment | null> => {
+export const getByShortId = async (params: PublicAttachment): Promise<Attachment | null> => {
   const [row] = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments WHERE short_id = ${params.shortId}
+    FROM notebooks.attachments a WHERE short_id = ${params.shortId} AND (${params.trash === true} OR ${liveAttachment()})
   `;
   return row ? mapRow(row) : null;
 };
@@ -124,10 +128,10 @@ export const getContentInNotebook = async (params: { id: string; notebookId: str
 };
 
 /** Load attachment content by its public short ID. */
-export const getContentByShortId = async (params: { shortId: string }): Promise<AttachmentContent | null> => {
+export const getContentByShortId = async (params: PublicAttachment): Promise<AttachmentContent | null> => {
   const [row] = await sql<(DbRow & { content: Uint8Array })[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at, content
-    FROM notebooks.attachments WHERE short_id = ${params.shortId}
+    FROM notebooks.attachments a WHERE short_id = ${params.shortId} AND (${params.trash === true} OR ${liveAttachment()})
   `;
   return row ? { ...mapRow(row), content: row.content } : null;
 };
@@ -135,8 +139,8 @@ export const getContentByShortId = async (params: { shortId: string }): Promise<
 export const list = async (params: { notebookId: string }): Promise<Attachment[]> => {
   const rows = await sql<DbRow[]>`
     SELECT id, short_id, notebook_id, filename, mime_type, size_bytes, kind, created_by, created_at
-    FROM notebooks.attachments
-    WHERE notebook_id = ${params.notebookId}
+    FROM notebooks.attachments a
+    WHERE notebook_id = ${params.notebookId} AND ${liveAttachment()}
     ORDER BY created_at DESC
   `;
   return rows.map(mapRow);
@@ -199,7 +203,7 @@ export const remove = async (params: { id: string }): Promise<void> => {
 /** Cheap COUNT — used by the sidebar to gate the "Attachments" link. */
 export const count = async (params: { notebookId: string }): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count FROM notebooks.attachments WHERE notebook_id = ${params.notebookId}
+    SELECT COUNT(*)::int AS count FROM notebooks.attachments a WHERE notebook_id = ${params.notebookId} AND ${liveAttachment()}
   `;
   return row?.count ?? 0;
 };
@@ -217,9 +221,9 @@ export const searchPaginated = async (params: {
   const q = params.search?.trim().toLowerCase();
   const pattern = q ? `%${escapeLikePattern(q)}%` : null;
   const references = sql`FROM notebooks.note_attachments ref
-    JOIN notebooks.notes n ON n.id = ref.note_id AND n.notebook_id = ref.notebook_id
+    JOIN ${liveNotes()} n ON n.id = ref.note_id AND n.notebook_id = ref.notebook_id
     WHERE ref.attachment_id = a.id AND ref.notebook_id = a.notebook_id`;
-  const matches = sql`WHERE a.notebook_id = ${params.notebookId}
+  const matches = sql`WHERE a.notebook_id = ${params.notebookId} AND ${liveAttachment()}
     ${
       params.type === "image"
         ? sql`AND a.kind = 'image'`
@@ -280,9 +284,10 @@ export const extractIds = (md: string | null): string[] => {
 export const usageCount = async (params: { notebookId: string; attachmentId: string }): Promise<number> => {
   const [row] = await sql<{ count: number }[]>`
     SELECT COUNT(*)::int AS count
-    FROM notebooks.note_attachments
-    WHERE notebook_id = ${params.notebookId}
-      AND attachment_id = ${params.attachmentId}
+    FROM notebooks.note_attachments ref
+    JOIN ${liveNotes()} n ON n.id = ref.note_id
+    WHERE ref.notebook_id = ${params.notebookId}
+      AND ref.attachment_id = ${params.attachmentId}
   `;
   return row?.count ?? 0;
 };

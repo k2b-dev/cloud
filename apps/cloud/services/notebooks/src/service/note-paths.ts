@@ -4,6 +4,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { buildNotePaths, type NotePathNode, noteSlug, parseNotePath } from "../lib/note-path";
 import { createInitialNoteMarkdown, deriveNoteTitle, hasUsableNoteTitle } from "../lib/note-title";
 import type * as activity from "./activity";
+import { liveNotes } from "./live-notes";
 import { create, get, type Note } from "./notes";
 
 type PathNode = NotePathNode;
@@ -26,7 +27,7 @@ export type NotePathProblem =
 export const childrenQuery = (notebookId: string, parentId: string | null) => {
   const parent = parentId === null ? sql`parent_id IS NULL` : sql`parent_id = ${parentId}::uuid`;
   return sql<{ id: string; short_id: string; parent_id: string | null; title: string }[]>`
-    SELECT id, short_id, parent_id, title FROM notebooks.notes
+    SELECT id, short_id, parent_id, title FROM ${liveNotes()} AS notes
     WHERE notebook_id = ${notebookId}::uuid AND ${parent}
     ORDER BY id
   `;
@@ -46,10 +47,10 @@ const candidatesOf = (nodes: PathNode[], parentPath: string): NotePathCandidate[
 const loadAncestors = async (notebookId: string, id: string): Promise<PathNode[]> => {
   const rows = await sql<{ id: string; short_id: string; parent_id: string | null; title: string }[]>`
     WITH RECURSIVE ancestors AS (
-      SELECT id, short_id, parent_id, title FROM notebooks.notes
+      SELECT id, short_id, parent_id, title FROM ${liveNotes()} AS notes
       WHERE notebook_id = ${notebookId}::uuid AND id = ${id}::uuid
       UNION
-      SELECT n.id, n.short_id, n.parent_id, n.title FROM notebooks.notes n
+      SELECT n.id, n.short_id, n.parent_id, n.title FROM ${liveNotes()} n
       JOIN ancestors a ON n.id = a.parent_id WHERE n.notebook_id = ${notebookId}::uuid
     ) SELECT * FROM ancestors
   `;
@@ -88,13 +89,13 @@ export const outlinePageQuery = (params: { notebookId: string; pagination: { lim
   }[]
 >`
     WITH page AS MATERIALIZED (
-      SELECT id, short_id, parent_id, title, position, updated_at FROM notebooks.notes
+      SELECT id, short_id, parent_id, title, position, updated_at FROM ${liveNotes()} AS notes
       WHERE notebook_id = ${params.notebookId}::uuid ORDER BY id
       LIMIT ${params.pagination.limit} OFFSET ${params.pagination.offset}
     )
     SELECT page.*, parent.short_id AS parent_short_id,
-      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = page.id) AS has_children
-    FROM page LEFT JOIN notebooks.notes parent ON parent.id = page.parent_id AND parent.notebook_id = ${params.notebookId}::uuid
+      EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = page.id) AS has_children
+    FROM page LEFT JOIN ${liveNotes()} parent ON parent.id = page.parent_id AND parent.notebook_id = ${params.notebookId}::uuid
     ORDER BY page.id
   `;
 
@@ -103,7 +104,7 @@ export const listOutline = async (
 ): Promise<{ items: NoteOutlineEntry[]; total: number }> => {
   const rows = await outlinePageQuery(params);
   const [count] = await sql<{ total: number }[]>`
-    SELECT COUNT(*)::int AS total FROM notebooks.notes WHERE notebook_id = ${params.notebookId}::uuid
+    SELECT COUNT(*)::int AS total FROM ${liveNotes()} AS notes WHERE notebook_id = ${params.notebookId}::uuid
   `;
   return {
     items: rows.map((row) => ({

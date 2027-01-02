@@ -50,6 +50,7 @@ export default ssr<AuthContext>(async (c) => {
       : Promise.all([
           notebooksService.workspaceEvents.latestCursor({ notebookId: found.id }),
           notebooksService.attachment.count({ notebookId: found.id }),
+          permission === "read" ? null : notebooksService.note.trash.count({ notebookId: found.id }),
           get<string>("app.url"),
         ]),
   ]);
@@ -118,7 +119,7 @@ export default ssr<AuthContext>(async (c) => {
     } satisfies ListingResponse);
   }
 
-  const [workspaceCursor, attachmentCount, appUrl] = shell;
+  const [workspaceCursor, attachmentCount, trashCount, appUrl] = shell;
   const ctx = listingContext({
     notebook: projectNotebook(notebook),
     ...sidebar,
@@ -129,6 +130,7 @@ export default ssr<AuthContext>(async (c) => {
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount,
+    trashCount,
     tags,
     workspaceCursor,
     dateConfig,

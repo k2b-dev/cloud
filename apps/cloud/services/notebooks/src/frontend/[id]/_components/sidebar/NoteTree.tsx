@@ -1,4 +1,4 @@
-import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import {
   AppWorkspace,
@@ -26,6 +26,7 @@ import { useSaveAsTemplate } from "../detail/save-as-template";
 import { readErrorMessage } from "../settings/utils";
 import { NoteRowLabel, NoteRowMenu, NoteRowsContextMenu } from "./note-rows";
 import type { SidebarTree } from "./sidebar-tree";
+import { useTrashedNotes } from "./trashed-notes";
 
 type Props = {
   tree: SidebarTree;
@@ -81,7 +82,12 @@ export const placementForMove = (move: AppWorkspaceNavTreeMove): NotePlacement |
 
 export function useNoteActions(
   notebookId: string,
-  options: { onOrderChanged?: () => void; findNote?: (id: string) => SidebarNote | undefined } = {},
+  options: {
+    onOrderChanged?: () => Promise<void> | void;
+    findNote?: (id: string) => SidebarNote | undefined;
+    /** The note this page shows, if any. */
+    openNoteId?: () => string | null;
+  } = {},
 ) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -126,11 +132,11 @@ export function useNoteActions(
       if (!res.ok) throw new Error(await readErrorMessage(res, t().failedMoveNote));
       return res.json();
     },
-    onSuccess: () => options.onOrderChanged?.(),
+    onSuccess: () => void options.onOrderChanged?.(),
     // Either way the tree shows the current order again.
     onError: (err) => {
       toast.error(err.message);
-      options.onOrderChanged?.();
+      void options.onOrderChanged?.();
     },
   });
 
@@ -140,23 +146,16 @@ export function useNoteActions(
       if (!res.ok) throw new Error(await readErrorMessage(res, t().failedSortNotes));
       return res.json();
     },
-    onSuccess: () => options.onOrderChanged?.(),
+    onSuccess: () => void options.onOrderChanged?.(),
     onError: (err) => toast.error(err.message),
   });
 
   const duplicateNote = useDuplicateNote(notebookId);
 
-  const deleteNoteMut = mutations.create({
-    mutation: async (noteId: string) => {
-      const res = await apiClient[":id"].notes[":noteId"].$delete({
-        param: { id: notebookId, noteId },
-      });
-      if (!res.ok) throw new Error(await readErrorMessage(res, t().failedDeleteNote));
-    },
-    onSuccess: () => {
-      swapPage(`/app/notebooks/${notebookId}`);
-    },
-    onError: (err) => toast.error(err.message),
+  const trashed = useTrashedNotes(notebookId, {
+    openNoteId: options.openNoteId,
+    findNote: options.findNote,
+    onChanged: options.onOrderChanged,
   });
 
   const lockNoteMut = mutations.create<unknown, string>({
@@ -237,22 +236,6 @@ export function useNoteActions(
 
   const handleCopy = (node: SidebarNote) => duplicateNote.duplicate(node.id);
 
-  const handleDelete = async (node: SidebarNote) => {
-    const hasKids = node.hasChildren;
-    const confirmed = await prompts.confirm(
-      hasKids ? t().deleteNoteTreeConfirm({ title: node.title }) : t().deleteNoteConfirm({ title: node.title }),
-      {
-        title: t().deleteNote,
-        icon: "ti ti-trash",
-        variant: "danger",
-        confirmText: t().delete,
-      },
-    );
-    if (confirmed) {
-      deleteNoteMut.mutate(node.id);
-    }
-  };
-
   const handleLock = async (node: SidebarNote) => {
     const confirmed = await prompts.confirm(t().lockConfirm({ title: node.title }), {
       title: t().lockNote,
@@ -280,7 +263,9 @@ export function useNoteActions(
     handlePlace,
     handleSortAlphabetically,
     handleCopy,
-    handleDelete,
+    handleDelete: trashed.moveToTrash,
+    showTrashNotice: trashed.showNotice,
+    rememberRestored: trashed.rememberRestored,
     handleLock,
     loading: () =>
       createNoteMut.loading() ||
@@ -288,7 +273,7 @@ export function useNoteActions(
       placeNoteMut.loading() ||
       sortAlphabeticallyMut.loading() ||
       duplicateNote.loading() ||
-      deleteNoteMut.loading() ||
+      trashed.loading() ||
       lockNoteMut.loading(),
   };
 }

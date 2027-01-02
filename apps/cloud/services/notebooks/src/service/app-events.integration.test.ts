@@ -13,6 +13,7 @@ import { testPermissions, withAuthority } from "../permissions.test-fixture";
 import * as comments from "./comments";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
+import * as trash from "./trash";
 
 setDefaultTimeout(30_000);
 const dateConfig = { timeZone: "UTC", locale: "en", firstDayOfWeek: 1 as const };
@@ -473,6 +474,23 @@ suite("Notebooks declared resource event producers", () => {
     expect((await pending(book.shortId)).at(-1)!.subject.id).toBe(entry.shortId);
     expect((await notes.get({ id: entry.id }))!.lockedAt).not.toBeNull();
     sweepTime += producer.NOTE_UPDATED_SWEEP_MS;
+  });
+  test("other apps hear nothing of a note in the trash, and of its last change once it is restored", async () => {
+    const book = await notebook();
+    const entry = await note(book.id);
+    const updates = async () => (await pending(book.shortId)).filter((event) => event.type === "notebooks.note.updated").length;
+    const actor = { kind: "user", id: userIds[0]! } as const;
+    const permissions = testPermissions(userIds[0]!);
+    expect((await save(entry.id, "# Changed")).ok).toBe(true);
+    expect((await trash.moveToTrash({ id: entry.id, notebookId: book.id, permissions, actor })).ok).toBe(true);
+    await flush();
+    expect(await updates()).toBe(0);
+    const reader = notebooksCapabilities.queries["note.read"];
+    expect((await reader.run(reader.input.parse({ id: entry.shortId }), owner)).ok).toBe(false);
+    expect((await trash.restore({ shortId: entry.shortId, notebookId: book.id, permissions, locale: "en" })).ok).toBe(true);
+    await flush();
+    expect(await updates()).toBe(1);
+    expect((await reader.run(reader.input.parse({ id: entry.shortId }), owner)).ok).toBe(true);
   });
   test("sweep bounds the entire batch across concurrent ticks, honors max delay and skips locked rows", async () => {
     const book = await notebook();

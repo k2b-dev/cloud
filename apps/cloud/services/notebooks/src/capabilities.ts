@@ -75,6 +75,7 @@ import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import { liveNotes } from "./service/live-notes";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
@@ -1256,7 +1257,7 @@ const readableNotebook = async (input: ResourceReadableInput) => {
 const readableNote = async (input: ResourceReadableInput) => {
   if (input.container?.type !== "notebooks.notebook") return [];
   const [[note], notebook] = await Promise.all([
-    sql<{ notebook_id: string }[]>`SELECT notebook_id FROM notebooks.notes WHERE short_id = ${input.id}`,
+    sql<{ notebook_id: string }[]>`SELECT notebook_id FROM ${liveNotes()} AS notes WHERE short_id = ${input.id}`,
     notebookStore.getByShortId({ shortId: input.container.id }),
   ]);
   return note && notebook && note.notebook_id === notebook.id ? readableNotebookPrincipals(notebook.id, input.principals) : [];

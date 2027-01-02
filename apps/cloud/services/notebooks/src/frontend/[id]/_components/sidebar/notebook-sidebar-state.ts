@@ -8,7 +8,7 @@ import { mayDeleteOrLockNotes } from "../../../../lib/note-delete-permission";
 import { parseSidebarFilter, type SidebarFilter, withSidebarFilter } from "../../../../lib/sidebar-filter";
 import type { SidebarListNote, SidebarNote, SidebarTreeSort } from "../../../../lib/sidebar-tree";
 import { requestSoftNoteNavigation } from "../../../lib/soft-navigation";
-import { buildAttachmentsUrl, buildGraphUrl, buildNotesUrl, buildNoteUrl } from "../../../params";
+import { buildAttachmentsUrl, buildGraphUrl, buildNotesUrl, buildNoteUrl, buildTrashUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import {
   NOTE_SOFT_NAVIGATED_EVENT,
@@ -34,7 +34,7 @@ export type NotebookSidebarProps = {
   /** The page's editor toolbar shows the navigation toggle, so the sidebar adds no control of its own. */
   editorToolbar?: boolean;
   /** The notebook page this sidebar stands beside, when it is one of the footer's items. */
-  current?: "attachments" | "graph" | "notes";
+  current?: "attachments" | "graph" | "notes" | "trash";
   /** The page Links returns to on Close when this page is not a note: its own address, or the graph's return page. */
   graphBack?: string;
   /** When the two lists share a workspace, only their pane changes. */
@@ -72,6 +72,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     selectedNoteId,
     tags,
     attachmentCount,
+    trashCount,
     pageTemplates,
     workspaceError,
     workspaceRefreshing,
@@ -94,6 +95,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     void tree.refresh(true).catch(() => undefined);
   };
   const attachmentsHref = () => buildAttachmentsUrl(notebook().id, props.ctx.presentationMode);
+  const trashHref = () => buildTrashUrl(notebook().id, props.ctx.presentationMode);
   const notesHref = () => buildNotesUrl(notebook().id, props.ctx.presentationMode);
   // The graph starts from the open note and keeps the sidebar filter. It carries the page it opened from, so Close
   // returns there; while it shows, its footer item is the current page instead of that note.
@@ -135,6 +137,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     // The sidebar is the island on every view of a note, so it confirms a version restore wherever the note opens.
     const noteId = selectedNoteId();
     if (noteId) showRestoredVersionNotice({ notebookId: notebook().id, noteId, t: t() });
+    actions.showTrashNotice();
     const follow = (next: SidebarFilter) => {
       if (!sameFilter(next, filter())) list.follow(next);
     };
@@ -194,7 +197,11 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
 
   // --- Note menu ----------------------------------------------------------------------------------------------------
 
-  const actions = useNoteActions(notebook().id, { onOrderChanged: () => void refreshWorkspace(), findNote: tree.findNote });
+  const actions = useNoteActions(notebook().id, {
+    onOrderChanged: refreshWorkspace,
+    findNote: tree.findNote,
+    openNoteId: currentNoteId,
+  });
   const cloudId = useCloudIdCopy();
   /** Everyone keeps favorites and the Cloud ID; writers also get the note's actions, with arranging where the notebook order shows. */
   const noteMenu = (node: SidebarNote, level: SidebarNote[] | null): DropdownItem[] => {
@@ -472,6 +479,18 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
         badge: attachmentCount(),
         active: props.current === "attachments",
       },
+      ...(canWrite
+        ? [
+            {
+              id: "trash",
+              label: t().trash,
+              icon: "ti ti-trash",
+              href: trashHref(),
+              badge: trashCount() || undefined,
+              active: props.current === "trash",
+            },
+          ]
+        : []),
       { id: "settings", label: t().settings, icon: "ti ti-settings", action: "settings" },
     ],
     onNavigate: handleSameNotebookNoteNavigate,
@@ -549,6 +568,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     titleOf,
     tags,
     attachmentCount,
+    trashCount,
     pageTemplates,
     workspaceError,
     workspaceRefreshing,
@@ -561,6 +581,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     canDeleteNotes: () => canWrite && canDeleteOrLockNotes(),
     orderable,
     attachmentsHref,
+    trashHref,
     notesHref,
     onListingNavigate: props.onListingNavigate,
     /** The person's favorites in this notebook, with a change they just made. */

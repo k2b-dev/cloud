@@ -93,8 +93,18 @@ export const notebookWorkspaceMessages = i18n.define({
       deleteNote: "Delete note",
       deleteAdminOnly: "Deleting is reserved for admins in this notebook.",
       lockAdminOnly: "Locking is reserved for admins in this notebook.",
-      deleteNoteConfirm: ({ title }: { title: string }) => `Delete “${title}”? This cannot be undone.`,
-      deleteNoteTreeConfirm: ({ title }: { title: string }) => `Delete “${title}” and all its subnotes? This cannot be undone.`,
+      trash: "Trash",
+      noteTrashed: ({ title, subnotes }: { title: string; subnotes: number }) =>
+        subnotes === 0
+          ? `“${title}” is in the trash.`
+          : i18n.plural(subnotes, "en", {
+              one: `“${title}” and 1 subnote are in the trash.`,
+              other: `“${title}” and ${subnotes.toLocaleString("en")} subnotes are in the trash.`,
+            }),
+      noteRestored: ({ title }: { title: string }) => `“${title}” is back in its old place.`,
+      noteRestoredToTop: ({ title }: { title: string }) =>
+        `“${title}” is on the top level now, because the note above it is gone or in the trash.`,
+      failedRestoreNote: "Failed to restore note",
       lockNote: "Lock note",
       lockPermanently: "Lock permanently",
       lockConfirm: ({ title }: { title: string }) =>
@@ -349,7 +359,7 @@ export const notebookWorkspaceMessages = i18n.define({
       reconnecting: "Reconnecting...",
       saving: "Saving …",
       noteLocked: "Note locked",
-      noteNotFound: "Note not found",
+      noteNotFound: "This note is in the trash or was deleted",
       accessChanged: "Access changed",
       sessionExpired: "Session expired",
       allChangesSaved: "All changes saved",
@@ -708,8 +718,18 @@ export const notebookWorkspaceMessages = i18n.define({
       deleteNote: "Notiz löschen",
       deleteAdminOnly: "Löschen ist in diesem Notizbuch Admins vorbehalten.",
       lockAdminOnly: "Sperren ist in diesem Notizbuch Admins vorbehalten.",
-      deleteNoteConfirm: ({ title }) => `„${title}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
-      deleteNoteTreeConfirm: ({ title }) => `„${title}“ und alle Unternotizen löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
+      trash: "Papierkorb",
+      noteTrashed: ({ title, subnotes }) =>
+        subnotes === 0
+          ? `„${title}“ liegt im Papierkorb.`
+          : i18n.plural(subnotes, "de", {
+              one: `„${title}“ und 1 Unternotiz liegen im Papierkorb.`,
+              other: `„${title}“ und ${subnotes.toLocaleString("de")} Unternotizen liegen im Papierkorb.`,
+            }),
+      noteRestored: ({ title }) => `„${title}“ liegt wieder am alten Platz.`,
+      noteRestoredToTop: ({ title }) =>
+        `„${title}“ liegt jetzt auf der obersten Ebene, weil die Notiz darüber fehlt oder im Papierkorb liegt.`,
+      failedRestoreNote: "Die Notiz konnte nicht wiederhergestellt werden",
       lockNote: "Notiz sperren",
       lockPermanently: "Endgültig sperren",
       lockConfirm: ({ title }) =>
@@ -948,7 +968,7 @@ export const notebookWorkspaceMessages = i18n.define({
       reconnecting: "Verbindung wird wiederhergestellt…",
       saving: "Speichert …",
       noteLocked: "Notiz gesperrt",
-      noteNotFound: "Notiz nicht gefunden",
+      noteNotFound: "Diese Notiz liegt im Papierkorb oder wurde gelöscht",
       accessChanged: "Zugriff geändert",
       sessionExpired: "Sitzung abgelaufen",
       allChangesSaved: "Alles gespeichert",

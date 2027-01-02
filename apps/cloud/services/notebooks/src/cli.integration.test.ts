@@ -41,11 +41,12 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
   const cliEntry = new URL("../../../cli/src/index.ts", import.meta.url).pathname;
   let home = "";
   let serverUrl = "";
+  let readerId = "";
   let cleanup: () => Promise<void> = async () => undefined;
 
-  const cld = async (args: string[], options: { cwd?: string; stdin?: string } = {}) => {
+  const cld = async (args: string[], options: { cwd?: string; stdin?: string; token?: string } = {}) => {
     const proc = Bun.spawn({
-      cmd: [process.execPath, "run", cliEntry, "--server", serverUrl, "--token", "cli-test", ...args],
+      cmd: [process.execPath, "run", cliEntry, "--server", serverUrl, "--token", options.token ?? "cli-test", ...args],
       cwd: options.cwd ?? home,
       env: { ...process.env, CLD_LOCALE: "en", HOME: home, XDG_CONFIG_HOME: cliHome },
       stdin: options.stdin === undefined ? "ignore" : new Blob([options.stdin]),
@@ -104,10 +105,23 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
       manages: [],
       managesGroupIds: [],
     };
-    spyOn(oauthTokens, "verifyAccessToken").mockResolvedValue({ kind: "user", payload: {}, user, scopes: ["read", "write"] });
+    // The token names the person: the owner of the notebook, or one of two others without a share of their own.
+    const others = ["cli-reader", "cli-outsider"].map((token) => ({
+      token,
+      user: { ...user, id: crypto.randomUUID(), uid: `${token}-${crypto.randomUUID().slice(0, 8)}`, mail: `${token}@example.test` },
+    }));
+    readerId = others[0]!.user.id;
+    spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token) => ({
+      kind: "user",
+      payload: {},
+      user: others.find((other) => other.token === token)?.user ?? user,
+      scopes: ["read", "write"],
+    }));
     await sync.ready();
     await migrate();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user')`;
+    for (const other of others)
+      await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${other.user.id}::uuid, ${other.user.uid}, 'local', 'user')`;
 
     const http = Bun.serve({
       port: 0,
@@ -126,6 +140,7 @@ if (process.env.NOTEBOOKS_CLI_CHILD !== "1") {
       await sql`DELETE FROM notebooks.notebooks WHERE created_by = ${user.id}::uuid`;
       await sql`DELETE FROM auth.access WHERE user_id = ${user.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+      for (const other of others) await sql`DELETE FROM auth.users WHERE id = ${other.user.id}::uuid`;
       await rm(home, { recursive: true, force: true });
       await sync.drain();
       unbindProcessSync();
@@ -388,6 +403,67 @@ for f in $(find . -name '*.md'); do cld notebooks write ~/docs-mirror/\${f#./} -
       expect(missingParent.exitCode).toBe(1);
       expect(missingParent.stderr).toContain("--parents");
     }, 90_000);
+
+    test("rm moves a note to the trash, and trash lists, restores and deletes it for good", async () => {
+      const book = await cldJson<{ id: string }>(["notebooks", "create", "Lager Nord"]);
+      const write = (path: string) =>
+        cldJson<{ note: { id: string } }>(["notebooks", "write", `${book.id}:${path}`, "--content", `# ${path.split("/").at(-1)}\n`]);
+      const parent = (await write("Inventur")).note.id;
+      const child = (await write("Inventur/Halle")).note.id;
+      await cldJson(["notebooks", "access", "grant", book.id, "--user", readerId, "--permission", "read"]);
+      type Trash = { data: Array<{ id: string; title: string; subnotes: number; deletedBy: string | null }>; notes: number };
+      const trash = () => cldJson<Trash>(["notebooks", "trash", "list", book.id]);
+      const titles = async () => {
+        const listed = await cldJson<{ data: Array<{ title: string; children: Array<{ title: string }> }> }>([
+          "notebooks",
+          "tree",
+          book.id,
+        ]);
+        return listed.data.map((note) => [note.title, note.children.map((below) => below.title)]);
+      };
+
+      const removed = await cld(["notebooks", "rm", parent, "--yes"]);
+      expect({ code: removed.exitCode, stderr: removed.stderr }).toEqual({ code: 0, stderr: "" });
+      expect(removed.stdout).toContain(`cld notebooks trash restore ${book.id} ${parent}`);
+      expect(await titles()).toEqual([]);
+      expect((await cld(["notebooks", "cat", child])).exitCode).toBe(1);
+      const listed = await trash();
+      expect(listed.notes).toBe(2);
+      expect(listed.data).toMatchObject([{ id: parent, title: "Inventur", subnotes: 1 }]);
+
+      // Who may only read, or not even that, neither sees the trash nor changes it.
+      for (const token of ["cli-reader", "cli-outsider"])
+        for (const args of [
+          ["trash", "list", book.id],
+          ["trash", "restore", book.id, parent],
+          ["trash", "delete", book.id, parent, "--yes"],
+        ]) {
+          const refused = await cld(["notebooks", ...args], { token });
+          expect({ token, args, code: refused.exitCode }).toEqual({ token, args, code: 1 });
+          expect(refused.stdout + refused.stderr).not.toContain("Inventur");
+        }
+      expect((await trash()).notes).toBe(2);
+
+      const restored = await cld(["notebooks", "trash", "restore", book.id, parent]);
+      expect({ code: restored.exitCode, stderr: restored.stderr }).toEqual({ code: 0, stderr: "" });
+      expect(await titles()).toEqual([["Inventur", ["Halle"]]]);
+      expect((await trash()).notes).toBe(0);
+
+      await cldJson(["notebooks", "rm", child, "--yes"]);
+      await cldJson(["notebooks", "rm", parent, "--yes"]);
+      const toTop = await cldJson<{ id: string; movedToTop: boolean }>(["notebooks", "trash", "restore", book.id, child]);
+      expect(toTop).toMatchObject({ id: child, movedToTop: true });
+      expect(await titles()).toEqual([["Halle", []]]);
+
+      const unconfirmed = await cld(["notebooks", "trash", "delete", book.id, parent]);
+      expect(unconfirmed.exitCode).toBe(1);
+      expect(unconfirmed.stderr).toContain("Pass --yes");
+      expect((await trash()).notes).toBe(1);
+      const gone = await cld(["notebooks", "trash", "delete", book.id, parent, "--yes"]);
+      expect({ code: gone.exitCode, stderr: gone.stderr }).toEqual({ code: 0, stderr: "" });
+      expect((await trash()).notes).toBe(0);
+      expect((await cld(["notebooks", "trash", "restore", book.id, parent])).exitCode).toBe(1);
+    }, 120_000);
 
     test("attachments become relative files in the mirror and round-trip on write", async () => {
       const mirror = join(home, "docs-mirror");

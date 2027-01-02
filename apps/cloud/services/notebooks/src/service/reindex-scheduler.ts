@@ -21,6 +21,7 @@ import { isScheduleConfigurationError, logger, get as settingsGet } from "@k2b/c
 import type { Worker } from "@k2b/sync";
 import { sweepNoteUpdates } from "../app-events";
 import { reindexAll } from "./note-refs";
+import { purgeExpired } from "./trash";
 import { migrateLegacyYjsTopics } from "./yjs-legacy-migration";
 import { yjsSnapshotWorker } from "./yjs-snapshot-worker";
 
@@ -31,6 +32,7 @@ const SETTING_KEY = "notebooks.reindex_cron";
 const SNAPSHOT_RECONCILE_CRON = "0 * * * *";
 /** Frequent while legacy topics remain; a run without any is one broker list request. */
 const LEGACY_MIGRATION_CRON = "*/5 * * * *";
+const TRASH_PURGE_CRON = "20 * * * *";
 
 const getCron = async (): Promise<string> => {
   const value = String((await settingsGet<string>(SETTING_KEY)) || "").trim();
@@ -168,6 +170,20 @@ const createLegacyMigrationSchedule = async (tz: string): Promise<void> => {
   });
 };
 
+/** Deletes for good what has been in the trash for 30 days. A missed run is caught up by the next one. */
+const createTrashPurgeSchedule = async (tz: string): Promise<void> => {
+  await reindexScheduler().create({
+    id: "notebooks:trash-purge",
+    cron: TRASH_PURGE_CRON,
+    timezone: tz,
+    misfire: "latest",
+    meta: { appId: "notebooks", family: "notebooks:maintenance", label: "Notebook trash cleanup", source: "notebooks:trash-purge" },
+    process: async (ctx) => {
+      await purgeExpired({ signal: ctx.signal, onStep: ctx.heartbeat });
+    },
+  });
+};
+
 const registerSchedule = async (cron?: string): Promise<void> => {
   const [tz, resolvedCron] = await Promise.all([getTimezone(), cron ? Promise.resolve(cron) : getCron()]);
   await reindexScheduler().create({
@@ -183,6 +199,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
   });
   await createSnapshotReconcileSchedule(tz);
   await createLegacyMigrationSchedule(tz);
+  await createTrashPurgeSchedule(tz);
   try {
     await createSchedule(resolvedCron, tz);
     registered = true;

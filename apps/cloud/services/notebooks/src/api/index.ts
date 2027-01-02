@@ -74,6 +74,7 @@ import {
   NoteTableActionResponseSchema,
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
+import { TRASH_DAYS } from "@/lib/trash";
 import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
@@ -102,6 +103,7 @@ import {
   toPublicNoteComment,
   toPublicSnapshotLog,
 } from "./public-resources";
+import { trashFailure, trashRoutes } from "./trash";
 import { notebookV as v } from "./validator";
 
 // ==========================
@@ -421,6 +423,7 @@ const WorkspaceStateSchema = z.object({
   favoriteNoteIds: z.array(ResourceShortIdSchema),
   tags: z.array(TagSummarySchema),
   attachmentCount: z.number().int().nonnegative(),
+  trashCount: z.number().int().nonnegative().nullable().describe("Notes in the trash; null for people who may only read"),
   pageTemplates: z.array(PageTemplateSchema),
   calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
@@ -1318,6 +1321,7 @@ const app = new Hono<AuthContext>()
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
   .route("/:id/callouts", calloutRoutes)
+  .route("/:id/trash", trashRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -1689,14 +1693,15 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const userResult = requireUserBackedActor(c);
       if (!userResult.ok) return respond(c, userResult);
-      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
       const permissions = c.get("notebookPermissions");
-      const [favoriteRows, tags, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
+      const [favoriteRows, tags, attachmentCount, trashCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
+        hasPermission(permission, "write") ? notebooksService.note.trash.count({ notebookId: notebook!.id }) : null,
         notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
         notebooksService.calloutLook.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
       ]);
@@ -1709,6 +1714,7 @@ const app = new Hono<AuthContext>()
           favoriteNoteIds: favoriteRows.map((row) => row.noteId),
           tags,
           attachmentCount,
+          trashCount,
           pageTemplates: pageTemplates.data,
           calloutLooks: calloutLooks.data,
         }),
@@ -3166,11 +3172,14 @@ const app = new Hono<AuthContext>()
     "/:id/notes/:noteId",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Delete note",
-      description: `Delete a note and all its children. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
+      summary: "Move note to the trash",
+      description: `Move a note and all notes below it to the trash of the notebook. They stay there for ${TRASH_DAYS} days and can be restored. Requires write permission, or admin permission when the notebook's \`noteDeletePermission\` is \`admin\`; that case returns 403 with code \`${NOTE_DELETE_ADMIN_ONLY}\`.`,
       ...requiresAuth,
       responses: {
-        200: jsonResponse(MessageResponseSchema, "Note deleted"),
+        200: jsonResponse(
+          MessageResponseSchema.extend({ notes: z.number().int().positive().describe("Notes moved, the note itself included") }),
+          "Note moved to the trash",
+        ),
         403: jsonResponse(ErrorResponseSchema, `Access denied, or code \`${NOTE_DELETE_ADMIN_ONLY}\` when only admins may delete notes`),
         404: jsonResponse(ErrorResponseSchema, "Note not found"),
       },
@@ -3185,11 +3194,14 @@ const app = new Hono<AuthContext>()
       const noteCheck = await requireNoteInNotebook(notebookId, noteId, getLocale(c));
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
-      const removed = await notebooksService.note.remove({ id: noteId, notebookId, permissions: c.get("notebookPermissions") });
-      if (!removed.ok && removed.error.code === NOTE_DELETE_ADMIN_ONLY) {
-        return respond(c, fail({ ...removed.error, message: messages(c).noteDeleteAdminOnly }));
-      }
-      return respondMessage(c, Promise.resolve(removed), messages(c).noteDeleted);
+      const deleted = await notebooksService.note.trash.put({
+        id: noteId,
+        notebookId,
+        permissions: c.get("notebookPermissions"),
+        actor: getNotebookActivityActor(c),
+      });
+      if (!deleted.ok) return respond(c, trashFailure(c, deleted.error));
+      return respond(c, ok({ message: messages(c).noteDeleted({ count: deleted.data.notes }), notes: deleted.data.notes }));
     },
   )
 
@@ -4157,11 +4169,11 @@ const appWithAttachments = app
       let notebookId = c.req.param("id")!;
       const attId = c.req.param("attId")!;
 
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
 
-      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId });
+      const att = await notebooksService.attachment.getContentByShortId({ shortId: attId, trash: hasPermission(permission, "write") });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
 
       const isSafeInline =
@@ -4228,10 +4240,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({
+        shortId: attachmentShortId,
+        trash: hasPermission(permission, "write"),
+      });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       return respond(c, ok(toPublicAttachment(att, notebook!.shortId)));
     },
@@ -4257,7 +4272,7 @@ const appWithAttachments = app
       const { notebook, error } = await checkNotebookAccess(c, notebookId, "write");
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash: true });
       if (!att || att.notebookId !== notebookId) return respond(c, fail(notFoundMessage(messages(c).attachmentNotFound)));
       await notebooksService.attachment.remove({ id: att.id });
       return respond(c, ok({ message: messages(c).attachmentDeleted }));

@@ -81,6 +81,33 @@ Moving notes between notebooks is unsupported; copying and deleting are
 separate operations. Run `cld --profile work notebooks help` and the command's
 `--help` for the full options and bundled Markdown references.
 
+### Delete and restore notes
+
+Deleting a note through the CLI or the API moves it and all notes below it to
+the trash of the notebook. Cloud deletes it for good after 30 days.
+
+```bash
+cld --profile work notebooks rm Ab12Cd --yes
+cld --profile work notebooks trash list "Team handbook"
+cld --profile work notebooks trash restore "Team handbook" Ab12Cd
+cld --profile work notebooks trash delete "Team handbook" Ab12Cd --yes
+```
+
+| Request | What it does |
+| --- | --- |
+| `DELETE /api/notebooks/{id}/notes/{noteId}` | Moves the note to the trash. |
+| `GET /api/notebooks/{id}/trash` | Lists deleted notes, newest first. |
+| `GET /api/notebooks/{id}/trash/{noteId}` | Reads a deleted note. |
+| `POST /api/notebooks/{id}/trash/{noteId}/restore` | Restores it. `movedToTop` is true when the note above it is gone or in the trash. |
+| `DELETE /api/notebooks/{id}/trash/{noteId}` | Deletes it for good. |
+
+Listing and reading the trash need Edit access. Restoring and deleting for good
+need the same right as deleting. A note that went to the trash with the note
+above it comes back only with that note; on its own it answers
+`NOTE_TRASHED_WITH_PARENT` (409). Every other command, request, and capability
+treats a note in the trash as missing. If an integration must remove a note at
+once, delete it from the trash as well.
+
 ## Share a notebook with an integration or agent
 
 A manager grants the account access under **Settings → Sharing → Access**.

@@ -596,6 +596,7 @@ test("destructive commands require confirmation before any request", async () =>
   for (const args of [
     ["delete", "wiki01"],
     ["rm", "note01"],
+    ["trash", "delete", "wiki01", "note01"],
     ["lock", "note01"],
     ["discussion", "delete", "note01", "cmt001"],
     ["attachments", "delete", "wiki01", "att001"],

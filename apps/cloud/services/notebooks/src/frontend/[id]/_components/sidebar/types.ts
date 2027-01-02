@@ -42,6 +42,8 @@ export type NotebookContext = {
   permission: string;
   /** Number of attachments in the notebook — gates the sidebar link. */
   attachmentCount: number;
+  /** Notes in the trash; absent for readers, who do not see it. */
+  trashCount?: number | null;
   /** Current user's favorite public note IDs. Listings include only the rows loaded on arrival. */
   favoriteNoteIds: string[];
   /** Tag summaries for the sidebar's tag filter. */

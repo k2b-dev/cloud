@@ -69,6 +69,7 @@ import { noteSlug } from "./lib/note-path";
 import { hasNoteTitleHeading } from "./lib/note-title";
 import { normalizePageTemplateName } from "./lib/page-templates";
 import { PRESENTATION_MODES } from "./lib/presentation-mode";
+import { type RestoredNote, TRASH_DAYS, type TrashEntry, type TrashedNote } from "./lib/trash";
 
 type Notebook = {
   id: string;
@@ -463,6 +464,13 @@ function notebooksCommands(locale?: string) {
       }),
     }),
   };
+  const trashedNoteArgs = {
+    ...notebookArg,
+    note: arg.required({
+      valueLabel: "note-id",
+      description: t({ en: "ID of a note in the trash, from trash list", de: "ID einer Notiz im Papierkorb, aus trash list" }),
+    }),
+  };
   const inputFlags = {
     from: flag.string({
       valueLabel: "file|-",
@@ -752,6 +760,10 @@ function notebooksCommands(locale?: string) {
       }),
       discussion: t({ en: "Discuss a note on its page", de: "Eine Notiz in ihrer Seitendiskussion besprechen" }),
       versions: t({ en: "Inspect and restore note versions", de: "Notizversionen prüfen und wiederherstellen" }),
+      trash: t({
+        en: "List, restore, or delete deleted notes for good",
+        de: "Gelöschte Notizen auflisten, wiederherstellen oder endgültig löschen",
+      }),
       attachments: t({ en: "List, download, and delete notebook files", de: "Notizbuch-Dateien auflisten, laden und löschen" }),
       favorites: t({ en: "Keep your favorite notes", de: "Eigene Lieblingsnotizen pflegen" }),
       "api-keys": t({ en: "Manage notebook-bound API keys", de: "API Keys des Notizbuchs verwalten" }),
@@ -1642,7 +1654,10 @@ function notebooksCommands(locale?: string) {
         },
       }),
       command("rm", {
-        summary: t({ en: "Delete a note and all of its children", de: "Eine Notiz mit allen Unternotizen löschen" }),
+        summary: t({
+          en: "Move a note and all of its children to the trash",
+          de: "Eine Notiz mit allen Unternotizen in den Papierkorb legen",
+        }),
         args: noteArg,
         flags: { yes: confirmFlag(t({ en: "Delete without asking", de: "Ohne Nachfrage löschen" })) },
         async run({ ctx, args, flags }) {
@@ -1652,14 +1667,86 @@ function notebooksCommands(locale?: string) {
           await confirm(
             flags.yes,
             t({
-              en: `Delete "${note.title}" (${note.id}) and all of its children?`,
-              de: `„${note.title}“ (${note.id}) mit allen Unternotizen löschen?`,
+              en: `Move "${note.title}" (${note.id}) and all of its children to the trash?`,
+              de: `„${note.title}“ (${note.id}) mit allen Unternotizen in den Papierkorb legen?`,
             }),
           );
           const payload = await ctx.readJson<MessageResponse>(await ctx.fetch(noteApi(target), { method: "DELETE" }));
           if (target.mirror) await refreshMirror(ctx, target.mirror);
           if (!printStructured(ctx, { deleted: { id: note.id, title: note.title }, message: payload.message }))
-            ctx.print(`${t({ en: "Deleted", de: "Gelöscht" })} ${note.title} (${note.id})`);
+            ctx.print(
+              t({
+                en: `Moved to the trash: ${note.title} (${note.id}). Restore it within ${TRASH_DAYS} days with: cld notebooks trash restore ${target.notebookId} ${note.id}`,
+                de: `In den Papierkorb gelegt: ${note.title} (${note.id}). Wiederherstellen in den nächsten ${TRASH_DAYS} Tagen mit: cld notebooks trash restore ${target.notebookId} ${note.id}`,
+              }),
+            );
+        },
+      }),
+      command("trash list", {
+        summary: t({ en: "List the deleted notes of a notebook", de: "Gelöschte Notizen eines Notizbuchs auflisten" }),
+        args: notebookArg,
+        flags: pageFlags,
+        async run({ ctx, args, flags }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const payload = await ctx.readJson<Page<TrashEntry> & { notes: number }>(
+            await ctx.fetch(
+              withQuery(`/api/notebooks/${encodeURIComponent(notebook.id)}/trash`, { page: flags.page, per_page: flags.perPage }),
+            ),
+          );
+          printRows(ctx, payload, payload.data, [
+            { key: "id", label: "ID" },
+            { key: "title", label: t({ en: "TITLE", de: "TITEL" }) },
+            { key: "subnotes", label: t({ en: "SUBNOTES", de: "UNTERNOTIZEN" }) },
+            { key: "deletedBy", label: t({ en: "DELETED BY", de: "GELÖSCHT VON" }) },
+            { key: "deletedAt", label: t({ en: "DELETED", de: "GELÖSCHT" }) },
+            { key: "expiresAt", label: t({ en: "GONE FOR GOOD", de: "ENDGÜLTIG WEG" }) },
+          ]);
+        },
+      }),
+      command("trash restore", {
+        summary: t({
+          en: "Put a deleted note and its children back where they stood",
+          de: "Eine gelöschte Notiz mit ihren Unternotizen zurücklegen",
+        }),
+        args: trashedNoteArgs,
+        async run({ ctx, args }) {
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const restored = await ctx.readJson<RestoredNote>(
+            await ctx.fetch(api(notebook.id, `/trash/${encodeURIComponent(args.note)}/restore`), { method: "POST" }),
+          );
+          if (printStructured(ctx, withCloudResourcePermalink(ctx, "notebooks.note", restored))) return;
+          ctx.print(`${t({ en: "Restored", de: "Wiederhergestellt" })}: ${restored.title} (${restored.id})`);
+          if (restored.movedToTop)
+            ctx.print(
+              t({
+                en: "It is on the top level now, because the note above it is gone or in the trash.",
+                de: "Sie liegt jetzt auf der obersten Ebene, weil die Notiz darüber fehlt oder im Papierkorb liegt.",
+              }),
+            );
+        },
+      }),
+      command("trash delete", {
+        summary: t({
+          en: "Delete a note in the trash and its children for good",
+          de: "Eine Notiz im Papierkorb mit ihren Unternotizen endgültig löschen",
+        }),
+        args: trashedNoteArgs,
+        flags: { yes: confirmFlag(t({ en: "Delete without asking", de: "Ohne Nachfrage löschen" })) },
+        async run({ ctx, args, flags }) {
+          requireConfirmable(flags.yes);
+          const notebook = await resolveNotebookRef(ctx, args.notebook);
+          const path = api(notebook.id, `/trash/${encodeURIComponent(args.note)}`);
+          const note = await ctx.readJson<TrashedNote>(await ctx.fetch(path));
+          await confirm(
+            flags.yes,
+            t({
+              en: `Delete "${note.title}" (${note.id}) and all of its children for good? This cannot be undone.`,
+              de: `„${note.title}“ (${note.id}) mit allen Unternotizen endgültig löschen? Das lässt sich nicht rückgängig machen.`,
+            }),
+          );
+          const payload = await ctx.readJson<MessageResponse>(await ctx.fetch(path, { method: "DELETE" }));
+          if (!printStructured(ctx, { deleted: { id: note.id, title: note.title }, message: payload.message }))
+            ctx.print(`${t({ en: "Deleted for good", de: "Endgültig gelöscht" })}: ${note.title} (${note.id})`);
         },
       }),
       command("lock", {

@@ -151,6 +151,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     graph,
     versionHistory,
     attachmentCount,
+    trashCount,
     tags,
     favoriteRows,
     pageTemplates,
@@ -187,6 +188,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
       : null,
     // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
     readsBook ? 0 : notebooksService.attachment.count({ notebookId }),
+    readsBook || !canWrite ? null : notebooksService.note.trash.count({ notebookId }),
     notebooksService.tag.listForNotebook({ notebookId }),
     readsBook ? [] : notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
     readsBook ? null : notebooksService.pageTemplate.list({ notebookId, permissions, locale }),
@@ -230,6 +232,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     navigationHidden: parseNavigationHidden(cookieHeader),
     permission,
     attachmentCount,
+    trashCount,
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     pageTemplates: pageTemplates?.ok ? pageTemplates.data : [],

@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { compareNoteOrder } from "../lib/note-order";
 import { SIDEBAR_FIRST_ROWS, SIDEBAR_MAX_WINDOW, SIDEBAR_PAGE_SIZE, type SidebarTreeSort } from "../lib/sidebar-tree";
+import { liveNotes } from "./live-notes";
 
 /**
  * The note tree, one level at a time. A notebook can hold tens of thousands of
@@ -91,9 +92,9 @@ const selectEntries = (bookHome: string | null = null) => sql`
   SELECT
     n.id, n.short_id, ${levelParent(bookHome)} AS parent_id,
     n.title, n.position, n.created_at, n.updated_at, n.locked_at, n.icon,
-    EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id
+    EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = n.id
       ${bookHome ? sql`AND child.id <> ${bookHome}::uuid` : sql``}) AS has_children
-  FROM notebooks.notes n
+  FROM ${liveNotes()} n
 `;
 
 /** Every note of one level, without Markdown, in the order on screen. */
@@ -165,20 +166,20 @@ const firstByDate = async (params: RootParams): Promise<TreeLevelWindow> => {
   type Key = Pick<TreeEntry, "shortId" | "title"> & { stamp: Date; home: boolean; total: number };
   const keys = await sql<Key[]>`
     WITH latest AS (
-      SELECT id, short_id, title, ${stamp} AS stamp FROM notebooks.notes
+      SELECT id, short_id, title, ${stamp} AS stamp FROM ${liveNotes()} AS notes
       WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL
       ORDER BY ${stamp} DESC LIMIT ${SIDEBAR_FIRST_ROWS}
     ), boundary AS (SELECT min(stamp) AS cutoff FROM latest), candidates AS (
       SELECT id, short_id, title, stamp FROM latest
       UNION ALL
-      SELECT id, short_id, title, ${stamp} FROM notebooks.notes
+      SELECT id, short_id, title, ${stamp} FROM ${liveNotes()} AS notes
       WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL
         AND id NOT IN (SELECT id FROM latest)
         AND (id = ${homepageId}::uuid OR ${stamp} BETWEEN
           (SELECT date_trunc('milliseconds', cutoff) FROM boundary) AND (SELECT cutoff FROM boundary))
     )
     SELECT short_id AS "shortId", title, stamp, (id = ${homepageId}::uuid) IS TRUE AS home,
-      (SELECT count(*)::int FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL) AS total
+      (SELECT count(*)::int FROM ${liveNotes()} AS notes WHERE notebook_id = ${notebookId}::uuid AND parent_id IS NULL) AS total
     FROM candidates
   `;
   const first = firstKeys(keys, (a, b) => Number(b.home) - Number(a.home) || b.stamp.getTime() - a.stamp.getTime() || byTitle(a, b));
@@ -209,7 +210,7 @@ const titleRootWindow = async (params: RootParams, around?: string): Promise<Tre
   const keys = await sql<TitleKey[]>`
     SELECT short_id AS "shortId", title, position ${homeColumn(params.homepageId)}
       ${around ? sql`, n.id = ${around}::uuid AS selected` : sql``}
-    FROM notebooks.notes n WHERE n.notebook_id = ${params.notebookId}::uuid AND ${rootFilter(bookHome)}
+    FROM ${liveNotes()} n WHERE n.notebook_id = ${params.notebookId}::uuid AND ${rootFilter(bookHome)}
   `;
   const order = compareNoteOrder(params.locale, (key: TitleKey) => key.shortId);
   const compare = (a: TitleKey, b: TitleKey) => homeFirst(a, b) || order(a, b);
@@ -267,7 +268,7 @@ export const readLevelWindows = async (
   const scope = sql`
     ${homeColumn(homepageId)}
     ${parents.size ? sql`, ${levelParent(bookHome)} AS "parentId"` : sql``}
-    FROM notebooks.notes n WHERE n.notebook_id = ${notebookId}::uuid AND ${where}
+    FROM ${liveNotes()} n WHERE n.notebook_id = ${notebookId}::uuid AND ${where}
   `;
   const pick = <Key extends LevelKey>(keys: Key[], order: (a: Key, b: Key) => number) => {
     const groups = Map.groupBy(keys, (key) => key.parentId ?? null);
@@ -323,9 +324,9 @@ export const levelWindow = (
 export const ancestorIds = async (noteId: string): Promise<string[]> => {
   const rows = await sql<{ id: string }[]>`
     WITH RECURSIVE chain AS (
-      SELECT parent_id AS id, 1 AS depth FROM notebooks.notes WHERE id = ${noteId}::uuid
+      SELECT parent_id AS id, 1 AS depth FROM ${liveNotes()} AS notes WHERE id = ${noteId}::uuid
       UNION ALL
-      SELECT n.parent_id, chain.depth + 1 FROM notebooks.notes n JOIN chain ON n.id = chain.id
+      SELECT n.parent_id, chain.depth + 1 FROM ${liveNotes()} n JOIN chain ON n.id = chain.id
       WHERE chain.id IS NOT NULL AND chain.depth < 256
     )
     SELECT id FROM chain WHERE id IS NOT NULL ORDER BY depth DESC
@@ -334,7 +335,9 @@ export const ancestorIds = async (noteId: string): Promise<string[]> => {
 };
 
 export const countNotes = async (notebookId: string): Promise<number> => {
-  const [row] = await sql<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid`;
+  const [row] = await sql<
+    { count: number }[]
+  >`SELECT COUNT(*)::int AS count FROM ${liveNotes()} AS notes WHERE notebook_id = ${notebookId}::uuid`;
   return row?.count ?? 0;
 };
 
@@ -410,12 +413,12 @@ export const listFiltered = async (params: {
   // Favorites and tags start from their own indexed rows, so a filter costs its matches, not the notebook.
   const source =
     params.view === "favorites"
-      ? sql`notebooks.note_favorites f JOIN notebooks.notes n ON n.id = f.note_id
+      ? sql`notebooks.note_favorites f JOIN ${liveNotes()} n ON n.id = f.note_id
           WHERE f.user_id = ${params.userId}::uuid AND f.notebook_id = ${params.notebookId}::uuid`
       : params.view === "tag"
-        ? sql`notebooks.note_tags t JOIN notebooks.notes n ON n.id = t.note_id
+        ? sql`notebooks.note_tags t JOIN ${liveNotes()} n ON n.id = t.note_id
             WHERE t.notebook_id = ${params.notebookId}::uuid AND t.tag = ${params.tag ?? ""}`
-        : sql`notebooks.notes n WHERE n.notebook_id = ${params.notebookId}::uuid`;
+        : sql`${liveNotes()} n WHERE n.notebook_id = ${params.notebookId}::uuid`;
   // The page is read first and only its rows ask for sub-notes and tags, so the planner never hashes those indexes
   // for the whole table.
   const rows = await sql<(DbTreeEntry & { tags: string[] })[]>`
@@ -426,7 +429,7 @@ export const listFiltered = async (params: {
       LIMIT ${limit} OFFSET ${offset}
     )
     SELECT page.*,
-      EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = page.id) AS has_children,
+      EXISTS(SELECT 1 FROM ${liveNotes()} child WHERE child.parent_id = page.id) AS has_children,
       ARRAY(SELECT nt.tag FROM notebooks.note_tags nt WHERE nt.note_id = page.id ORDER BY nt.tag) AS tags
     FROM page
     ORDER BY page.updated_at DESC, page.title, page.short_id
@@ -440,7 +443,7 @@ export const resolveNotebookNoteIds = async (notebookId: string, shortIds: strin
   const unique = [...new Set(shortIds)];
   if (unique.length === 0) return new Map();
   const rows = await sql<{ id: string; short_id: string }[]>`
-    SELECT id, short_id FROM notebooks.notes
+    SELECT id, short_id FROM ${liveNotes()} AS notes
     WHERE notebook_id = ${notebookId}::uuid AND short_id = ANY(${sql.array(unique, "TEXT")})
   `;
   return new Map(rows.map((row) => [row.short_id, row.id]));
