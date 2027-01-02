@@ -334,6 +334,24 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       }
     }, 60_000);
 
+  test("Reply on another message keeps half an address, as it keeps typed text", async () => {
+    const mail = await openMail(1440);
+    const { page } = mail;
+    try {
+      await reply(page, MESSAGE.customer);
+      await answers(page, CUSTOMER.name);
+      await editorHasFocus(page);
+      await page.locator(".reply .mail-target").click();
+      await field(page).click();
+      await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
+      await reply(page, MESSAGE.team);
+      await switchFailed(page).getByText("bezieht sich auf eine andere Nachricht").waitFor();
+      expect(await field(page).inputValue()).toBe(ADDED.slice(0, 8));
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
   test("the caret stays in the text although a field holds half an address", async () => {
     const mail = await openMail(1440, { mode: "shared" });
     const { page, room } = mail;

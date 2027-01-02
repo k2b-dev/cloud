@@ -1151,7 +1151,12 @@ export default function MailReplyBox(props: {
       // Resolve the source before opening the window. An existing draft keeps its recipients.
       const source = message ?? sourceMessage();
       const replaceSeed =
-        current?.kind === "seed" && !draftId() && message && message.id !== current.seed.sourceMessageId && !controls()?.changed();
+        current?.kind === "seed" &&
+        !draftId() &&
+        message &&
+        message.id !== current.seed.sourceMessageId &&
+        !controls()?.changed() &&
+        !controls()?.inUse();
       if (message && current && !replaceSeed && message.id !== mountedSourceId()) {
         setMode(mailMode());
         setSwitchError(t().differentSource);
