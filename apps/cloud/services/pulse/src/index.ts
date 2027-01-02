@@ -8,6 +8,7 @@ import adminPages from "./frontend/admin/page";
 import { migrate } from "./migrate";
 import { pulseService } from "./service";
 import { pulseRuntime } from "./service/runtime";
+import { takeOverPulseAccounts } from "./service/service-accounts";
 
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
@@ -25,6 +26,7 @@ export default await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
+      await takeOverPulseAccounts(pulseCapabilities);
     },
     start: async () => {
       await pulseRuntime.start();

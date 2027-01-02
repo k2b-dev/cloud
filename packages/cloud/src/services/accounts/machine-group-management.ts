@@ -3,7 +3,7 @@ import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 
 import { signedInScopes } from "../../server/credential-scope";
-import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import type { RequestActor } from "../../server/middleware/auth";
 import { err, fail, ok, type Result } from "../../server/services";
 import { audit } from "../audit";
 import { organizationAccountSql } from "./group-sql";
@@ -11,7 +11,7 @@ import * as localGroups from "./local-groups";
 
 /** Runs the existing local membership operation while its direct management grant is locked. */
 export async function mutateMachineGroupMember(params: {
-  actor: ServiceAccountRequestActor;
+  actor: RequestActor;
   id: string;
   userId?: string;
   groupId?: string;
@@ -22,6 +22,9 @@ export async function mutateMachineGroupMember(params: {
   const { actor } = params;
   const action = `accounts.group.member.${params.operation}`;
   const target = { type: "group", id: params.id };
+  const denied = () => fail(err.forbidden("A current management grant for this group and write scope are required"));
+  // A direct grant belongs to an account. What a person manages is decided with the roles and groups of this person.
+  if (actor.kind === "user") return audit.recordResult({ action, target, requestId: params.requestId, result: denied() });
   const metadata = {
     actorServiceAccountId: actor.serviceAccount.id,
     credentialId: actor.credentialId ?? null,
@@ -32,7 +35,6 @@ export async function mutateMachineGroupMember(params: {
   };
   const unexpired = (expiration: string | Date | null | undefined) =>
     expiration == null || (typeof expiration === "string" ? Date.parse(expiration) : expiration.getTime()) > Date.now();
-  const denied = () => fail(err.forbidden("A current management grant for this group and write scope are required"));
   if (
     !isOrganizationAccount(actor.serviceAccount) ||
     !(actor.scopes.some((scope) => scope === "write" || scope === "admin") || signedInScopes({ actor, scopes: actor.scopes }) === null) ||

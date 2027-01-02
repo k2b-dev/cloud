@@ -3,7 +3,7 @@
  * people and text. The browser tests start it; `bun comments.browser-server.ts` serves it for screenshots.
  *
  * Query: `s` picks a scenario (see SCENARIOS), `readonly` opens the read-only view, `reader` removes write access,
- * `panel` opens the detail panel, `mode=source`, `dark`.
+ * `panel` opens the detail panel, `mode=source`, `dark`, `lang=en` shows the page in English.
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -208,12 +208,56 @@ const orphanSet = () => {
   return items;
 };
 
+type Locale = "de" | "en";
+/** Names as Cloud writes them for a program of a person. The account of the export is deleted, and its name stays. */
+export const PROGRAMS = {
+  de: { backup: "Anna über Backup-Skript", gone: "Maria Schneider über Wochenbericht-Export" },
+  en: { backup: "Anna via Backup script", gone: "Maria Schneider via Weekly report export" },
+} satisfies Record<Locale, object>;
+/** Programs of people who wrote, answered and decided, on their own and through the Assistant or MCP. */
+const programs = (locale: Locale) => {
+  const [first, second, , fourth, last] = base();
+  const backup = { ...people.ir, name: PROGRAMS[locale].backup };
+  const gone = { ...people.pw, name: PROGRAMS[locale].gone };
+  const say = (de: string, en: string) => (locale === "de" ? de : en);
+  const [reply] = first!.replies;
+  return [
+    {
+      ...first!,
+      author: backup,
+      body: say("Drei Vereine der Liste nennen acht Jahre.", "Three clubs on the list say eight years."),
+      replies: [
+        { ...reply!, author: gone, body: say("Im Bericht steht es genauso.", "The report says the same.") },
+        {
+          ...reply!,
+          id: "00000000-0000-4000-9100-000000000003",
+          author: backup,
+          via: "assistant" as const,
+          body: say("Dann passt der Vorschlag.", "Then the suggestion fits."),
+        },
+      ],
+    },
+    {
+      ...second!,
+      author: gone,
+      body: say("Der Bericht rechnet mit sechs Wochen.", "The report counts six weeks."),
+      suggestionState: "rejected" as const,
+      suggestionStateBy: backup,
+      suggestionStateAt: ago(20),
+      suggestionStateVia: "mcp" as const,
+    },
+    { ...fourth!, state: "accepted" as const, stateBy: backup, stateAt: ago(20), stateVia: "assistant" as const },
+    { ...last!, state: "resolved" as const, stateBy: gone, stateAt: ago(10), stateVia: "mcp" as const },
+  ];
+};
+
 /** The comments and text of each scenario; `error` answers every comment read with a failure. */
-export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[]; error?: boolean; delay?: number }> = {
+export const SCENARIOS: Record<string, { text?: string; items: (locale: Locale) => Annotation[]; error?: boolean; delay?: number }> = {
   empty: { items: () => [] },
-  base: { items: base },
+  base: { items: () => base() },
   many: { items: many },
   resolved: { items: resolvedSet },
+  programs: { items: programs },
   orphan: { text: orphanText, items: orphanSet },
   // Mara asked an agent to go through her comments; it answered her thread with a replacement for the passage.
   review: {
@@ -224,13 +268,13 @@ export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[
   longnames: {
     items: () =>
       JSON.parse(
-        JSON.stringify(SCENARIOS.review!.items())
+        JSON.stringify(SCENARIOS.review!.items("de"))
           .replaceAll(`"${people.ag.name}"`, `"${LONG_AGENT_NAME}"`)
           .replaceAll(`"${people.jb.name}"`, '"Jana-Sophie Berger-Lindqvist von Hohenstein"'),
       ),
   },
-  error: { items: base, error: true },
-  loading: { items: base, delay: 60_000 },
+  error: { items: () => base(), error: true },
+  loading: { items: () => base(), delay: 60_000 },
 };
 
 const snapshot = (text: string) => {
@@ -458,7 +502,8 @@ export const startCommentsServer = async () => {
       scenario = SCENARIOS[url.searchParams.get("s") ?? "base"] ?? SCENARIOS.base!;
       text = scenario.text ?? NOTE;
       committedSnapshot = snapshot(text);
-      items = scenario.items();
+      const locale: Locale = url.searchParams.get("lang") === "en" ? "en" : "de";
+      items = scenario.items(locale);
       calls.length = 0;
       saved.clear();
       listFails = false;
@@ -500,7 +545,7 @@ export const startCommentsServer = async () => {
       const preview = renderToString(() =>
         createComponent(NotePreview, {
           noteId: props.noteId,
-          view: earlyViewOf(text, { mode, locale: "de", editable: !readOnly, annotations: initial, me: ME.id }),
+          view: earlyViewOf(text, { mode, locale, editable: !readOnly, annotations: initial, me: ME.id }),
           mode,
           readOnly,
           historyIncomplete: false,
@@ -508,7 +553,7 @@ export const startCommentsServer = async () => {
       );
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
-        `<!doctype html><html lang="de"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
+        `<!doctype html><html lang="${locale}"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:264px;flex:none;padding:16px;font:14px sans-serif;color:#555}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}#panel{width:360px;flex:none;padding:16px;font:14px sans-serif}@media(max-width:700px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"><nav id="navigation">Ruderverein Seewind</nav><main id="main" class="k2-ui">

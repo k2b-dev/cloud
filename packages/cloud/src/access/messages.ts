@@ -6,7 +6,12 @@ export const accessMessages = i18n.define({
     en: {
       codeAccessAuthority: "Anyone who edits the Code acts with this permission.",
       atRest:
-        "Paused: this entry gives no access now. If the service account belongs to a person, it counts again when they manage access here.",
+        "Paused: this entry gives no access now. If the service account belongs to a person, it counts again once the entry that let them manage here does so again, or they add the account again.",
+      atRestMark: "Paused: this entry gives no access now.",
+      atRestUntil: ({ owner }: { owner: string }) =>
+        `It counts again once the entry that let ${owner} manage here does so again, or ${owner} adds the account again.`,
+      atRestUntilYou: "It counts again once the entry that let you manage here does so again, or you add the account again.",
+      belongsTo: ({ owner }: { owner: string }) => `Belongs to ${owner}`,
       stillAtRest:
         "This entry is still paused and gives no access. If the service account belongs to a person who manages access here, that person makes it count again with `access set`.",
       newPermission: "Permission for new entry",
@@ -37,8 +42,11 @@ export const accessMessages = i18n.define({
       removeAccess: "Remove access",
       accessGranted: ({ name }: { name: string }) => `Added ${name}`,
       userBoundServiceAccount: "Personal",
-      resourceBoundServiceAccount: "API key",
+      resourceBoundServiceAccount: "Service account",
       organizationServiceAccount: "Service account",
+      yourServiceAccount: "Your service account",
+      cannotManage: "cannot manage",
+      moreOwnAccounts: "Up to 10 of your service accounts stand here. Type a name to find another one.",
       noDirectGrants: "No direct access granted yet.",
       addAll: "Add user, group, service account, or audience…",
       addService: "Add user, group, or service account…",
@@ -123,7 +131,13 @@ export const accessMessages = i18n.define({
     de: {
       codeAccessAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
       atRest:
-        "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt er wieder, sobald sie hier den Zugriff verwaltet.",
+        "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt er wieder, sobald der Eintrag, über den sie hier verwaltet hat, das wieder erlaubt oder sie das Konto erneut hinzufügt.",
+      atRestMark: "Ruht: Dieser Eintrag gibt gerade keinen Zugriff.",
+      atRestUntil: ({ owner }) =>
+        `Er gilt wieder, sobald der Eintrag, über den ${owner} hier verwaltet hat, das wieder erlaubt oder ${owner} das Konto erneut hinzufügt.`,
+      atRestUntilYou:
+        "Er gilt wieder, sobald der Eintrag, über den du hier verwaltet hast, das wieder erlaubt oder du das Konto erneut hinzufügst.",
+      belongsTo: ({ owner }) => `Gehört ${owner}`,
       stillAtRest:
         "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Gehört das Dienstkonto einer Person, die hier den Zugriff verwaltet, macht diese ihn mit `access set` wieder gültig.",
       newPermission: "Recht für neuen Eintrag",
@@ -153,8 +167,11 @@ export const accessMessages = i18n.define({
       removeAccess: "Zugriff entfernen",
       accessGranted: ({ name }) => `${name} hinzugefügt`,
       userBoundServiceAccount: "Persönlich",
-      resourceBoundServiceAccount: "API Key",
+      resourceBoundServiceAccount: "Dienstkonto",
       organizationServiceAccount: "Dienstkonto",
+      yourServiceAccount: "Dein Dienstkonto",
+      cannotManage: "kann nicht verwalten",
+      moreOwnAccounts: "Hier stehen bis zu 10 deiner Dienstkonten. Gib einen Namen ein, um ein anderes zu finden.",
       noDirectGrants: "Noch kein direkter Zugriff erteilt.",
       addAll: "Benutzer, Gruppe, Dienstkonto oder Zielgruppe hinzufügen…",
       addService: "Benutzer, Gruppe oder Dienstkonto hinzufügen…",

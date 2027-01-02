@@ -50,13 +50,15 @@ suite("Spaces local-group machine assignees", () => {
           await db`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account.id}::uuid`;
           expect(await list()).toEqual([]);
           await db`UPDATE auth.service_accounts SET status = 'active', kind = 'resource_bound', app_id = 'spaces', resource_type = 'space',
-            resource_id = ${space.id} WHERE id = ${account.id}::uuid`;
+            resource_id = (SELECT short_id FROM spaces.spaces WHERE id = ${space.id}::uuid) WHERE id = ${account.id}::uuid`;
           expect(await list()).toEqual([]);
           const [direct] = await db<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
             VALUES (${account.id}::uuid, 'read') RETURNING id`;
           if (!direct) throw new Error("Missing direct grant");
           await db`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space.id}::uuid, ${direct.id}::uuid)`;
-          expect(await list()).toEqual([expect.objectContaining({ id: account.id, description: "Space API key · direct access" })]);
+          expect(await list()).toEqual([
+            expect.objectContaining({ id: account.id, description: "service account of this Space · direct access" }),
+          ]);
           await db`UPDATE auth.service_accounts SET resource_id = 'another-space' WHERE id = ${account.id}::uuid`;
           expect(await list()).toEqual([]);
           await db`UPDATE auth.service_accounts SET kind = 'user_delegated', app_id = NULL, resource_type = NULL, resource_id = NULL,

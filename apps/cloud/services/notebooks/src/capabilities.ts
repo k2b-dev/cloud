@@ -14,7 +14,7 @@ import {
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import { actorCredentialScopeCeiling, hasPermission, type PermissionLevel, requestCaller } from "@k2b/cloud/server";
-import { type AuditActor, audit, coreSettings } from "@k2b/cloud/services";
+import { type AuditActor, audit, coreSettings, serviceAccounts } from "@k2b/cloud/services";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -75,12 +75,14 @@ import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import { actingAccount } from "./service/history-names";
 import * as noteLinks from "./service/links";
+import { NOTE_VERSION_NOT_STORED, notebookServiceMessages } from "./service/messages";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
 import * as noteStore from "./service/notes";
 import * as pageTemplateStore from "./service/page-templates";
 import * as noteSearch from "./service/search";
+import { notebookServiceAccounts } from "./service/service-accounts";
 import * as noteTags from "./service/tags";
 
 const encodePageCursor = (page: number): string => Buffer.from(JSON.stringify({ v: 1, page }), "utf8").toString("base64url");
@@ -165,10 +167,11 @@ const principalIds = (context: CapabilityExecutionContext) => ({
   serviceAccountId: context.accessSubject.type === "service_account" ? context.accessSubject.serviceAccountId : null,
 });
 
-const activityActor = ({ authority }: CapabilityExecutionContext) => {
+const callerOf = ({ authority }: CapabilityExecutionContext) => {
   if (!authority) throw new Error("Notebook capability authority is missing");
-  return actingAccount(requestCaller(authority));
+  return requestCaller(authority);
 };
+const activityActor = (context: CapabilityExecutionContext) => actingAccount(callerOf(context));
 
 const authorizeNotebook = async (
   notebook: Notebook,
@@ -955,6 +958,8 @@ const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, loca
   if (result.status === 403) return fail(err.forbidden(t.changeForbidden));
   if (result.status === 404) return capabilityNotFound(t.noteNotFound);
   if (result.status === 409) return fail(err.conflict(t.changeConflict));
+  if (result.code === NOTE_VERSION_NOT_STORED)
+    return fail(err.internal(notebookServiceMessages.resolve(locale ? [locale] : []).t.persistEditFailed));
   if (result.status === 500) return fail(err.internal(t.changeFailed));
   return fail(err.badInput(result.error));
 };
@@ -970,13 +975,17 @@ const noteMutationResult = async (result: MutationResult<Note>, notebook: Notebo
 };
 
 /** `{{date}}` in the installation's zone, as notes made through capabilities title themselves, and the caller's name. */
-const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => ({
-  date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
-  author:
-    context.actor.kind === "user"
-      ? context.actor.user.displayName || context.actor.user.uid
-      : (context.user?.displayName ?? context.actor.serviceAccount.name),
-});
+const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => {
+  const { account, person } = callerOf(context);
+  return {
+    date: dates.formatDateKey(new Date(), await noteStore.defaultDateConfig()),
+    author:
+      account.kind === "person"
+        ? account.name
+        : // `account.name` can be the title of an object, which not every reader of the page may see.
+          (person?.displayName ?? (await serviceAccounts.get({ id: account.id }))?.name ?? ""),
+  };
+};
 
 /** The filled-in template for a writable notebook, through the same service rule as the API. */
 const draftPageTemplate = async (
@@ -1269,6 +1278,7 @@ export const notebooksCapabilities = defineCapabilities({
       reader: "notebook.read",
       access: { readable: readableNotebook, managers: (input) => listNotebookManagers(input) },
       pages: ["/app/notebooks/:id"],
+      serviceAccounts: notebookServiceAccounts,
     },
     note: {
       title: "Note",

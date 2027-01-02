@@ -1,5 +1,5 @@
 import { type AllowedLevel, principalKey } from "@k2b/cloud/access/ui";
-import { AccessList, openAccessDialog } from "@k2b/cloud/access/v2";
+import { AccessList, openAccessDialog, ServiceAccounts } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
@@ -28,7 +28,6 @@ import {
   Setting,
   SettingsCategory,
   Tabs,
-  Text,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
@@ -45,7 +44,7 @@ import type { PulseSettingsTab } from "../workspace/routes";
 import { baseHref } from "./BaseFrame";
 import { createBaseNav } from "./base-nav";
 import { useScreenMessages } from "./messages";
-import { baseColor, iconName, StoreChip, storeState } from "./store-state";
+import { StoreChip, storeState } from "./store-state";
 
 export type SettingsScreenProps = {
   /** The sidebar's bases. */
@@ -454,21 +453,32 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
   const owner = new AbortController();
   onCleanup(() => owner.abort());
   const path = `/api/pulse/bases/${props.base.id}/access`;
-  const load = async () => {
+  let newest = 0;
+  const load = async (failed = t().accessLoadFailed) => {
+    const asked = ++newest;
     try {
-      setEntries(await jsonFetch<AccessEntry[]>(path));
+      const read = await jsonFetch<AccessEntry[]>(path);
+      if (asked === newest) setEntries(read);
     } catch {
-      if (!owner.signal.aborted) toast(t().accessChangedRefreshFailed, { status: "bad" });
+      // a later read knows more than this one, whatever the order of the answers
+      if (owner.signal.aborted || asked !== newest) return;
+      // the list from before may be wrong now; its place offers to load it again
+      setEntries(null);
+      toast(failed, { status: "bad" });
     }
   };
+  // the accounts stand in the list of access too, and the base counts its members
+  const reload = async (failed?: string) => void (await Promise.all([load(failed), props.refreshBase().catch(() => undefined)]));
+  // the dialog can change what a service account may do, so their section reads them again
+  const [revision, setRevision] = createSignal(0);
   const levels = (): AllowedLevel[] => [
     { level: "read", label: t().view, icon: "ti-eye" },
     { level: "write", label: t().edit, icon: "ti-pencil" },
     { level: "admin", label: t().manage, icon: "ti-shield" },
   ];
-  // as many as `AccessList` has rows: one per principal, without denials and API keys
+  // as many as `AccessList` has rows: one per principal, without denials
   const count = () => {
-    const shown = entries()?.filter((entry) => entry.permission !== "none" && entry.serviceAccountKind !== "resource_bound");
+    const shown = entries()?.filter((entry) => entry.permission !== "none");
     return shown && new Set(shown.map((entry) => principalKey(entry.principal))).size;
   };
   const edit = async () => {
@@ -500,12 +510,16 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
           wrote = true;
         },
         allowedLevels: levels(),
+        ownAccounts: true,
         signal: owner.signal,
       });
     } finally {
       setEditing(false);
     }
-    if (wrote && !owner.signal.aborted) await Promise.all([load(), props.refreshBase().catch(() => undefined)]);
+    if (wrote && !owner.signal.aborted) {
+      setRevision((current) => current + 1);
+      await reload(t().accessChangedRefreshFailed);
+    }
   };
   return (
     <Show when={props.canAdmin} fallback={<Empty illustration={<Illustration name="lock" />} text={t().accessAdminsOnly} />}>
@@ -517,9 +531,10 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: !entries() || editing(), onClick: () => void edit() }]}
       >
         <Show when={entries()} fallback={<Failed text={t().accessLoadFailed} onRetry={() => void load()} />}>
-          {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} />}
+          {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} objectAccounts />}
         </Show>
       </Section>
+      <ServiceAccounts type="pulse.base" id={props.base.id} revision={revision()} onChange={() => void reload()} />
     </Show>
   );
 }

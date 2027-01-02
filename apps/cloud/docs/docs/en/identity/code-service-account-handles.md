@@ -54,8 +54,9 @@ link to that app's Code in Administration › Code
 (`/admin/code?sec=code&app=<appId>`) is returned only when `cloudAdmin` is true. Resource links use the owner's registered Code page and
 are returned only in a managed target context.
 
-Resolved rows include `serviceAccountKind`, a manager-only `serviceAccountHandle`,
-`serviceAccountDescription`, and an optional `serviceAccountHref`. They contain
+Resolved rows include `serviceAccountOwner: "code"`, a manager-only `serviceAccountHandle`,
+`serviceAccountDescription`, and an optional `serviceAccountHref`. The older
+`serviceAccountKind: "code"` stays beside it until the next major version. They contain
 no separate private owner-title field. Never forward a manager's response to a
 different viewer. Name resolution adds no SQL statements or owner-app calls:
 the existing account query reads the snapshot alongside the account kind.
@@ -164,9 +165,11 @@ paused Code keep their identity. A disabled account is returned with
 The result is `CodeOwnerAccount`, exported from `@k2b/cloud/server` and
 `@k2b/cloud/contracts`: `{ principal, status, display }`. `principal` is a
 service-account subject; `display` includes `displayName`,
-`serviceAccountKind: "code"`, `serviceAccountDescription`, and an optional
-handle and Code link. The backing Core Query is `code.owner.account`, with
-`{ owner }` input and `{ account }` output. `codeOwnerAccount` and
+`serviceAccountOwner: "code"`, `serviceAccountDescription`, and an optional
+handle and Code link. The older `serviceAccountKind: "code"` goes with the next major
+version. The backing Core Query is `code.owner.account`, with
+`{ owner }` input and `{ account }` output. That answer has only the older field;
+`readCodeOwnerAccount()` adds `serviceAccountOwner`. `codeOwnerAccount` and
 `CodeOwnerAccountSchema` are exported from the contracts barrel.
 
 The lookup makes one Core request, bounded by its own two-second settings

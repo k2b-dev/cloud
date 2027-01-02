@@ -1785,13 +1785,21 @@
 .notebook-comment__preview {
   display: contents;
 }
+.notebook-comment__via {
+  white-space: nowrap;
+}
 .notebook-comment__state {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.375rem;
   margin: 0.375rem 0 0;
   font-size: 0.78rem;
   color: var(--k2b-text-muted);
+}
+/* A long name breaks into a second line, together with what follows it. */
+.notebook-comment__state > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .notebook-comment__link {
   color: var(--k2b-action);

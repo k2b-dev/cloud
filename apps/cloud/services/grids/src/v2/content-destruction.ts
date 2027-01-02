@@ -8,7 +8,7 @@ import { app } from "../config";
 import { AUDIT_EVENT_METADATA_SQL, AuditEventMetadataSchema } from "../engine/audit-event";
 import { auditImageInventory } from "../engine/audit-images";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "../engine/store";
-import { type BaseCaller, confirmedByOf, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, confirmedByOf, requireBase } from "./access";
 import { eraseConfirmedAuditImages } from "./audit-erasure";
 import { checkDestructionClaim, type DestructionClaim, type DestructionTarget } from "./destruction-contracts";
 import {
@@ -33,7 +33,7 @@ async function locked<T>(
   use: (tx: SQL, baseId: string, base: Directory) => Promise<Result<T>>,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  return sql.begin(async (tx): Promise<Result<T>> => {
+  return baseTransaction(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<Directory[]>`SELECT generation,coalesce(object,id::text) AS object,created_at,purge_started_at
       FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;

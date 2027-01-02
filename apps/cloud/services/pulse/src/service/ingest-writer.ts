@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { ServiceAccount } from "@k2b/cloud/contracts";
-import { err, fail, isServiceError, ok, type Result, type ServiceError } from "@k2b/cloud/server";
+import { err, fail, isServiceError, ok, type RequestAuthority, type Result, type ServiceError } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { PulseEvent, PulseIngestBatch, PulseMetric, PulseState } from "../contracts";
 import {
@@ -19,7 +18,7 @@ import {
   validateEventSensitive,
   validateResourceIdentity,
 } from "../telemetry-contract";
-import { type AccessScope, authorizeBase, baseIdFor, requireBaseWritable } from "./access-control";
+import { type AccessScope, authorizeBase, baseIdFor, requireBaseWritable, signInMaySend } from "./access-control";
 import {
   type IngestStore,
   type PlannedStates,
@@ -33,7 +32,7 @@ import {
 import { type IngestQuota, ingestQuota, type QuotaError } from "./ingest-quota";
 import { MetricSeriesLimitError } from "./metric-cardinality";
 import { type OwnedIngestIdentity, requireOwnedIngestSource } from "./owned-ingest";
-import { PULSE_INGEST_SCOPE, resolveIngestSourceForServiceAccount } from "./source-management";
+import { resolveIngestSource } from "./source-management";
 import { recordStoreOutage } from "./store-health";
 
 const log = logger("pulse:ingest");
@@ -468,16 +467,14 @@ export const createIngestWriter = ({
 };
 export const ingestBatch = createIngestWriter();
 export const ingestByApiKey = async (params: {
-  serviceAccount: ServiceAccount;
-  scopes: string[];
+  authority: RequestAuthority;
   batch: PulseIngestBatch;
   idempotencyKey?: string | null;
   requestBytes?: number;
   locale?: string;
 }): Promise<IngestResult> => {
-  if (!params.scopes.some((s) => [PULSE_INGEST_SCOPE, "write", "admin"].includes(s)))
-    return fail(err.forbidden("API key cannot ingest Pulse data"));
-  const source = await resolveIngestSourceForServiceAccount(params.serviceAccount);
+  if (!signInMaySend(params.authority)) return fail(err.forbidden("API key cannot ingest Pulse data"));
+  const source = await resolveIngestSource(params.authority);
   if (!source.ok) return source;
   return ingestBatch({
     baseId: source.data.baseId,

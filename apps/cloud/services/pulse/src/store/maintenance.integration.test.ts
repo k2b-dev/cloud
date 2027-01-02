@@ -51,7 +51,7 @@ suite("Pulse accounting and restore checkpoints", () => {
       await sql`UPDATE pulse.base_stores SET checkpoint_id='99999999-9999-4999-8999-999999999999' WHERE base_id=${base.id}::uuid`;
       expect(await verifyBaseCheckpoint(base.id, store)).toBe(false);
       expect((await loadStoreRow(base.id))?.write_block_reason).toBe("checkpoint_mismatch");
-      expect((await requireBaseWritable(base.id)).ok).toBe(false);
+      expect((await requireBaseWritable(base.id, sql)).ok).toBe(false);
       expect(await ingestBatch({ baseId: base.id, sourceId: crypto.randomUUID(), batch: { events: [{ kind: "blocked" }] } })).toMatchObject(
         { ok: false, error: { code: "PULSE_BASE_WRITE_BLOCKED" } },
       );
@@ -59,7 +59,7 @@ suite("Pulse accounting and restore checkpoints", () => {
       expect(listed.items.find((item) => item.id === base.shortId)?.store.writeBlockReason).toBe("checkpoint_mismatch");
       await sql`UPDATE pulse.base_stores SET checkpoint_id=${original}::uuid WHERE base_id=${base.id}::uuid`;
       expect(await verifyBaseCheckpoint(base.id, store, true)).toBe(true);
-      expect((await requireBaseWritable(base.id)).ok).toBe(true);
+      expect((await requireBaseWritable(base.id, sql)).ok).toBe(true);
       await admin(`DROP DATABASE ${q(base.database)} SYNC`);
       expect(await verifyBaseCheckpoint(base.id, store)).toBe(false);
       expect((await loadStoreRow(base.id))?.write_block_reason).toBe("database_missing");
@@ -272,7 +272,7 @@ suite("Pulse accounting and restore checkpoints", () => {
       await admin(`DROP TABLE ${q(base.database)}._checkpoints SYNC`);
       expect(await verifyBaseCheckpoint(base.id, store)).toBe(false);
       expect((await loadStoreRow(base.id))?.write_block_reason).toBe("checkpoint_mismatch");
-      expect((await requireBaseWritable(base.id)).ok).toBe(false);
+      expect((await requireBaseWritable(base.id, sql)).ok).toBe(false);
       // An hourly checkpoint whose acceptance failed left a pending id; a clear must not reuse it, or a backup
       // from before the clear would match the Postgres state after it.
       const stale = "0f0f0f0f-0000-4000-8000-000000000001";
@@ -286,7 +286,7 @@ suite("Pulse accounting and restore checkpoints", () => {
       expect(row?.checkpoint_id).toBeTruthy();
       expect(row?.checkpoint_id).not.toBe(original);
       expect(row?.checkpoint_id).not.toBe(stale);
-      expect((await requireBaseWritable(base.id)).ok).toBe(true);
+      expect((await requireBaseWritable(base.id, sql)).ok).toBe(true);
       const checkpoints = await store.query(`SELECT toString(id) AS id FROM ${q(base.database)}._checkpoints`);
       expect(checkpoints).toEqual([{ id: row!.checkpoint_id }]);
       expect(await verifyBaseCheckpoint(base.id, store)).toBe(true);

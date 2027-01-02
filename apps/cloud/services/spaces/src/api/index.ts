@@ -13,7 +13,6 @@ import {
   rateLimit,
   requiresAuth,
   respond,
-  userFromActor,
   v,
 } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
@@ -93,7 +92,7 @@ import {
   UpdateWormholeSchema,
   WormholeTransferResultSchema,
 } from "@/contracts";
-import { SpaceApiKeySchema, SpaceSettingsContextSchema } from "@/settings-context";
+import { SpaceSettingsContextSchema } from "@/settings-context";
 import { readAdminActivity } from "../admin-activity";
 import {
   CalendarEventsResponseSchema,
@@ -289,15 +288,11 @@ const attachmentTooLarge = (c: Context) =>
     status: 413,
   });
 
-const CreateSpaceApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-  permission: z.enum(["read", "write", "admin"]).default("read"),
-});
-
-const CreateSpaceApiKeyResponseSchema = z.object({
-  credential: SpaceApiKeySchema,
-  token: z.string(),
+const AccessListQuerySchema = z.object({
+  ownAccounts: z
+    .enum(["true", "false"])
+    .optional()
+    .describe("With `false`, the service accounts of the Space itself are left out. They have a list of their own"),
 });
 
 const parseCsv = (value?: string) =>
@@ -386,6 +381,21 @@ const requireExistingSpace = async (c: Context<AuthContext>, shortId: string) =>
   const space = await spacesService.space.get({ id: spaceId });
   if (space) return { space, internalId: spaceId, error: null };
   return { space: null, internalId: null, error: await respond(c, fail(err.notFound("Space"))) };
+};
+
+/** Scripts can still call the former routes for API keys, and read which commands to use now. */
+const keysHaveMoved = (c: Context<AuthContext>) => {
+  const locale = getLocale(c);
+  // Marked as rendered, or the general text for this status would replace the commands.
+  c.header("Content-Language", locale);
+  return respond(
+    c,
+    fail({
+      code: "API_KEYS_MOVED",
+      status: 410 as const,
+      message: spacesMessages(locale).apiKeysMoved({ space: c.req.param("id") ?? "" }),
+    }),
+  );
 };
 
 /**
@@ -3077,101 +3087,9 @@ const app = new Hono<AuthContext>()
 
   .route("/", discussionRoutes())
 
-  // RESOURCE API KEYS
-  // ==========================
-
-  .get(
-    "/:id/api-keys",
-    describeRoute({
-      tags: ["Spaces"],
-      summary: "List space API keys",
-      description: "List active resource-bound API keys for this space. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(z.object({ items: z.array(SpaceApiKeySchema) }), "Space API keys"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Space not found"),
-      },
-    }),
-    async (c) => {
-      const userResult = requirePerson(c);
-      if (!userResult.ok) return respond(c, userResult);
-
-      const { proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
-      if (error) return error;
-
-      return respond(c, async () => ok({ items: await authorizedSpace.keys(proof!) }));
-    },
-  )
-
-  .post(
-    "/:id/api-keys",
-    // A resource API key outlives the phone: the mobile app cannot create one.
-    auth.rejectAppSession,
-    describeRoute({
-      tags: ["Spaces"],
-      summary: "Create space API key",
-      description: "Create a resource-bound API key for this space. The raw token is returned once. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        201: jsonResponse(CreateSpaceApiKeyResponseSchema, "Space API key created"),
-        400: jsonResponse(ErrorResponseSchema, "Failed to create API key"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "Space not found"),
-      },
-    }),
-    v("json", CreateSpaceApiKeySchema),
-    async (c) => {
-      const userResult = requirePerson(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const user = userResult.data;
-      const data = c.req.valid("json");
-      const { space, proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
-      if (error) return error;
-
-      return respond(
-        c,
-        authorizedSpace.createKey(proof!, {
-          actor: user,
-          spaceName: space?.name ?? "Space",
-          data: {
-            name: data.name,
-            expiresAt: data.expiresAt,
-            permission: data.permission,
-          },
-        }),
-        201,
-      );
-    },
-  )
-
-  .delete(
-    "/:id/api-keys/:credentialId",
-    describeRoute({
-      tags: ["Spaces"],
-      summary: "Revoke space API key",
-      description: "Revoke a resource-bound API key for this space. Requires admin permission.",
-      ...requiresAuth,
-      responses: {
-        200: jsonResponse(MessageResponseSchema, "Space API key revoked"),
-        403: jsonResponse(ErrorResponseSchema, "Access denied"),
-        404: jsonResponse(ErrorResponseSchema, "API key not found"),
-      },
-    }),
-    async (c) => {
-      const userResult = requirePerson(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const user = userResult.data;
-      const credentialId = c.req.param("credentialId") ?? "";
-      const { proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
-      if (error) return error;
-
-      return respond(c, async () => {
-        const result = await authorizedSpace.revokeKey(proof!, { credentialId, actor: user });
-        return result.ok ? ok({ message: spacesMessages(getLocale(c)).apiKeyRevoked }) : result;
-      });
-    },
-  )
+  // API keys of a Space are service accounts now.
+  .all("/:id/api-keys", keysHaveMoved)
+  .all("/:id/api-keys/:credentialId", keysHaveMoved)
 
   // ==========================
   // ACCESS CONTROL
@@ -3191,13 +3109,15 @@ const app = new Hono<AuthContext>()
         404: jsonResponse(ErrorResponseSchema, "Space not found"),
       },
     }),
+    v("query", AccessListQuerySchema),
     async (c) => {
       const { proof, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
       if (error) return error;
 
       const entries = await authorizedSpace.grants(proof!, {
+        withoutOwnAccounts: c.req.valid("query").ownAccounts === "false",
         canManageTarget: true,
-        cloudAdmin: userFromActor(c.get("actor"))?.roles.includes("admin"),
+        cloudAdmin: getPerson(c)?.roles.includes("admin"),
         locale: getLocale(c),
       });
       return respond(c, ok(entries.items));

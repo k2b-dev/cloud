@@ -18,7 +18,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { app } from "../config";
 import { advanceDestructionFence } from "../engine/destruction-fence";
-import { type BaseCaller, includingTrash, requireBase, scopeCap } from "./access";
+import { type BaseCaller, baseTransaction, includingTrash, requireBase, scopeCap } from "./access";
 import { destroyContentTarget, reconcileCopyDestruction } from "./content-destruction";
 import {
   DESTRUCTION_LEASE_MS,
@@ -166,7 +166,7 @@ async function managed<T>(
   includeTrash = false,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  return sql.begin(async (tx): Promise<Result<T>> => {
+  return baseTransaction(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<
       { generation: number; object: string; purge_started_at: Date | null }[]

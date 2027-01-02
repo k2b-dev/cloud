@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import type { CloudResourceRef } from "../../contracts/resource-reference";
+import type { ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import {
   ACCESS_BASIS_INHERITED_ROWS_SETTING,
@@ -117,6 +118,7 @@ export type AccessEntry = {
   displayName?: string;
   groupLabel?: string;
   avatarHash?: string | null;
+  serviceAccountOwner?: ServiceAccountOwnerWord;
   serviceAccountKind?: ServiceAccountKind;
   serviceAccountHandle?: string;
   serviceAccountDescription?: string;

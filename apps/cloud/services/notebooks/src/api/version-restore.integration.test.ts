@@ -329,6 +329,52 @@ if (process.env.NOTEBOOKS_VERSION_RESTORE_CHILD !== "1") {
         editDoc.destroy();
       }
 
+      // Storing fails for a lock after the live text took the change. "Try again" would make a program write it twice.
+      const unstored = await createNote("# Accepted\n");
+      const unstoredPath = `/${notebookShortId}/notes/${unstored.shortId}/content`;
+      const unstoredVersion = await addVersion(unstored.id, "# Accepted and restored\n");
+      const append = (locale: string) =>
+        app.request(unstoredPath, {
+          method: "PATCH",
+          headers: { ...headers, "accept-language": locale, "content-type": "application/json" },
+          body: JSON.stringify({ operations: [{ kind: "append", content: `${locale} line\n` }] }),
+        });
+      const currentText = async () => PublicNoteSchema.parse(await (await app.request(unstoredPath, { headers })).json()).contentMd;
+      const sentences = {
+        en: "The change is in the note, but its version could not be stored yet. Read the note before you repeat the change.",
+        de: "Die Änderung steht in der Notiz, aber ihre Version konnte noch nicht gespeichert werden. Lies die Notiz, bevor du die Änderung wiederholst.",
+      };
+      await sql`CREATE FUNCTION notebooks.test_unstored_version() RETURNS trigger AS $$ BEGIN
+        RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$ LANGUAGE plpgsql`.simple();
+      try {
+        await sql.unsafe(`CREATE TRIGGER test_unstored_version BEFORE UPDATE ON notebooks.notes FOR EACH ROW
+          WHEN (NEW.id = '${unstored.id}' AND NEW.content_md IS DISTINCT FROM OLD.content_md) EXECUTE FUNCTION notebooks.test_unstored_version()`);
+        for (const [request, locale, text] of [
+          [() => append("en"), "en", "# Accepted\nen line\n"],
+          [() => append("de"), "de", "# Accepted\nen line\nde line\n"],
+          [() => post(`${versionPath(unstored.shortId, unstoredVersion)}/restore`, "de"), "de", "# Accepted and restored\n"],
+        ] as const) {
+          const response = await request();
+          expect({ status: response.status, body: await response.json() }).toEqual({
+            status: 500,
+            body: { message: sentences[locale], code: "NOTE_VERSION_NOT_STORED" },
+          });
+          expect(await currentText()).toBe(text);
+        }
+        // The same when the database does not fail, but refuses the version: the row is left as it was.
+        await sql`CREATE OR REPLACE FUNCTION notebooks.test_unstored_version() RETURNS trigger AS $$ BEGIN
+          RETURN NULL; END $$ LANGUAGE plpgsql`.simple();
+        const refused = await append("en");
+        expect({ status: refused.status, body: await refused.json() }).toEqual({
+          status: 500,
+          body: { message: sentences.en, code: "NOTE_VERSION_NOT_STORED" },
+        });
+        expect(await currentText()).toBe("# Accepted and restored\nen line\n");
+        expect((await notebooksService.note.get({ id: unstored.id }))?.contentMd).toBe("# Accepted\n");
+      } finally {
+        await sql`DROP FUNCTION notebooks.test_unstored_version() CASCADE`;
+      }
+
       const concurrentNote = await createNote("# Before concurrent restore\n\nold content");
       const concurrentText = "# Concurrent restore\n\ninsert this exactly once";
       const concurrentVersion = await addVersion(concurrentNote.id, concurrentText);

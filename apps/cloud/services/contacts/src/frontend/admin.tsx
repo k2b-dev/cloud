@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { getLocale } from "@k2b/cloud/server";
+import { auth, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
 import { contactsService } from "../service";
@@ -17,11 +17,11 @@ export default ssr<AuthContext>(async (c) => {
 
   const [booksResult, summaryResult] = await Promise.all([
     contactsService.book.admin.list({
-      actor: c.get("actor"),
+      caller: auth.getCaller(c),
       pagination: { page, perPage: PER_PAGE },
       filter: { query: search || undefined },
     }),
-    contactsService.book.admin.summary({ actor: c.get("actor"), filter: { query: search || undefined } }),
+    contactsService.book.admin.summary({ caller: auth.getCaller(c), filter: { query: search || undefined } }),
   ]);
   if (!booksResult.ok || !summaryResult.ok) return ssr.error(c, 403);
   const books = booksResult.data;

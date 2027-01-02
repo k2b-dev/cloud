@@ -81,6 +81,7 @@ const delegatedContext = (context: MailRequestContext, serviceAccountId: string)
         id: serviceAccountId,
         name: "Delegated compose test",
         kind: "user_delegated",
+        access: "owner",
         status: "active",
         delegatedUserId: context.actor.user.id,
         appId: null,

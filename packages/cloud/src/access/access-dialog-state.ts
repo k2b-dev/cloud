@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
-import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { AccessEntry, Principal } from "../contracts/shared";
 import { readShellData } from "../ssr/shell-data";
 import type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
 import { accessDialogMessages } from "./access-dialog-messages";
@@ -7,6 +7,7 @@ import {
   type AccessDraft,
   addPrincipal,
   applied,
+  type DraftChange,
   type DraftDisplay,
   type DraftLevel,
   type DraftRow,
@@ -17,26 +18,23 @@ import {
   managerCount,
   managerKeys,
   removeRow,
+  renewRow,
   restoreRow,
   saveOrder,
   seedAccessDraft,
   setLevel,
+  takesAccess,
+  waitsFor,
 } from "./access-draft";
 import { accessMessages } from "./messages";
+import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
 import { levelKey, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { type AccountFacts, cannotManage, isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 import { serviceAccountLine } from "./service-account-line";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
-/**
- * The service accounts that Code of an object or an app runs as. They never reach the search by name, only by their
- * handle. Their kind stays `code` when displayed.
- */
-export const isCodeAccount = (kind: ServiceAccountKind | undefined) => kind === "code";
-/** The account behind an object's API keys: shown as an API key, never as a service account. */
-export const isApiKeyAccount = (kind: ServiceAccountKind | undefined) => kind === "resource_bound";
 export const generalPrincipal = (principal: Principal) => principal.type === "authenticated" || principal.type === "public";
 /** The directory the search reads; it answers only with what the viewer may see. */
 const DIRECTORY = "/api/accounts/entities";
@@ -72,6 +70,9 @@ export type AccessChange = {
   detail?: string;
 };
 
+/** Why a change was not saved. `held`: it was never sent, because it waits for another one that is open. */
+type Refusal = { change: DraftChange; reason: string; held?: boolean };
+
 /** The mark of a row that changed: new, removed, or its level before. */
 export type AccessMark = { tone: "ok" | "bad" | "warn"; label: string };
 
@@ -91,17 +92,14 @@ export function createAccessDialogState(
   const canEdit = () => props.canEdit !== false;
   const levels = (principal: Principal): ResolvedLevel[] =>
     resolveAllowedLevels(typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels, access());
-  // Code's own service account never manages: whoever edits the code would act with that right.
-  const levelsFor = (principal: Principal, kind: ServiceAccountKind | undefined): ResolvedLevel[] =>
-    isCodeAccount(kind) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
+  const levelsFor = (principal: Principal, account: AccountFacts): ResolvedLevel[] =>
+    cannotManage(account) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
   const seed = (entries: readonly AccessEntry[]) =>
     seedAccessDraft(
       entries,
       canEdit()
         ? (props.pendingEntries ?? []).filter((entry) =>
-            levelsFor(entry.principal, entry.display.serviceAccountKind).some(
-              (option) => option.level === entry.permission && option.scope === entry.scope,
-            ),
+            levelsFor(entry.principal, entry.display).some((option) => option.level === entry.permission && option.scope === entry.scope),
           )
         : [],
     );
@@ -144,6 +142,23 @@ export function createAccessDialogState(
   const [saving, setSaving] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const [failure, setFailure] = createSignal<string>();
+  /** Why a change was not saved, by its row, for as long as the row still asks for the same. */
+  const [refusals, setRefusals] = createSignal<ReadonlyMap<string, Refusal>>(new Map());
+  const openRefusal = (row: DraftRow): Refusal | undefined => {
+    const refused = refusals().get(row.key);
+    const next = refused?.change.row.next;
+    return refused && next?.permission === row.next?.permission && next?.scope === row.next?.scope && mark(row) ? refused : undefined;
+  };
+  /** A change that was held back is free again once nothing is open any more that it waited for. */
+  const refusal = (row: DraftRow): string | undefined => {
+    const refused = openRefusal(row);
+    if (!refused?.held) return refused?.reason;
+    const waits = rows().some((other) => {
+      const open = openRefusal(other);
+      return open && waitsFor(refused.change, open.change) && refusal(other) !== undefined;
+    });
+    return waits ? refused.reason : undefined;
+  };
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -178,6 +193,27 @@ export function createAccessDialogState(
       }
     })();
   });
+  // Which service accounts belong to the viewer. An entry names its owner, but two people can have one name. Until the
+  // answer is there, and when the directory refuses, a row names the owner only.
+  const [yours, setYours] = createSignal<ReadonlyMap<string, { active: boolean }>>(new Map());
+  const addYours = (accounts: readonly { id: string; active: boolean }[]) =>
+    setYours((current) => new Map([...current, ...accounts.map((account) => [account.id, account] as const)]));
+  const accountId = (row: DraftRow) => (row.principal.type === "service_account" ? row.principal.serviceAccountId : undefined);
+  const isYours = (row: DraftRow) => yours().has(accountId(row) ?? "");
+  const askedAccounts = new Set<string>();
+  createEffect(() => {
+    if (loading()) return;
+    const ids = rows().flatMap((row) => {
+      const id = row.display.serviceAccountOwnerName === undefined ? undefined : accountId(row);
+      return id && !askedAccounts.has(id) ? [id] : [];
+    });
+    if (ids.length === 0) return;
+    for (const id of ids) askedAccounts.add(id);
+    void ownAccountsAmong(ids, directory.signal).then(addYours, () => {
+      // The next change of the list asks again.
+      for (const id of ids) askedAccounts.delete(id);
+    });
+  });
   // The directory counts the people the viewer may see; a guest sees only themselves, so read-only viewers get no number.
   if (props.allowAuthenticated !== false && canEdit())
     void readDirectory({ kinds: "user", per_page: "1" }, directory.signal).then((result) => {
@@ -186,7 +222,7 @@ export function createAccessDialogState(
     });
   const changes = createMemo(() => draftChanges(draft()));
   const lastManagers = createMemo(() => lastManagerKeys(draft(), props.effectiveEntries));
-  const rowLevels = (row: DraftRow) => levelsFor(row.principal, row.display.serviceAccountKind);
+  const rowLevels = (row: DraftRow) => levelsFor(row.principal, { ...row.display, permission: row.previous?.permission });
   const manageLabel = (principal: Principal) => levels(principal).find((level) => level.level === "admin")?.label ?? access().manage;
   const levelLabel = (principal: Principal, level: DraftLevel | null) =>
     !level
@@ -195,12 +231,12 @@ export function createAccessDialogState(
         ? access().noAccess
         : (levels(principal).find((option) => option.key === levelKey(level.permission, level.scope))?.label ?? level.permission);
   /**
-   * The level a new row starts with: the first the resource offers, with its scope. A service account of an object
-   * starts with Edit where the resource offers it, as in the approved mockup: its code usually writes.
+   * The level a new row starts with: the first the resource offers, with its scope. An account that never manages
+   * starts with Edit where the resource offers it, as in the approved mockup: a program usually writes.
    */
-  const firstLevel = (principal: Principal, kind?: ServiceAccountKind): DraftLevel => {
-    const options = levelsFor(principal, kind);
-    const option = (isCodeAccount(kind) && options.find((candidate) => candidate.level === "write" && !candidate.scope)) || options[0];
+  const firstLevel = (principal: Principal, account: AccountFacts = {}): DraftLevel => {
+    const options = levelsFor(principal, account);
+    const option = (cannotManage(account) && options.find((candidate) => candidate.level === "write" && !candidate.scope)) || options[0];
     return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : { permission: "read" };
   };
   const nameOf = (row: DraftRow) =>
@@ -227,12 +263,8 @@ export function createAccessDialogState(
   };
   const isGeneralSwitch = (row: DraftRow) =>
     (row.principal.type === "authenticated" || row.principal.type === "public") && generalRow(row.principal.type)?.key === row.key;
-  const peopleRows = () =>
-    rows().filter(
-      (row) => !isCodeAccount(row.display.serviceAccountKind) && !isApiKeyAccount(row.display.serviceAccountKind) && !isGeneralSwitch(row),
-    );
-  const objectAccountRows = () => rows().filter((row) => isCodeAccount(row.display.serviceAccountKind));
-  const apiKeyRows = () => rows().filter((row) => isApiKeyAccount(row.display.serviceAccountKind));
+  const peopleRows = () => rows().filter((row) => !isCodeAccount(row.display) && !isGeneralSwitch(row));
+  const objectAccountRows = () => rows().filter((row) => isCodeAccount(row.display));
   /** In read-only mode, who can change access: the people and groups that manage it, by name. */
   const readOnlyLine = () => {
     // The same managers the last-manager rule counts: unscoped, and not shadowed by a denial.
@@ -245,9 +277,10 @@ export function createAccessDialogState(
       : t().readOnly;
   };
   const showGeneral = () =>
-    props.allowAuthenticated !== false || props.allowPublic === true || rows().some((row) => generalPrincipal(row.principal));
+    props.ownAccounts !== "only" &&
+    (props.allowAuthenticated !== false || props.allowPublic === true || rows().some((row) => generalPrincipal(row.principal)));
   /** Read-only, the section shows only who is listed: no controls and no empty section. */
-  const canAddObjectAccounts = () => findServiceAccount() !== undefined && canEdit();
+  const canAddObjectAccounts = () => findServiceAccount() !== undefined && canEdit() && props.ownAccounts !== "only";
   const showObjectAccounts = () => canAddObjectAccounts() || objectAccountRows().length > 0;
 
   const edit = (next: (current: AccessDraft) => AccessDraft) => {
@@ -257,7 +290,9 @@ export function createAccessDialogState(
   };
 
   // A role shown in a long-lived settings draft can change in another session. Before writing,
-  // compare the grants, including denials and scopes. Display names and the server's sort order do not matter.
+  // compare the grants, including denials and scopes. Display names and the server's sort order do not matter. Whether
+  // an entry is at rest matters only where the draft adds its account again: somebody can have done that already. The
+  // first half of a save can pause further entries itself, which is no change from elsewhere.
   let conflict: readonly AccessEntry[] | undefined;
   // Reconcile fresh server props on a linked page without replacing an in-progress edit.
   createEffect(
@@ -280,7 +315,17 @@ export function createAccessDialogState(
     const entries = await props.loadEntries(controller.signal);
     if (controller.signal.aborted) return;
     const grants = (rows: readonly AccessEntry[]) =>
-      rows.map((entry) => JSON.stringify([entry.id, principalKey(entry.principal), entry.permission, entry.scope])).sort();
+      rows
+        .map((entry) =>
+          JSON.stringify([
+            entry.id,
+            principalKey(entry.principal),
+            entry.permission,
+            entry.scope,
+            draft().renewed.has(entry.id) && entry.atRest === true,
+          ]),
+        )
+        .sort();
     const current = grants(entries);
     conflict = undefined;
     if (entries.length !== draft().base.length || grants(draft().base).some((entry, index) => current[index] !== entry)) {
@@ -294,6 +339,7 @@ export function createAccessDialogState(
     if (saving()) return;
     setFailed(false);
     setFailure(undefined);
+    setRefusals(new Map());
     setDraft((current) => emptyDraft(conflict ?? current.base));
     conflict = undefined;
   };
@@ -321,9 +367,7 @@ export function createAccessDialogState(
         };
       // Code acts with everything its level allows, not only with what it calls today.
       const codeDetail = (level: DraftLevel) =>
-        isCodeAccount(change.row.display.serviceAccountKind)
-          ? t().codeMayAll({ level: levelLabel(change.row.principal, level) })
-          : undefined;
+        isCodeAccount(change.row.display) ? t().codeMayAll({ level: levelLabel(change.row.principal, level) }) : undefined;
       if (change.kind === "add")
         return {
           tone: "add",
@@ -331,6 +375,8 @@ export function createAccessDialogState(
           text: t().gains({ level: levelLabel(change.row.principal, change.level) }),
           detail: codeDetail(change.level),
         };
+      if (change.kind === "renew")
+        return { tone: "add", name, text: t().renewed({ level: levelLabel(change.row.principal, change.level) }) };
       if (change.kind === "remove")
         return { tone: "remove", name, text: change.from.permission === "none" ? t().denialRemoved : t().loses };
       return {
@@ -362,78 +408,109 @@ export function createAccessDialogState(
     if (changes().length === 0 || saving() || loading() || !canEdit()) return;
     // The save owns the draft from the first click: a second click or an edit while confirming changes nothing.
     setSaving(true);
-    setFailure(undefined);
-    let affected = "";
-    setFailed(false);
     try {
       const pending = saveOrder(changes());
       const question = review();
       if ((question && !(await ask(question))) || disposed) return;
+      // What the save before said stays until this one sends something.
+      setFailure(undefined);
+      setRefusals(new Map());
+      setFailed(false);
+      const reasons: string[] = [];
+      const waiting = new Set<string>();
+      const open: DraftChange[] = [];
+      const stayOpen = (change: DraftChange, reason: string, held?: boolean) => {
+        open.push(change);
+        setRefusals((current) => new Map([...current, [change.row.key, { change, reason, held }]]));
+      };
       for (const change of pending) {
-        affected = nameOf(change.row);
-        const level = change.kind === "add" ? change.level : change.kind === "change" ? change.to : undefined;
-        const permission = level?.permission;
-        // The dialog never offers a denial, so a pending grant or change always names a grantable level.
-        if (permission === "none") throw new Error("A denial is never granted from the dialog");
-        if (change.kind === "add") {
-          if (!permission) continue;
-          const saved = await props.grantAccess(change.row.principal, permission, change.row.display, level?.scope);
-          if (disposed) return;
-          const display = change.row.display;
-          setDraft((current) =>
-            applied(current, change, {
-              ...saved,
-              displayName: saved.displayName ?? display.displayName,
-              groupLabel: saved.groupLabel ?? display.groupLabel,
-              avatarHash: saved.avatarHash !== undefined ? saved.avatarHash : display.avatarHash,
-              serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
-              serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
-              serviceAccountHref: saved.serviceAccountHref ?? display.serviceAccountHref,
-            }),
-          );
-        } else if (change.kind === "change") {
-          if (!permission) continue;
-          await props.updateAccess(change.row.entry!.id, permission, level?.scope);
-          if (disposed) return;
-          setDraft((current) => applied(current, change));
-        } else {
-          await props.revokeAccess(change.row.entry!.id);
-          if (disposed) return;
-          setDraft((current) => applied(current, change));
+        // In a handover the old manager stays until the new one is there.
+        if (open.some((other) => waitsFor(change, other))) {
+          const reason = takesAccess(change) ? t().heldBack : t().ownHeldBack;
+          waiting.add(reason);
+          stayOpen(change, reason, true);
+          continue;
         }
+        try {
+          await store(change);
+        } catch (error) {
+          // One refused change does not hold up the others of its kind. It stays open, and its row says why.
+          if (disposed) return;
+          const reason = error instanceof Error ? error.message : t().notSaved;
+          stayOpen(change, reason);
+          reasons.push(`${nameOf(change.row)} · ${reason}`);
+        }
+        if (disposed) return;
       }
-      close(true);
-    } catch (error) {
-      if (!disposed) {
-        setFailure(
-          [affected, error instanceof Error ? error.message : t().saveFailedOpen({ count: changes().length })].filter(Boolean).join(" · "),
-        );
-        setFailed(true);
-      }
+      if (reasons.length === 0) return close(true);
+      setFailure([...waiting, ...reasons].join(" "));
+      setFailed(true);
     } finally {
       if (!disposed) setSaving(false);
     }
   };
+  const store = async (change: DraftChange) => {
+    const level = change.kind === "add" || change.kind === "renew" ? change.level : change.kind === "change" ? change.to : undefined;
+    const permission = level?.permission;
+    // The dialog never offers a denial, so a pending grant or change always names a grantable level.
+    if (permission === "none") throw new Error("A denial is never granted from the dialog");
+    if (change.kind === "remove") {
+      await props.revokeAccess(change.row.entry!.id);
+      if (!disposed) setDraft((current) => applied(current, change));
+      return;
+    }
+    if (!permission) return;
+    if (change.kind === "change") {
+      await props.updateAccess(change.row.entry!.id, permission, level?.scope);
+      if (!disposed) setDraft((current) => applied(current, change));
+      return;
+    }
+    const display = change.row.display;
+    const sent = accountId(change.row);
+    if (sent) unanswered.add(sent);
+    const saved = await props.grantAccess(change.row.principal, permission, display, level?.scope);
+    if (sent) unanswered.delete(sent);
+    if (disposed) return;
+    setDraft((current) =>
+      applied(current, change, {
+        ...saved,
+        displayName: saved.displayName ?? display.displayName,
+        groupLabel: saved.groupLabel ?? display.groupLabel,
+        avatarHash: saved.avatarHash !== undefined ? saved.avatarHash : display.avatarHash,
+        serviceAccountOwner: saved.serviceAccountOwner ?? display.serviceAccountOwner,
+        serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
+        serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
+        serviceAccountHref: saved.serviceAccountHref ?? display.serviceAccountHref,
+        serviceAccountOwnerName: saved.serviceAccountOwnerName ?? display.serviceAccountOwnerName,
+      }),
+    );
+  };
+  /** The question before the open changes go, with the dialog or with the page. */
+  const discardQuestion = (): AccessQuestion => ({
+    title: t().discardTitle,
+    body: [t().discardBody({ count: changes().length }), ...createdNotSaved()].join(" "),
+    confirm: t().discard,
+    cancel: t().keepEditing,
+    danger: true,
+  });
   const dismiss = async () => {
     if (saving()) return;
     if (changes().length > 0) {
-      const discard = await ask({
-        title: t().discardTitle,
-        body: t().discardBody({ count: changes().length }),
-        confirm: t().discard,
-        cancel: t().keepEditing,
-        danger: true,
-      });
+      const discard = await ask(discardQuestion());
       if (!discard || disposed) return;
     }
-    close(changes().length === 0 && draft().base !== baseline);
+    // Every saved change makes a new base, so the caller hears of it also when the person drops the rest.
+    close(draft().base !== baseline);
   };
 
   // ── Rows ──────────────────────────────────────────────────────────────
   const kindLine = (row: DraftRow, options?: { grouped: boolean }) => {
-    if (row.entry?.atRest) return access().atRest;
+    const yours = isYours(row);
+    const resting = row.entry?.atRest && !row.renewed ? true : undefined;
+    const owned = ownerAndPauseLine({ serviceAccountOwnerName: row.display.serviceAccountOwnerName, atRest: resting }, access(), { yours });
+    if (owned) return owned;
     // A service account of an object always reads as the server describes it, with its level.
-    if (row.principal.type === "service_account" && isCodeAccount(row.display.serviceAccountKind)) return accountLine(row);
+    if (row.principal.type === "service_account" && isCodeAccount(row.display)) return accountLine(row);
     if (row.entry && props.entryDetail) {
       const detail = props.entryDetail(row.entry);
       if (detail) return detail;
@@ -441,10 +518,9 @@ export function createAccessDialogState(
     if (row.principal.type === "user") return mails().get(row.principal.userId) ?? (options?.grouped ? "" : t().person);
     if (row.principal.type === "group") return options?.grouped ? "" : t().group;
     if (row.principal.type === "service_account")
-      return isCodeAccount(row.display.serviceAccountKind)
+      return isCodeAccount(row.display)
         ? t().serviceAccount
-        : ((row.display.serviceAccountKind && serviceAccountKindDisplay(row.display.serviceAccountKind, access()).label) ??
-            (options?.grouped ? "" : t().serviceAccount));
+        : (serviceAccountKindDisplay(row.display, access()).label ?? (options?.grouped ? "" : t().serviceAccount));
     return "";
   };
   /**
@@ -460,11 +536,12 @@ export function createAccessDialogState(
     });
   };
   /** The signed-in person, marked "You": every Cloud page names them in its shell data, so no app passes them. */
-  const viewerUserId = readShellData()?.profile?.userId;
-  const isViewer = (row: DraftRow) => row.principal.type === "user" && row.principal.userId === viewerUserId;
+  const viewer = readShellData()?.profile;
+  const isViewer = (row: DraftRow) => row.principal.type === "user" && row.principal.userId === viewer?.userId;
   const mark = (row: DraftRow): AccessMark | null => {
     if (!row.previous) return { tone: "ok", label: t().markNew };
     if (!row.next) return { tone: "bad", label: t().markRemoved };
+    if (row.renewed) return { tone: "ok", label: t().markRenewed };
     if (levelKey(row.previous.permission, row.previous.scope) !== levelKey(row.next.permission, row.next.scope))
       return { tone: "warn", label: t().markBefore({ level: levelLabel(row.principal, row.previous) }) };
     return null;
@@ -531,11 +608,11 @@ export function createAccessDialogState(
   };
   /**
    * A level the row may take, else its first one: a level chosen before adding (such as Manage) that the principal
-   * cannot have, such as Manage for Code, falls back to the first level offered to it.
+   * cannot have, such as Manage for Code or for an own account, falls back to the first level offered to it.
    */
-  const startLevel = (principal: Principal, kind: ServiceAccountKind | undefined, wanted?: string): DraftLevel => {
-    const option = wanted ? levelsFor(principal, kind).find((candidate) => candidate.key === wanted) : undefined;
-    return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : firstLevel(principal, kind);
+  const startLevel = (principal: Principal, account: AccountFacts, wanted?: string): DraftLevel => {
+    const option = wanted ? levelsFor(principal, account).find((candidate) => candidate.key === wanted) : undefined;
+    return option ? { permission: option.level, ...(option.scope ? { scope: option.scope } : {}) } : firstLevel(principal, account);
   };
   const addFound = (account: FoundServiceAccount, level?: string) => {
     edit((current) =>
@@ -543,16 +620,51 @@ export function createAccessDialogState(
         current,
         account.principal,
         { ...account.display, ...(account.description ? { serviceAccountDescription: account.description } : {}) },
-        startLevel(account.principal, account.display.serviceAccountKind, level),
+        startLevel(account.principal, account.display, level),
       ),
     );
   };
 
+  /** Adds a service account of the viewer. Where its entry is at rest, saving makes that entry count again. */
+  const addOwn = (account: OwnAccount, level?: string) => {
+    addYours([{ id: account.id, active: true }]);
+    addSelected({ type: "service_account", serviceAccountId: account.id }, ownDisplay(account), level);
+  };
+  /** The accounts made from here. They stay when the person gives none of them access. */
+  const [created, setCreated] = createSignal<readonly OwnAccount[]>([]);
+  const addCreated = (account: OwnAccount, level?: string) => {
+    setCreated((current) => [...current, account]);
+    addOwn(account, level);
+  };
+  /**
+   * Accounts whose grant was sent and never confirmed. An answer can get lost after the server saved the grant, so nobody
+   * knows whether they have access.
+   */
+  const unanswered = new Set<string>();
+  /** One sentence for each new account without such a row. */
+  const createdWithout = (has: (row: DraftRow) => boolean) =>
+    created()
+      .filter(({ id }) => !rows().some((row) => accountId(row) === id && has(row)))
+      .map(({ id, name }) => (unanswered.has(id) ? t().createdAccessUnknown({ name }) : t().createdWithoutAccess({ name })));
+  /** The new accounts that have no access when the dialog goes now. */
+  const createdNotSaved = () => createdWithout((row) => row.entry !== undefined);
+  /** How an own account is listed, before the server names it. */
+  const ownDisplay = (account: OwnAccount): DraftDisplay => ({
+    displayName: account.name,
+    serviceAccountOwner: "person",
+    serviceAccountOwnerName: viewer?.name ?? "",
+  });
+  /** The owner can add a service account again whose entry gives no access now. The server refuses one that does not work. */
+  const canRenew = (row: DraftRow) =>
+    Boolean(props.ownAccounts && canEdit() && row.entry?.atRest && row.next && !row.renewed && yours().get(accountId(row) ?? "")?.active);
+  const renew = (row: DraftRow) =>
+    edit((current) =>
+      row.next ? renewRow(current, row, startLevel(row.principal, row.display, levelKey(row.next.permission, row.next.scope))) : current,
+    );
+
   /** Adds a principal with its first level, or with `level` (a level key) where the principal may have it. */
   const addSelected = (principal: Principal, display: DraftDisplay, level?: string) =>
-    edit((current) =>
-      addPrincipal(current, principal, withDescription(principal, display), startLevel(principal, display.serviceAccountKind, level)),
-    );
+    edit((current) => addPrincipal(current, principal, withDescription(principal, display), startLevel(principal, display, level)));
 
   return {
     t,
@@ -581,7 +693,6 @@ export function createAccessDialogState(
     generalRow,
     peopleRows,
     objectAccountRows,
-    apiKeyRows,
     readOnlyLine,
     showGeneral,
     canAddObjectAccounts,
@@ -593,9 +704,22 @@ export function createAccessDialogState(
     verify,
     save,
     dismiss,
+    discardQuestion,
     kindLine,
     accountLine,
     isViewer,
+    isYours,
+    ownDisplay,
+    startLevel,
+    addOwn,
+    addCreated,
+    /** The new accounts that the draft leaves without access. */
+    createdLeftOut: () => createdWithout((row) => row.next !== null),
+    createdNotSaved,
+    canRenew,
+    renew,
+    refusal,
+    refused: () => rows().filter((row) => refusal(row) !== undefined).length,
     mark,
     canRestore,
     levelOptions,

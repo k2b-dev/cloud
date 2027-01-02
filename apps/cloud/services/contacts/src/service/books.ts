@@ -4,22 +4,16 @@ import {
   type AccessSubject,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
+  lockAccessMutationAuthority,
   type PermissionLevel,
 } from "@k2b/cloud/server";
 import { escapeLikePattern } from "@k2b/cloud/services";
-import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
+import { err, fail, ok, type PageParams, type Paginated, paginate, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
 import { withShortId } from "../lib/short-id";
-import {
-  addBookAccess,
-  bookObject,
-  countBookAccess,
-  grantBookAccess,
-  listBookAccessPaginated,
-  listContactBookApiKeys,
-  removeBookAccess,
-  updateBookAccessPermission,
-} from "./access";
+import type { ContactPermissions } from "../permissions";
+import { grantBookAccess, inBookTransaction, listBookAccessPaginated, removeBookAccess, updateBookAccessPermission } from "./access";
+import { bookRef, giveAccess, lockBook, removeAllAccess } from "./access-entries";
 import { contactsLive, publishContactChange } from "./live";
 import { isUuid } from "./shared";
 import type { ContactBook, ContactBookAdminListItem, CreateBookInput, UpdateBookInput } from "./types";
@@ -75,11 +69,10 @@ const accessRow = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
 
 /**
  * Lists manual books readable by one authoritative access subject.
- * The facade supplies the credential binding; permissions stay in this query.
+ * The facade checks what the sign-in may do; permissions stay in this query.
  */
-export const list = async (config: { subject: AccessSubject; boundBookId: string | null }) => {
+export const list = async (config: { subject: AccessSubject }) => {
   const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
-  const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
 
   const rows = await sql<(DbBook & { permission_rank: number; member: boolean })[]>`
     SELECT b.id, b.name, b.description, b.created_at, b.updated_at,
@@ -91,7 +84,6 @@ export const list = async (config: { subject: AccessSubject; boundBookId: string
     WHERE
       a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)
       AND ${principalMatch}
-      AND ${bindingMatch}
     GROUP BY b.id
     ORDER BY b.name ASC, b.id ASC
   `;
@@ -107,14 +99,8 @@ export const list = async (config: { subject: AccessSubject; boundBookId: string
  * Readable manual books whose name is exactly `name`, at most `limit` of them.
  * A result longer than one means the name is ambiguous for this subject.
  */
-export const findReadableByName = async (config: {
-  subject: AccessSubject;
-  boundBookId: string | null;
-  name: string;
-  limit: number;
-}): Promise<ContactBook[]> => {
+export const findReadableByName = async (config: { subject: AccessSubject; name: string; limit: number }): Promise<ContactBook[]> => {
   const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
-  const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
 
   const rows = await sql<DbBook[]>`
     SELECT DISTINCT b.id, b.name, b.description, b.created_at, b.updated_at
@@ -125,7 +111,6 @@ export const findReadableByName = async (config: {
       b.name = ${config.name}
       AND a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)
       AND ${principalMatch}
-      AND ${bindingMatch}
     ORDER BY b.id
     LIMIT ${config.limit}
   `;
@@ -140,7 +125,6 @@ export const findReadableByName = async (config: {
  */
 export const listPage = async (config: {
   subject: AccessSubject;
-  boundBookId: string | null;
   pagination?: PageParams;
   /** Absolute continuation position, independent of the requested page size. */
   offset?: number;
@@ -150,7 +134,6 @@ export const listPage = async (config: {
   const offset = config.offset ?? pageOffset;
 
   const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
-  const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
   const query = config.filter?.query?.trim().toLowerCase() ?? "";
   const queryMatch =
     query.length > 0
@@ -173,7 +156,6 @@ export const listPage = async (config: {
     JOIN contacts.book_access ba ON ba.book_id = b.id
     JOIN auth.access a ON a.id = ba.access_id
     WHERE ${principalMatch}
-      AND ${bindingMatch}
       AND ${queryMatch}
       AND ${permissionMatch}
   `;
@@ -195,7 +177,6 @@ export const listPage = async (config: {
     JOIN contacts.book_access ba ON ba.book_id = b.id
     JOIN auth.access a ON a.id = ba.access_id
     WHERE ${principalMatch}
-      AND ${bindingMatch}
       AND ${queryMatch}
       AND ${permissionMatch}
     GROUP BY b.id, b.name, b.description, b.created_at, b.updated_at
@@ -328,39 +309,36 @@ export const get = async (config: { id: string }): Promise<ContactBook | null> =
 };
 
 /**
- * Creates a manual book and grants admin access to the creator. The grant
- * writes the live update: it is the change that makes the book visible.
+ * Creates a manual book that its creator manages, both in one transaction. The access writes the live update: it is the
+ * change that makes the book visible.
  */
-export const create = async (config: { data: CreateBookInput; creatorId: string }): Promise<Result<ContactBook>> => {
-  const row = await withShortId("book", async (shortId) => {
-    const [created] = await sql<DbBook[]>`
-      INSERT INTO contacts.books (short_id, name, description)
-      VALUES (${shortId}, ${config.data.name}, ${config.data.description ?? null})
-      RETURNING id, name, description, created_at, updated_at
-    `;
-    return created;
-  });
-
-  if (!row) return fail(err.internal("Failed to create book"));
-
-  const accessResult = await grantBookAccess({
-    bookId: row.id,
-    principal: { type: "user", userId: config.creatorId },
-    permission: "admin",
-  }).catch(async (error: unknown) => {
-    await sql`DELETE FROM contacts.books WHERE id = ${row.id}::uuid`;
+export const create = async (config: { data: CreateBookInput; creatorId: string }): Promise<Result<ContactBook>> =>
+  withShortId("book", (shortId) =>
+    inBookTransaction(async (tx) => {
+      const principal = { type: "user" as const, userId: config.creatorId };
+      if (!(await lockAccessMutationAuthority({ subject: null, principal }, tx))) return fail(err.forbidden("Access denied"));
+      const [row] = await tx<DbBook[]>`
+        INSERT INTO contacts.books (short_id, name, description)
+        VALUES (${shortId}, ${config.data.name}, ${config.data.description ?? null})
+        RETURNING id, name, description, created_at, updated_at
+      `;
+      if (!row) return fail(err.internal("Failed to create book"));
+      const granted = await giveAccess(tx, { id: row.id, shortId }, principal, "admin", principal);
+      // The book must not stay without anybody who manages it.
+      if (!granted.ok) throw new BookNotCreated(granted.error);
+      await publishContactChange(tx, { type: "access.changed", bookId: row.id });
+      return ok(mapBook(row));
+    }),
+  ).catch((error: unknown) => {
+    if (error instanceof BookNotCreated) return fail(error.reason);
     throw error;
   });
 
-  if (!accessResult.ok) {
-    await sql`
-      DELETE FROM contacts.books
-      WHERE id = ${row.id}::uuid
-    `;
-    return fail(accessResult.error);
+class BookNotCreated extends Error {
+  constructor(readonly reason: ServiceError) {
+    super(reason.message);
   }
-  return ok(mapBook(row));
-};
+}
 
 /**
  * Updates mutable metadata of one manual book.
@@ -368,54 +346,44 @@ export const create = async (config: { data: CreateBookInput; creatorId: string 
 export const update = async (config: { id: string; data: UpdateBookInput }): Promise<Result<ContactBook>> => {
   if (!isUuid(config.id)) return fail(err.notFound("Book"));
 
-  const existing = await get({ id: config.id });
-  if (!existing) return fail(err.notFound("Book"));
-
-  const name = config.data.name ?? existing.name;
-  const description = config.data.description === undefined ? existing.description : config.data.description;
-
-  const row = await sql.begin(async (tx) => {
+  const { name, description } = config.data;
+  return inBookTransaction(async (tx) => {
     const [updated] = await tx<DbBook[]>`
       UPDATE contacts.books
       SET
-        name = ${name},
-        description = ${description},
+        name = COALESCE(${name ?? null}, name),
+        description = CASE WHEN ${description === undefined} THEN description ELSE ${description ?? null} END,
         updated_at = now()
       WHERE id = ${config.id}::uuid
       RETURNING id, name, description, created_at, updated_at
     `;
-    if (updated) await publishContactChange(tx, { type: "book.updated", bookId: config.id });
-    return updated;
+    if (!updated) return fail(err.notFound("Book"));
+    await publishContactChange(tx, { type: "book.updated", bookId: config.id });
+    return ok(mapBook(updated));
   });
-
-  if (!row) return fail(err.internal("Failed to update book"));
-  return ok(mapBook(row));
 };
 
 /**
- * Deletes one manual book and all linked contacts/access junction rows.
+ * Deletes one manual book with its contacts. Its service accounts end in the same transaction, also everywhere else, and
+ * so does all access that is stored for it. `canManage` decides again once the book is held.
  */
-export const remove = async (config: { id: string }): Promise<Result<void>> => {
+export const remove = async (config: { id: string; canManage: ContactPermissions["canManageBook"] }): Promise<Result<void>> => {
   if (!isUuid(config.id)) return fail(err.notFound("Book"));
 
-  const deleted = await sql.begin(async (tx) => {
-    await tx`DELETE FROM contacts.contact_favorites WHERE book_id = ${config.id}`;
-    const [book] = await tx<{ short_id: string }[]>`
-      DELETE FROM contacts.books
-      WHERE id = ${config.id}::uuid
-      RETURNING short_id
-    `;
-    if (book) {
-      await resourceEnded(tx, bookObject(config.id));
-      await contactsLive.publish(tx, {
-        key: config.id,
-        data: { type: "book.deleted", bookId: book.short_id, at: new Date().toISOString() },
-      });
-    }
-    return Boolean(book);
+  return inBookTransaction(async (tx) => {
+    const book = await lockBook(tx, config.id);
+    if (!book) return fail(err.notFound("Book"));
+    if (!(await config.canManage(book.id, tx))) return fail(err.forbidden("Access denied"));
+    await resourceEnded(tx, bookRef(book.shortId));
+    await removeAllAccess(tx, book.id);
+    await tx`DELETE FROM contacts.contact_favorites WHERE book_id = ${book.id}`;
+    await tx`DELETE FROM contacts.books WHERE id = ${book.id}::uuid`;
+    await contactsLive.publish(tx, {
+      key: book.id,
+      data: { type: "book.deleted", bookId: book.shortId, at: new Date().toISOString() },
+    });
+    return ok();
   });
-
-  return deleted ? ok() : fail(err.notFound("Book"));
 };
 
 /**
@@ -426,9 +394,4 @@ export const access = {
   grant: grantBookAccess,
   update: updateBookAccessPermission,
   remove: removeBookAccess,
-  add: (config: { bookId: string; accessId: string }) => addBookAccess(config.bookId, config.accessId),
-  count: (config: { bookId: string }) => countBookAccess(config.bookId),
-  apiKeys: {
-    list: (config: { bookId: string }) => listContactBookApiKeys(config.bookId),
-  },
 };

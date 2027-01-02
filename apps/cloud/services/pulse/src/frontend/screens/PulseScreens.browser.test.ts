@@ -18,13 +18,13 @@ import {
   figuresOf,
   fixtureAccess,
   fixtureAlertsFor,
-  fixtureApiKeys,
   fixtureBase,
   fixtureBases,
   fixtureDeletingBases,
   fixtureHistoryFor,
   fixtureMinutesFor,
   fixtureScrapesFor,
+  fixtureServiceAccounts,
   fixtureSources,
   sourcesForVariant,
 } from "./fixtures";
@@ -175,12 +175,9 @@ const wide: View = { width: 1920, height: 1080, touch: false };
 // the picture of an agent, as the avatar route serves it
 const robot = renderAvatarSvg(robotAvatarFromSeed("pulse-agent"));
 type Call = { method: string; path: string; body: unknown; query?: URLSearchParams };
+type Answer = { status: number; json?: unknown } | "no answer" | undefined;
 /** The Pulse API as the server answers it for the invented base; `override` answers one call differently. */
-const answer = async (
-  route: Route,
-  calls: Call[],
-  override?: (call: Call) => { status: number; json?: unknown } | "no answer" | undefined,
-) => {
+const answer = async (route: Route, calls: Call[], override?: (call: Call) => Answer | Promise<Answer>) => {
   const request = route.request();
   const url = new URL(request.url());
   const call: Call = {
@@ -191,7 +188,7 @@ const answer = async (
     ...(url.search ? { query: url.searchParams } : {}),
   };
   calls.push(call);
-  const special = override?.(call);
+  const special = await override?.(call);
   if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(call.path)) return route.fulfill({ contentType: "image/svg+xml", body: robot });
   if (special === "no answer") return route.abort("connectionreset");
   if (special) return route.fulfill({ status: special.status, json: special.json ?? {} });
@@ -227,7 +224,14 @@ const answer = async (
   if (call.path.endsWith("/minutes")) return route.fulfill({ json: fixtureMinutesFor(call.path.split("/").at(-2) ?? "") });
   if (call.path.endsWith("/alerts")) return route.fulfill({ json: fixtureAlertsFor(call.path.split("/").at(-2) ?? "") });
   if (call.path.endsWith("/history")) return route.fulfill({ json: fixtureHistoryFor(call.path.split("/").at(-2) ?? "") });
-  if (call.path.endsWith("/api-keys")) return route.fulfill({ json: call.path.includes("s4Cc5Dd6") ? fixtureApiKeys : [] });
+  // The section asks Cloud where Pulse answers for the accounts of this sort of object, and then Pulse.
+  const sort = /^\/api\/resources\/types\/pulse\.(base|source)\/service-accounts$/.exec(call.path)?.[1];
+  if (sort)
+    return route.fulfill({
+      json: { path: `/api/pulse/_cloud/service-accounts/${sort}`, levels: sort === "base" ? ["read", "write", "admin"] : ["write"] },
+    });
+  if (call.method === "GET" && call.path.startsWith("/api/pulse/_cloud/service-accounts/"))
+    return route.fulfill({ json: fixtureServiceAccounts(call.path.includes("/base/") ? "read" : "write") });
   if (call.path.startsWith(`${base}/sources/`) && call.method === "PATCH")
     return route.fulfill({
       json: { ...fixtureSources.find((source) => call.path.endsWith(source.id)), ...(call.body as object), revision: 2 },
@@ -552,25 +556,200 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  test("a push source names its active keys and connects in three numbered steps from its head", async () => {
+  test("whoever manages the base adds a service account to a push source, and connects it in three numbered steps", async () => {
+    for (const [name, view] of [
+      ["1440", desktop],
+      ["390", phone],
+    ] as const) {
+      const added: unknown[] = [];
+      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}/sources/s4Cc5Dd6`, {
+        override: (call) => {
+          if (call.method !== "POST" || !call.path.includes("/_cloud/service-accounts/")) return undefined;
+          added.push(call);
+          const account = { ...fixtureServiceAccounts("write").items[1]!, name: "Kasse" };
+          return { status: 201, json: { account, key: { ...account.key, token: "cld_0123456789abcdef_invented" } } };
+        },
+      });
+      try {
+        const section = tab.locator('[data-k2-part="Section"]').filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) });
+        for (const account of ["Webshop-Backend", "Nachtimport"]) await section.getByText(account, { exact: true }).waitFor();
+        await settled(tab);
+        await section.scrollIntoViewIfNeeded();
+        await shoot(tab, `source-accounts-${name}`);
+        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+
+        await section
+          .getByRole("button", { name: /Dienstkonto/ })
+          .first()
+          .click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByRole("textbox", { name: "Name" }).fill("Kasse");
+        // A source offers one thing, so there is nothing to choose.
+        expect(await dialog.getByRole("radio").count()).toBe(0);
+        await settled(tab);
+        await shoot(tab, `source-account-new-${name}`);
+        await dialog.getByRole("button", { name: /anlegen|erstellen/i }).click();
+        await dialog.getByText("cld_0123456789abcdef_invented").waitFor();
+        expect(added).toMatchObject([
+          { path: "/api/pulse/_cloud/service-accounts/source/s4Cc5Dd6", body: { name: "Kasse", level: "write" } },
+        ]);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`);
     try {
       const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
-      await detail.getByText("1 aktiv").waitFor({ state: "visible" });
-      // the keys and the command live in the connect flow, not in the detail
+      // the command lives in the connect flow, not in the detail
       expect(await detail.getByText("curl").count()).toBe(0);
       await detail.getByRole("button", { name: "Verbinden" }).click();
       const dialog = tab.getByRole("dialog", { name: "Webshop-Ereignisse verbinden" });
       await dialog.waitFor();
-      for (const step of ["1 · API-Schlüssel anlegen", "2 · Werte senden", "3 · Prüfen"]) {
+      for (const step of ["1 · Dienstkonto anlegen", "2 · Werte senden", "3 · Prüfen"])
         await dialog.getByText(step).waitFor({ state: "visible" });
-      }
-      await dialog.getByText("Webshop-Backend").waitFor({ state: "visible" });
+      await settled(tab);
       await shoot(tab, "source-connect-1440");
       await dialog.getByRole("button", { name: "Fertig" }).click();
       await dialog.waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 120_000);
+
+  test("somebody with Edit opens a push source without its accounts, and no request asks for them", async () => {
+    const { context, tab, calls, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`, { variant: "member" });
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
+      await detail.getByRole("button", { name: "Verbinden" }).waitFor();
+      expect(await tab.getByRole("heading", { name: "Dienstkonten" }).count()).toBe(0);
+      expect(calls.filter(({ path }) => path.includes("service-accounts"))).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a push source without accounts offers the first one, and a metrics source offers none", async () => {
+    const empty = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`, {
+      override: (call) =>
+        call.path.startsWith("/api/pulse/_cloud/service-accounts/")
+          ? { status: 200, json: { items: [], pagination: { page: 1, per_page: 20, total: 0, total_pages: 0, has_next: false } } }
+          : undefined,
+    });
+    try {
+      const section = empty.tab
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: empty.tab.getByRole("heading", { name: "Dienstkonten" }) });
+      await section
+        .getByRole("button", { name: /Dienstkonto/ })
+        .first()
+        .waitFor();
+      await settled(empty.tab);
+      await shoot(empty.tab, "source-accounts-empty-1440");
+      expect(empty.errors).toEqual([]);
+    } finally {
+      await empty.context.close();
+    }
+    const metrics = await open(desktop, `/app/pulse/${baseId}/sources/s7Ee8Ff9`);
+    try {
+      await metrics.tab.getByText("http://10.0.0.12:9100/metrics").first().waitFor();
+      expect(await metrics.tab.getByRole("heading", { name: "Dienstkonten" }).count()).toBe(0);
+    } finally {
+      await metrics.context.close();
+    }
+  }, 60_000);
+
+  test("the settings of a base list its service accounts below who has access", async () => {
+    for (const [name, view] of [
+      ["1440", desktop],
+      ["390", phone],
+    ] as const) {
+      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}/settings/members`);
+      try {
+        await tab.getByRole("heading", { name: "Dienstkonten" }).waitFor();
+        await tab.getByText("Webshop-Backend", { exact: true }).waitFor();
+        await settled(tab);
+        await shoot(tab, `base-accounts-${name}`);
+        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+  }, 60_000);
+
+  test("if who has access cannot be read after a change of an account, the old list goes and one press reads it again", async () => {
+    let fails = true;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/settings/members`, {
+      override: (call) => {
+        if (call.path === `/api/pulse/bases/${baseId}/access`) return fails ? { status: 503 } : { status: 200, json: fixtureAccess };
+        if (call.method !== "POST" || !call.path.includes("/_cloud/service-accounts/")) return undefined;
+        const account = { ...fixtureServiceAccounts("read").items[1]!, name: "Kasse" };
+        return { status: 201, json: { account, key: { ...account.key, token: "cld_0123456789abcdef_invented" } } };
+      },
+    });
+    try {
+      const people = tab.getByRole("list", { name: "Personen und Gruppen" });
+      await people.waitFor();
+      await tab
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) })
+        .getByRole("button", { name: /Dienstkonto/ })
+        .first()
+        .click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kasse");
+      await dialog.getByRole("button", { name: /anlegen|erstellen/i }).click();
+      await dialog.getByText("cld_0123456789abcdef_invented").waitFor();
+      const retry = tab.getByRole("button", { name: "Erneut versuchen", includeHidden: true });
+      await retry.waitFor({ state: "attached" });
+      expect(await people.count()).toBe(0);
+      // the page does not claim a change of the access that it cannot know about
+      expect(await tab.getByText("Der Zugriff wurde geändert", { exact: false }).count()).toBe(0);
+      fails = false;
+      await retry.dispatchEvent("click");
+      await tab.getByText("Messwerte-Agent").first().waitFor({ state: "attached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a read of who has access that answers after a later one changes nothing", async () => {
+    const held = Promise.withResolvers<void>();
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/settings/members`, {
+      override: async (call) => {
+        if (call.method === "DELETE") return { status: 200, json: { deleted: true } };
+        if (call.path !== `/api/pulse/bases/${baseId}/access`) return undefined;
+        if (++reads > 1) return { status: 200, json: fixtureAccess.slice(0, 2) };
+        await held.promise;
+        return { status: 503 };
+      },
+    });
+    try {
+      const people = tab.getByRole("list", { name: "Personen und Gruppen" });
+      await people.getByText("Mira Aydın").waitFor();
+      const section = tab.locator('[data-k2-part="Section"]').filter({ has: tab.getByRole("heading", { name: "Dienstkonten" }) });
+      for (const name of ["Webshop-Backend", "Nachtimport"]) {
+        await section.getByText(name, { exact: true }).click();
+        await tab.getByRole("dialog").getByRole("button", { name: "Dienstkonto löschen" }).last().click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Dienstkonto löschen" }).click();
+        await tab.getByRole("dialog").waitFor({ state: "detached" });
+      }
+      await people.getByText("Mira Aydın").waitFor({ state: "detached" });
+      const late = tab.waitForResponse((response) => response.status() === 503);
+      held.resolve();
+      await late;
+      await settled(tab);
+      expect(reads).toBe(2);
+      expect(await people.getByText("Jonas Wolf").count()).toBe(1);
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      held.resolve();
       await context.close();
     }
   }, 60_000);
@@ -1459,7 +1638,9 @@ describe("Pulse on v2", () => {
 
   test("the members ask for no data when the page opens; after a failed read one press reads them once", async () => {
     const access = `/api/pulse/bases/${baseId}/access`;
-    const reads = (calls: Call[]) => calls.filter((call) => !call.path.endsWith("/avatar")).map((call) => call.path);
+    // the section of the service accounts reads its own list
+    const reads = (calls: Call[]) =>
+      calls.filter(({ path }) => !path.endsWith("/avatar") && !path.includes("/service-accounts")).map(({ path }) => path);
     const shown = await open(desktop, `/app/pulse/${baseId}/settings/members`);
     try {
       const rows = shown.tab.getByRole("list", { name: "Personen und Gruppen" }).locator('[data-k2-part="Row"]');
@@ -1531,6 +1712,26 @@ describe("Pulse on v2", () => {
       }
     expect(found).toEqual([]);
   }, 300_000);
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the members say that the entry of a program is paused`, async () => {
+      for (const [lang, words] of [
+        ["de", "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."],
+        ["en", "Paused: this entry gives no access now."],
+      ] as const) {
+        const { context, tab, errors } = await open(view, `/app/pulse/${baseId}/settings/members`, { lang });
+        try {
+          const line = tab.getByText(words, { exact: true });
+          expect(await line.count()).toBe(1);
+          expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+          await line.scrollIntoViewIfNeeded();
+          await shoot(tab, `paused-member-${view.width}-${lang}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
 
   test("every state word stands whole at 1440, 1024 and 390, and the sources table spans its pane", async () => {
     const found: string[] = [];

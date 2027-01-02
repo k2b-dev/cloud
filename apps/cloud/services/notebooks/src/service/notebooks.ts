@@ -1,4 +1,4 @@
-import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
+import { resourceEnded, sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
 import { createAccess, type PermissionLevel } from "@k2b/cloud/server";
 import { escapeLikePattern, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -8,12 +8,12 @@ import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-d
 import { buildNoteTitleTemplateContext, renderNoteTitleTemplate, validateNoteTitleTemplate } from "../lib/note-title-template";
 import { isPresentationMode, type PresentationMode } from "../lib/presentation-mode";
 import { generateUniqueShortId } from "../lib/short-id";
-import { buildNotebookPermission, buildNotebookVisibleAccessCondition, getNotebookPermission, notebookObjects } from "./access";
+import { buildNotebookPermission, buildNotebookVisibleAccessCondition, getNotebookPermission, notebookRef } from "./access";
 import * as activity from "./activity";
 import { historyNames } from "./history-names";
 import * as notes from "./notes";
 import { welcomeMarkdown } from "./welcome";
-import { invalidated, notebookUpdated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction, notebookUpdated, workspaceTransaction } from "./workspace-events";
 
 // ==========================
 // Types
@@ -718,7 +718,7 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
   }
 
   // Only an explicit change writes the deletion rule, so an update from a stale snapshot cannot undo an admin's choice.
-  const row = await workspaceTransaction(async (tx) => {
+  const row = await notebookTransaction(async (tx) => {
     const [before] = await tx<DbNotebook[]>`SELECT * FROM notebooks.notebooks WHERE id = ${id}::uuid FOR UPDATE`;
     const [row] = await tx<DbNotebook[]>`
     UPDATE notebooks.notebooks
@@ -775,20 +775,18 @@ export const update = async (params: { id: string; data: UpdateNotebook; dateCon
  * Delete a notebook, with the access to it and its service accounts, all at once or not at all.
  */
 export const remove = async (params: { id: string }): Promise<MutationResult<void>> => {
-  const removed = await busyOnLockConflict(() =>
-    workspaceTransaction(async (tx) => {
-      // Locked first, so that nobody gets access that would stay behind.
-      const [notebook] = await tx<{ id: string; shortId: string }[]>`
-        SELECT id, short_id AS "shortId" FROM notebooks.notebooks WHERE id = ${params.id}::uuid FOR UPDATE`;
-      if (!notebook) return false;
-      const entries = await tx<{ id: string }[]>`
-        DELETE FROM notebooks.notebook_access WHERE notebook_id = ${notebook.id}::uuid RETURNING access_id AS id`;
-      await tx`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(entries.map(({ id }) => id))}::uuid[])`;
-      await tx`DELETE FROM notebooks.notebooks WHERE id = ${notebook.id}::uuid`;
-      for (const object of notebookObjects(notebook)) await resourceEnded(tx, object);
-      await invalidated({ notebookId: notebook.id, reason: "bulk", scopes: ["notebook", "tree", "tags", "references", "permissions"] }, tx);
-      return true;
-    }),
-  );
+  const removed = await notebookTransaction(async (tx) => {
+    // Locked first, so that nobody gets access that would stay behind.
+    const [notebook] = await tx<{ id: string; shortId: string }[]>`
+      SELECT id, short_id AS "shortId" FROM notebooks.notebooks WHERE id = ${params.id}::uuid FOR UPDATE`;
+    if (!notebook) return false;
+    const entries = await tx<{ id: string }[]>`
+      DELETE FROM notebooks.notebook_access WHERE notebook_id = ${notebook.id}::uuid RETURNING access_id AS id`;
+    await tx`DELETE FROM auth.access WHERE id = ANY(${toPgUuidArray(entries.map(({ id }) => id))}::uuid[])`;
+    await tx`DELETE FROM notebooks.notebooks WHERE id = ${notebook.id}::uuid`;
+    await resourceEnded(tx, notebookRef(notebook.shortId));
+    await invalidated({ notebookId: notebook.id, reason: "bulk", scopes: ["notebook", "tree", "tags", "references", "permissions"] }, tx);
+    return true;
+  });
   return removed ? { ok: true, data: undefined } : { ok: false, error: "Notebook not found", status: 404 };
 };

@@ -99,8 +99,8 @@ test("SSR selection checks the shared permission before loading a contact outsid
   expect(get).toHaveBeenCalledWith({ bookId: "11111111-1111-4111-8111-111111111111", id: "internal-contact" });
 });
 
-test("SSR favorite projection derives user identity from the actor and skips machine actors", async () => {
+test("SSR favorite projection belongs to the person behind the sign-in and skips accounts with rights of their own", async () => {
   const keys = spyOn(favorites, "listKeysForContacts").mockResolvedValue([]);
-  expect(await loadFavoriteKeysForContacts(actor, [])).toEqual([]);
+  expect(await loadFavoriteKeysForContacts(accessSubject, [])).toEqual([]);
   expect(keys).not.toHaveBeenCalled();
 });

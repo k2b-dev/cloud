@@ -15,7 +15,7 @@ import {
 import type { NotebookPermissions } from "../permissions";
 import { type NotebookActivityAction, type NotebookActivityIdentity, record } from "./activity";
 import { notebookServiceMessages } from "./messages";
-import { invalidated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction } from "./workspace-events";
 
 // ==========================
 // How the boxes of each kind look in one notebook. Reading the notebook reads the looks, writing it changes them. They
@@ -129,7 +129,7 @@ const write = async (
   const word = calloutWord(params.word);
   if (!word) return fail(err.badInput(t.calloutKindInvalid));
   const kind = calloutKind(word);
-  return workspaceTransaction(async (tx): Promise<Result<CalloutLook>> => {
+  return notebookTransaction(async (tx): Promise<Result<CalloutLook>> => {
     // Notes can still be created meanwhile: their reference to the notebook does not wait for this lock.
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${target}::uuid FOR NO KEY UPDATE`;
     // The right may have been taken away while this waited.

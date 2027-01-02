@@ -11,7 +11,7 @@ const PendingSchema = z.object({
       z.object({
         principal: MemberPrincipalSchema,
         displayName: z.string(),
-        serviceAccountKind: MemberSchema.shape.serviceAccountKind.optional(),
+        serviceAccountOwner: MemberSchema.shape.serviceAccountOwner.optional(),
       }),
     )
     .max(MEMBER_PAGE_SIZE),

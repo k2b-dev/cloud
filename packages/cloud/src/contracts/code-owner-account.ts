@@ -15,6 +15,8 @@ export const CodeOwnerAccountSchema = z.strictObject({
   display: z.strictObject({
     displayName: z.string(),
     serviceAccountKind: z.literal("code"),
+    /** `readCodeOwnerAccount()` adds it. Core does not send it: an app from before reads this strict object and would refuse it. */
+    serviceAccountOwner: z.literal("code").optional(),
     serviceAccountDescription: z.string(),
     serviceAccountHref: z.string().optional(),
     serviceAccountHandle: z.string().optional(),

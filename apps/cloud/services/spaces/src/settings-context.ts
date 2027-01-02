@@ -1,4 +1,3 @@
-import { PermissionLevelSchema, ServiceAccountCredentialSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { AccessEntrySchema, SpaceDetailSchema, SpaceWormholeDestinationSchema, SpaceWormholeSchema } from "./contracts";
 
@@ -21,16 +20,11 @@ export const SpaceUserSettingsSchema = z.object({
 });
 export type SpaceUserSettings = z.infer<typeof SpaceUserSettingsSchema>;
 
-export const SpaceApiKeySchema = ServiceAccountCredentialSchema.extend({
-  permission: PermissionLevelSchema,
-});
-
 export const SpaceSettingsContextSchema = z.object({
   space: SpaceDetailSchema,
   settings: SpaceUserSettingsSchema,
   permission: z.enum(["read", "write", "admin"]),
   accessEntries: z.array(AccessEntrySchema),
-  apiKeys: z.array(SpaceApiKeySchema),
   wormholes: z.array(SpaceWormholeSchema),
   wormholeDestinations: z.array(SpaceWormholeDestinationSchema).nullable().optional(),
   /** Admin-only: whether a GitHub token for link previews is stored; the token itself is never returned. */

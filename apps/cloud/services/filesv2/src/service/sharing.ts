@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import type { resolveDisplayNames } from "@k2b/cloud/server";
 import { AccountIdentityError, audit } from "@k2b/cloud/services";
 import { type ExecutionIdentity, FilegateError, type Node, type Ownership, type Session, type SessionCreated } from "@k2b/filegate";
 import type { TransactionSQL } from "bun";
@@ -28,7 +28,15 @@ import type { readConfiguration } from "./configuration";
 import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
-import { actingPerson, filesAuditActor, filesScope, machineActor, machineOwner, principalMetadata } from "./machine-access";
+import {
+  actingPerson,
+  type FilesActor,
+  filesAuditActor,
+  filesScope,
+  machineActor,
+  machineOwner,
+  principalMetadata,
+} from "./machine-access";
 import { joinPath, relativePath, userPath } from "./paths";
 import type { UnixIdentity } from "./posix";
 import { enqueueFilePreview } from "./previews";
@@ -48,22 +56,22 @@ export type SharingAccess = {
 };
 export type SharingDependencies<T extends SharingAccess> = {
   /** Same current membership, traversal and leaf checks, without provisioning, adoption or observations. */
-  readOnlyAuthorized(actor: RequestActor, baseId: string, path: string): Promise<T>;
+  readOnlyAuthorized(actor: FilesActor, baseId: string, path: string): Promise<T>;
   displayNames: typeof resolveDisplayNames;
-  authorized(actor: RequestActor, baseId: string, path: string, directory?: boolean): Promise<T>;
-  writableParent(actor: RequestActor, baseId: string, path: string): Promise<T>;
+  authorized(actor: FilesActor, baseId: string, path: string, directory?: boolean): Promise<T>;
+  writableParent(actor: FilesActor, baseId: string, path: string): Promise<T>;
   executionFor(current: T): ExecutionIdentity | null;
-  shareAuthority(actor: RequestActor, current: T, path: string): Promise<void>;
-  guardShare(current: T, actor: RequestActor, shareId: string): T;
+  shareAuthority(actor: FilesActor, current: T, path: string): Promise<void>;
+  guardShare(current: T, actor: FilesActor, shareId: string): T;
   archiveTicket?(
-    actor: RequestActor,
+    actor: FilesActor,
     current: T,
     shareId: string,
     lease: { url: string; expires: string; manifest: string },
   ): Promise<string>;
-  requireAdmin(actor: RequestActor): Promise<unknown>;
-  actorUserId(actor: RequestActor): Promise<string>;
-  creatorActor(id: string, kind?: "user" | "service_account"): Promise<RequestActor>;
+  requireAdmin(actor: FilesActor): Promise<unknown>;
+  actorUserId(actor: FilesActor): Promise<string>;
+  creatorActor(id: string, kind?: "user" | "service_account"): Promise<FilesActor>;
   validateUploadTarget(current: T, path: string): Promise<void>;
   bindings: typeof bindings;
   readConfiguration: typeof readConfiguration;
@@ -346,7 +354,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       throw error;
     }
   }
-  async function management(actor: RequestActor, id: string, admin = false) {
+  async function management(actor: FilesActor, id: string, admin = false) {
     const userId = await deps.actorUserId(actor);
     if (admin) await deps.requireAdmin(actor);
     const row = await shares.get(id);
@@ -354,13 +362,10 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
     return { row, userId, binding: await deps.bindings.byId(row.base_id) };
   }
   return {
-    async authorizeTransfer(id: string, actor: RequestActor, path: string | string[]) {
+    async authorizeTransfer(id: string, actor: FilesActor, path: string | string[]) {
       const row = await shares.get(id);
-      if (
-        !row ||
-        (row.created_by_kind ?? "user") !== actor.kind ||
-        row.created_by !== (actor.kind === "service_account" ? actor.serviceAccount.id : actor.user.id)
-      )
+      const creator = principalMetadata(actor);
+      if (!row || (row.created_by_kind ?? "user") !== creator.principalType || row.created_by !== creator.principalId)
         throw new FilesError("not_found", 404);
       await activeRow(row);
       if (Array.isArray(path)) {

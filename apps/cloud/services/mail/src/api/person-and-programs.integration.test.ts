@@ -302,7 +302,7 @@ suiteFor(
       const lease = (by: SignIn, takeover = false) => call(by, "POST", `/drafts/${draft.id}/lease`, { takeover });
       const held = { status: 409, body: { code: "DRAFT_LEASE_HELD" } };
       const first = Lease.parse((await lease(annas["first program"])).body);
-      expect(first.holder.id).toBe(firstProgram.id);
+      expect(first.holder).toMatchObject({ kind: "service_account", id: firstProgram.id, displayName: "First program" });
       for (const by of [bens, own.signIn, object.signIn]) {
         expect(await lease(by)).toMatchObject(held);
         expect(await change(by, draft, "No")).toMatchObject(held);
@@ -316,7 +316,7 @@ suiteFor(
       }
       // The browser becomes the one who edits, and the program has to ask again.
       const browser = Lease.parse((await lease(annas.browser, true)).body);
-      expect(browser.holder.id).toBe(anna.id);
+      expect(browser.holder).toMatchObject({ kind: "user", id: anna.id, displayName: "Anna Example" });
       expect((await call(annas["first program"], "PUT", `/drafts/${draft.id}/lease`, { token: first.token })).status).toBe(409);
       expect(await lease(annas["first program"])).toMatchObject({ status: 200, body: { token: browser.token } });
       expect((await change(annas.browser, draft, "Finished")).status).toBe(200);

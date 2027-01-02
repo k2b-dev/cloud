@@ -10,6 +10,8 @@ export class TrashError extends Error {
     readonly status: number,
     message: string,
     readonly details?: Record<string, unknown>,
+    /** Another change stopped this one before anything was saved. */
+    readonly busy = false,
   ) {
     super(message);
   }
@@ -17,13 +19,19 @@ export class TrashError extends Error {
 type Reply = { ok: boolean; status: number; json(): Promise<unknown> };
 export const failure = async (response: Reply): Promise<never> => {
   const body = z
-    .object({ code: z.string(), message: z.string(), details: z.record(z.string(), z.unknown()).optional() })
+    .object({
+      code: z.string(),
+      message: z.string(),
+      details: z.record(z.string(), z.unknown()).optional(),
+      retryable: z.boolean().optional(),
+    })
     .safeParse(await response.json().catch(() => undefined));
   throw new TrashError(
     body.success ? body.data.code : "REQUEST_FAILED",
     response.status,
     body.success ? body.data.message : "",
     body.success ? body.data.details : undefined,
+    body.success && body.data.code === "CONFLICT" && body.data.retryable === true,
   );
 };
 const checked = async (response: Reply): Promise<void> => {

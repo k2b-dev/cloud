@@ -66,9 +66,7 @@ test("Pulse write controllers do not repeat a write while canonical data is stal
   });
 
   try {
-    await expect(controller.createApiKey(source, { name: "Blocked", expiresAt: null, permission: "write" })).rejects.toThrow(
-      "Refresh Pulse data before making more changes.",
-    );
+    await expect(controller.saveSource(source, { name: "Blocked" })).rejects.toThrow("Refresh Pulse data before making more changes.");
     expect(requests).toBe(0);
   } finally {
     dispose();

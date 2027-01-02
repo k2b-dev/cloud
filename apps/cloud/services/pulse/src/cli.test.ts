@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, unlink } from "node:fs/promises";
+import { mkdtemp, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudCliContext, CloudCliFlags, CloudCliOutputMode } from "@k2b/cloud/cli";
@@ -77,24 +77,6 @@ const accessEntry = {
   permission: "read",
   displayName: "Valentin Kolb",
   createdAt: "2026-07-07T00:00:00.000Z",
-};
-
-const sourceToken = {
-  id: "55555555-5555-4555-8555-555555555555",
-  serviceAccountId: "66666666-6666-4666-8666-666666666666",
-  name: "docker-host",
-  kind: "api_token" as const,
-  status: "active" as const,
-  tokenPrefix: "puls_1234",
-  state: "account_disabled",
-  scopes: ["pulse:source:write"],
-  permission: "write",
-  expiresAt: null,
-  lastUsedAt: null,
-  createdBy: null,
-  createdAt: "2026-07-07T00:00:00.000Z",
-  revokedAt: null,
-  revokedBy: null,
 };
 
 const source = {
@@ -318,11 +300,11 @@ describe("pulse CLI", () => {
       id: `f${String(index).padStart(7, "0")}`,
       name: `Filler ${index}`,
     }));
-    const { ctx, calls } = createContext(["source-tokens", "list", baseId, "docker"], {}, [
+    const { ctx, calls } = createContext(["sources", "update", baseId, "docker"], { "clear-metric-filters": true }, [
       jsonResponse(base),
       jsonResponse(filler),
       jsonResponse([source]),
-      jsonResponse([sourceToken]),
+      jsonResponse(source),
     ]);
 
     await pulseCli.run(ctx);
@@ -335,82 +317,15 @@ describe("pulse CLI", () => {
   });
 
   test("a source named by its words is searched on the server; a reference that can be an id reads the whole list", async () => {
-    const { ctx, calls } = createContext(["source-tokens", "list", baseId, "Docker host"], {}, [
+    const { ctx, calls } = createContext(["sources", "update", baseId, "Docker host"], { "clear-metric-filters": true }, [
       jsonResponse(base),
       jsonResponse([{ ...source, name: "Docker host" }]),
-      jsonResponse([sourceToken]),
+      jsonResponse(source),
     ]);
 
     await pulseCli.run(ctx);
 
     expect(calls[1]?.path).toBe(`/api/pulse/bases/${baseId}/sources?limit=500&offset=0&q=Docker%20host`);
-  });
-
-  test("lists source ingest tokens with explicit source-token command naming", async () => {
-    const { ctx, calls, tables } = createContext(["source-tokens", "list", baseId, "docker"], {}, [
-      jsonResponse(base),
-      jsonResponse([source]),
-      jsonResponse([sourceToken]),
-    ]);
-
-    await pulseCli.run(ctx);
-
-    expect(calls.map((call) => call.path)).toEqual([
-      `/api/pulse/bases/${baseId}`,
-      `/api/pulse/bases/${baseId}/sources?limit=500&offset=0`,
-      `/api/pulse/bases/${baseId}/sources/${sourceId}/api-keys`,
-    ]);
-    expect(tables[0]).toEqual([
-      {
-        id: "55555555",
-        name: "docker-host",
-        prefix: "puls_1234",
-        permission: "write",
-        state: "Account disabled",
-        expiresAt: "-",
-        lastUsedAt: "-",
-        createdAt: "2026-07-07T00:00:00.000Z",
-      },
-    ]);
-  });
-
-  test.each(["text", "json", "jsonl"] as const)(
-    "#11 token creation writes a private file without printing the token (%s)",
-    async (output) => {
-      const directory = await mkdtemp(join(tmpdir(), "pulse-token-"));
-      const path = join(directory, "token");
-      try {
-        const { ctx, calls, lines } = createContext(
-          ["source-tokens", "create", baseId, "docker"],
-          { name: "docker-host", "output-file": path },
-          [jsonResponse(base), jsonResponse([source]), jsonResponse({ credential: sourceToken, token: "secret-token" }, 201)],
-          output,
-        );
-        await pulseCli.run(ctx);
-        expect(calls[2]?.init?.method).toBe("POST");
-        expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ name: "docker-host", permission: "write", expiresAt: null });
-        expect(await readFile(path, "utf8")).toBe("secret-token");
-        expect((await stat(path)).mode & 0o777).toBe(0o600);
-        expect(lines.join("\n")).not.toContain("secret-token");
-        expect(lines.join("\n")).toContain(path);
-        if (output !== "text") expect(JSON.parse(lines[0]!)).toEqual({ id: sourceToken.id, name: sourceToken.name, path });
-        const second = createContext(["source-tokens", "create", baseId, "docker"], { name: "other", "output-file": path }, [
-          jsonResponse(base),
-          jsonResponse([source]),
-        ]);
-        await expect(pulseCli.run(second.ctx)).rejects.toThrow("EEXIST");
-        expect(second.calls).toHaveLength(2);
-        expect(await readFile(path, "utf8")).toBe("secret-token");
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-  );
-
-  test("#11 token creation requires --output-file before making API calls", async () => {
-    const { ctx, calls } = createContext(["source-tokens", "create", baseId, "docker"], { name: "docker-host" });
-    await expect(pulseCli.run(ctx)).rejects.toThrow("--output-file");
-    expect(calls).toHaveLength(0);
   });
 
   test("#12 source CLI sends repeated filters and can clear them", async () => {
@@ -428,26 +343,6 @@ describe("pulse CLI", () => {
     ]);
     await pulseCli.run(update.ctx);
     expect(JSON.parse(String(update.calls[2]?.init?.body)).metricFilters).toEqual([]);
-  });
-
-  test("revokes source ingest tokens through the source-token command group", async () => {
-    const { ctx, calls, lines } = createContext(["source-tokens", "revoke", baseId, "docker", "docker-host"], { yes: true }, [
-      jsonResponse(base),
-      jsonResponse([source]),
-      jsonResponse([sourceToken]),
-      jsonResponse({ message: "revoked" }),
-    ]);
-
-    await pulseCli.run(ctx);
-
-    expect(calls.map((call) => call.path)).toEqual([
-      `/api/pulse/bases/${baseId}`,
-      `/api/pulse/bases/${baseId}/sources?limit=500&offset=0`,
-      `/api/pulse/bases/${baseId}/sources/${sourceId}/api-keys`,
-      `/api/pulse/bases/${baseId}/sources/${sourceId}/api-keys/${sourceToken.id}`,
-    ]);
-    expect(calls[3]?.init?.method).toBe("DELETE");
-    expect(lines).toEqual(["Revoked token docker-host."]);
   });
 
   test("streams list results as JSONL without rendering a table", async () => {

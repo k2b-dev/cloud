@@ -215,7 +215,7 @@ beforeAll(async () => {
           [
             { id: OTHER_ID, kind: "user", uid: "ada", displayName: "Ada", avatarHash: null },
             { id: AGENT_ID, kind: "service_account", uid: "Release Agent", displayName: "Release Agent", avatarHash: null },
-            // Only standalone and agent names are unique; a Space API key may share one with an agent.
+            // Only standalone and agent names are unique; an account of a Space may share one with an agent.
             { id: KEY_ID, kind: "service_account", uid: "Roadmap sync", displayName: "Roadmap sync", avatarHash: null },
             { id: SYNC_AGENT_ID, kind: "service_account", uid: "roadmap sync", displayName: "roadmap sync", avatarHash: null },
           ].filter((entry) => entry.kind === (url.searchParams.get("kind") ?? entry.kind)),

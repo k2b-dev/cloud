@@ -10,13 +10,7 @@ const { default: api } = await import("./api/index");
 const { default: pages } = await import("./frontend/index");
 
 describe("compression boundaries", () => {
-  for (const path of [
-    "/bases",
-    "/bases/base/sources",
-    "/bases/base/sources/source/scrapes",
-    "/bases/base/sources/source/api-keys",
-    "/__new_route__",
-  ]) {
+  for (const path of ["/bases", "/bases/base/sources", "/bases/base/sources/source/scrapes", "/__new_route__"]) {
     test(`api ${path} opts out`, async () => {
       const response = await api.request(path);
       expect(response.status).toBeLessThan(500);

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { isManagerEntry, userFromActor } from "@k2b/cloud/server";
+import { isManagerEntry, requestCaller } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { type PageQuery, type StorageOverviewList, type StoragePrincipal, StoragePrincipalSchema } from "../contracts";
@@ -60,7 +60,7 @@ const recordAdministration = async (
   target: { id: string; label: string },
   metadata: Record<string, unknown>,
 ) => {
-  const user = userFromActor(caller.authority.actor);
+  const user = requestCaller(caller.authority).person;
   await audit.record(
     {
       action,

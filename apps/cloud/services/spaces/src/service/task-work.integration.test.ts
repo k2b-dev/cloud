@@ -19,7 +19,7 @@ suite("Spaces agent work", () => {
     >`INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Agent work test') RETURNING id`;
     const spaceId = space!.id;
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Task worker', 'resource_bound', 'spaces', 'space', ${spaceId}) RETURNING id`;
+      VALUES ('Task worker', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${spaceId}::uuid)) RETURNING id`;
     const actor = { kind: "service_account" as const, id: account!.id };
     const subject = { type: "service_account" as const, serviceAccountId: account!.id };
     const [grant] = await sql<
@@ -45,6 +45,7 @@ suite("Spaces agent work", () => {
         actor,
         claimedAt: expect.any(String),
         displayName: "Task worker",
+        serviceAccountOwner: "object",
         serviceAccountKind: "resource_bound",
         avatarHash: null,
       });
@@ -141,8 +142,8 @@ suite("Spaces agent work", () => {
     >`INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Claimed moves') RETURNING id`;
     const spaceId = space!.id;
     const accounts = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Holder', 'resource_bound', 'spaces', 'space', ${spaceId}), ('Colleague', 'resource_bound', 'spaces', 'space', ${spaceId}),
-             ('Reader', 'resource_bound', 'spaces', 'space', ${spaceId})
+      VALUES ('Holder', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${spaceId}::uuid)), ('Colleague', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${spaceId}::uuid)),
+             ('Reader', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${spaceId}::uuid))
       RETURNING id`;
     const [holder, colleague, reader] = accounts.map((row) => ({ kind: "service_account" as const, id: row.id }));
     const grants = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)

@@ -2,7 +2,7 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import { hasPermission } from "@k2b/cloud/server";
 import { z } from "zod";
 import { ResourceShortIdSchema } from "../capability-contracts";
-import { getActorsBookPermissions, readableBookScope } from "./access";
+import { getActorsBookPermissions, mayReadBooks } from "./access";
 import * as books from "./books";
 import { resolvePublicId } from "./public-resources";
 
@@ -29,9 +29,8 @@ export const contactsLiveChannels = {
     scope: z.object({}).strict(),
     collection: true as const,
     keys: async (_scope: unknown, viewer: LiveViewer) => {
-      const scope = readableBookScope(viewer);
-      if (!scope.ok) return [];
-      return (await books.list({ subject: viewer.accessSubject, ...scope.data })).map((book) => book.id);
+      if (!mayReadBooks(viewer.actor).ok) return [];
+      return (await books.list({ subject: viewer.accessSubject })).map((book) => book.id);
     },
     authorize: bookReaders,
   },

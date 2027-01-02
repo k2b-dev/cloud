@@ -5,7 +5,7 @@ section: Work
 order: 132
 description: Schedule tasks with feat/code, use the Spaces CLI and capabilities, and react to resource events.
 tags: [spaces, automation, code, cli, capabilities]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Automate Spaces
@@ -324,22 +324,51 @@ Attachment URLs require item read access. See the [user guide](/en/apps/spaces/g
 for limits and [attachment operations](/en/apps/spaces/api?op=GET+%2F%7Bid%7D%2Fitems%2F%7BitemId%7D%2Fattachments)
 for access and content handling.
 
+## Connect a program to one Space
+
+A script that works in one Space gets a service account of this Space, with an API key of
+its own. As a manager, open **Space settings → Integrations → Service accounts** and create
+one. Choose the lowest level that works:
+
+| Level | What the program can do |
+| --- | --- |
+| **View** | Read tasks, events, comments, and attachments |
+| **Edit** | Also create and change tasks and events, claim tasks, comment, and react |
+| **Manage** | Also change access and wormholes, and delete the Space |
+
+Cloud shows the key once, so store it at once. The list also shows the Code of the Space.
+Deleting the Space deletes its service accounts, and their keys stop working.
+
+In a terminal, use the plugin `service-accounts`. It needs the ID of the Space from
+`cld spaces ls --json` and a sign-in with the `admin` scope:
+
+```bash
+cld plugins install service-accounts
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+cld service-accounts add spaces.space <space-id> --name "Nightly import" --level write --out import.key
+```
+
+The key ends after 90 days unless you pass `--expires never` or a date. Only a person who
+manages the Space can manage these accounts. A service account cannot, also with **Manage**.
+
 ## Share a Space with a service account
+
+Share a Space with an account that exists already if one program works in several Spaces.
 
 A manager can grant View/Edit to a person, group, or service account under
 **Space settings → Access → Edit access**. Manage access and an `admin`
 credential scope are both required to change sharing. A read/write scope cannot
 manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
-409). Creating an API key of a Space requires a person or a personal API key.
+409).
 
-The access of a Space decides for every service account, also for the API key of
-another Space. A sign-in with scopes never gets more than they allow. With Edit,
+The access of a Space decides for every service account, also for one of another
+Space. A sign-in with scopes never gets more than they allow. With Edit,
 a service account claims tasks, comments, and reacts under its own name. Only
 people and their personal API keys create Spaces.
 
 If a Space is public, every service account can read it. An account of the
 organization gets the level of the public entry, so it can also change a Space
-that is shared publicly with Edit. The API key of a Space, a service account of a
+that is shared publicly with Edit. A service account of a Space, one of a
 person with rights of its own, and Code only read, and need Edit of their own to
 change something.
 
@@ -381,7 +410,7 @@ cld --profile work spaces done Item01 --claim-id "$claim_id" --from result.md --
 
 Replace the example IDs and commit hash. Prepare `handoff.md` and `result.md` with your notes. Retain that claim ID for retries,
 progress, completion, and release. Claims do not expire and are not locks on
-ordinary edits. A competing claim conflicts even under the same account. You and
+ordinary edits. A task whose service account is disabled or deleted is free again. A competing claim conflicts even under the same account. You and
 your personal API keys share a claim, so either of you can go on with its ID.
 When stopping, use `cld --profile work spaces release Item01 --claim-id "$claim_id"`.
 An ended claim returns 409. Read the current work before acting.

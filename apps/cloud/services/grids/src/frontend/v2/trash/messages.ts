@@ -37,6 +37,7 @@ export const trashMessages = i18n.define({
       record: ({ id }: { id: string }) => `Record ${id}`,
       failed: "The trash could not be loaded.",
       changed: "This entry has changed.",
+      busy: "Nothing was changed because another change got in the way: try again.",
       forbidden: "Your access no longer permits this action.",
       guard: "Removal is currently unavailable.",
       held: "A preservation hold protects this draft. It cannot be removed from the trash.",
@@ -54,7 +55,7 @@ export const trashMessages = i18n.define({
       purgeQuestion: ({ name }: { name: string }) => `Permanently delete “${name}”?`,
       purgeRecord: ({ name }: { name: string }) => `“${name}” can no longer be restored afterwards.`,
       purgeBase:
-        "This permanently removes the base, all its records, backups and generations after checking holds and retention. Audit metadata remains. You cannot undo this action.",
+        "This permanently removes the base, all its records, backups and generations after checking holds and retention. Its service accounts end with it, so their API keys stop working everywhere. Audit metadata remains. You cannot undo this action.",
       restored: ({ name }: { name: string }) => `“${name}” was restored.`,
       purged: ({ name }: { name: string }) => `“${name}” was permanently deleted.`,
       open: "Open",
@@ -133,6 +134,7 @@ export const trashMessages = i18n.define({
       record: ({ id }: { id: string }) => `Datensatz ${id}`,
       failed: "Der Papierkorb konnte nicht geladen werden.",
       changed: "Dieser Eintrag wurde geändert.",
+      busy: "Es wurde nichts geändert, weil eine andere Änderung dazwischenkam: Versuche es noch einmal.",
       forbidden: "Dein Zugriff erlaubt diese Aktion nicht mehr.",
       guard: "Das Entfernen ist derzeit nicht verfügbar.",
       held: "Eine Aufbewahrungssperre schützt diesen Entwurf. Er lässt sich nicht aus dem Papierkorb entfernen.",
@@ -152,7 +154,7 @@ export const trashMessages = i18n.define({
       purgeQuestion: ({ name }: { name: string }) => `„${name}“ endgültig löschen?`,
       purgeRecord: ({ name }: { name: string }) => `„${name}“ lässt sich danach nicht mehr wiederherstellen.`,
       purgeBase:
-        "Die Base, alle ihre Datensätze, Sicherungen und Generationen werden nach Prüfung der Aufbewahrung und Sperren endgültig entfernt. Audit-Metadaten bleiben erhalten. Diese Aktion lässt sich nicht rückgängig machen.",
+        "Die Base, alle ihre Datensätze, Sicherungen und Generationen werden nach Prüfung der Aufbewahrung und Sperren endgültig entfernt. Ihre Dienstkonten enden mit ihr, deshalb gelten deren API-Schlüssel nirgends mehr. Audit-Metadaten bleiben erhalten. Diese Aktion lässt sich nicht rückgängig machen.",
       restored: ({ name }: { name: string }) => `„${name}“ wurde wiederhergestellt.`,
       purged: ({ name }: { name: string }) => `„${name}“ wurde endgültig gelöscht.`,
       open: "Öffnen",

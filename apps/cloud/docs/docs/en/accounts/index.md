@@ -82,6 +82,11 @@ later see until when its key works and when it was last used.
    cancel.
 5. Copy the key into your program. Cloud shows it only once. If you lose it,
    replace it.
+6. If you chose **Only where I add it**, open what the program needs and add the account
+   under **Access**, as you add a person. You need **Manage** there. In a Space, a notebook,
+   a Grids base, a mailbox, a venue and a Skill, select the add field: your accounts stand
+   there before you type, and **New service account** creates one on the spot. Only
+   **Save** gives the account access.
 
 What the account does appears in histories with your name and its own, such as
 "Anna Berger via Backup".

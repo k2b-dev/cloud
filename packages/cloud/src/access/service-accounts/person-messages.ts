@@ -35,6 +35,12 @@ const personMessages = i18n.define({
       opensAll: "This key opens everything you may do. Give it only to a program you trust.",
       addNow: "Now add it",
       addNowMeta: "Open a notebook, for example, and there “Access”. Until then the program sees nothing.",
+      nowSave: "Now save",
+      nowSaveMeta: ({ level }: { level: string }) => `The list has it with “${level}”. Only “Save” gives it access.`,
+      signInTabText:
+        "A new service account or key needs a sign-in from the last 10 minutes. It opens in a new tab. What you entered stays here.",
+      signInTabNext: "Sign in in the new tab. Then come back and press “Create” again.",
+      signInTabBlocked: "The browser did not open a new tab. Allow it for this page and try again.",
       signInTitle: "Confirm that it is you",
       signInText: "A new service account or key needs a sign-in from the last 10 minutes. What you entered stays here.",
       signIn: "Sign in again",
@@ -75,6 +81,12 @@ const personMessages = i18n.define({
       opensAll: "Dieser Schlüssel öffnet alles, was du darfst. Gib ihn nur einem Programm, dem du vertraust.",
       addNow: "Jetzt noch hinzufügen",
       addNowMeta: "Öffne zum Beispiel ein Notizbuch und dort „Zugriff“. Bis dahin sieht das Programm nichts.",
+      nowSave: "Jetzt noch speichern",
+      nowSaveMeta: ({ level }: { level: string }) => `Es steht mit „${level}“ in der Liste. Erst „Speichern“ gibt ihm Zugriff.`,
+      signInTabText:
+        "Für ein neues Dienstkonto oder einen neuen Schlüssel brauchst du eine Anmeldung aus den letzten 10 Minuten. Sie öffnet sich in einem neuen Tab. Was du eingegeben hast, bleibt hier stehen.",
+      signInTabNext: "Melde dich im neuen Tab an. Komm dann zurück und drücke noch einmal „Erstellen“.",
+      signInTabBlocked: "Der Browser hat keinen neuen Tab geöffnet. Erlaube das für diese Seite und versuche es noch einmal.",
       signInTitle: "Bestätige, dass du es bist",
       signInText:
         "Für ein neues Dienstkonto oder einen neuen Schlüssel brauchst du eine Anmeldung aus den letzten 10 Minuten. Was du eingegeben hast, bleibt hier stehen.",

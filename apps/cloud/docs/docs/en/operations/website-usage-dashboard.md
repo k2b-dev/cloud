@@ -16,7 +16,7 @@ one Code page. Pulse has no browser tracking snippet.
 
 ## Send page views with a country
 
-Keep the source token in the backend's secret store. Send `page_view` after
+Keep the API key of the source in the backend's secret store. Send `page_view` after
 the backend serves a page, with a canonical path and an opaque session ID.
 If the website runs as a Cloud application, derive the country with
 [`ipCountry`](/en/docs/platform#look-up-a-country-on-the-server) and discard the IP
@@ -39,11 +39,15 @@ own source or leave it out.
 ```sh
 cld pulse create Website --json
 cld pulse use Website
-cld pulse sources create --name website --kind http_ingest
-cld pulse source-tokens create website --name backend --output-file ./website.token
+cld pulse sources create --name website --kind http_ingest --json
+cld plugins install service-accounts
+cld service-accounts add pulse.source <source-id> --name backend --level write --out ./website.token
 ```
 
-Sources and tokens need base admin access. Check the first events with SQL:
+Take the source ID from the output of the third command. To create the service account, you must
+manage the base and be
+[signed in with the `admin` scope](/en/docs/identity/resource-api-keys#use-the-command-line).
+Its key ends after 90 days unless you add `--expires never` or a date. Check the first events with SQL:
 
 ```sh
 cld pulse sql --file apps/cloud/services/pulse/examples/website.sql --param bucket=1d --format table

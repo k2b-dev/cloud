@@ -9,10 +9,11 @@ import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../..
 import * as producer from "../app-events";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
-import { createBookContext } from "../permissions.test-fixture";
+import { callerOf, createBookContext } from "../permissions.test-fixture";
 import { type BookCaller, contactsService } from ".";
 import { MAX_BULK_CONTACTS } from "./contacts";
 import * as imports from "./imports";
+import { receiptActor } from "./receipts";
 
 const suite = databaseSuite();
 let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
@@ -100,10 +101,7 @@ suite("Contacts transactional automation events", () => {
       ...caller(owner),
       bookId: place.id,
       data: { firstName: "Once" },
-      actorKey: `user:${owner.user!.id}`,
-      actionId: "events-create",
-      idempotencyKeyHash: "retry",
-      requestHash: "same",
+      receipt: { actorKey: receiptActor(owner.accessSubject), actionId: "events-create", idempotencyKeyHash: "retry", requestHash: "same" },
     };
     expect(unwrap(await contactsService.contact.createIdempotent(input)).replayed).toBe(false);
     expect(unwrap(await contactsService.contact.createIdempotent(input)).replayed).toBe(true);
@@ -179,10 +177,8 @@ suite("Contacts transactional automation events", () => {
     const noteInput = {
       ...config,
       data: { content: "Private note" },
-      actorKey: `user:${owner.user!.id}`,
-      actionId: "events-note",
-      idempotencyKeyHash: "retry",
-      requestHash: "same",
+      caller: callerOf(caller(owner)),
+      receipt: { actorKey: receiptActor(owner.accessSubject), actionId: "events-note", idempotencyKeyHash: "retry", requestHash: "same" },
     };
     const created = unwrap(await contactsService.contact.notes.createIdempotent(noteInput));
     expect(unwrap(await contactsService.contact.notes.createIdempotent(noteInput)).replayed).toBe(true);

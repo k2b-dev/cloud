@@ -30,7 +30,9 @@ use `cld pulse use <base>` or pass `--base <base>` explicitly. Inspect
 By default, people and service accounts with write/admin credential scope can create a
 base and receive its admin access. A personal API key creates for its person.
 Cloud administrators can restrict creation; the people-only policy excludes every
-service account. Source-bound credentials cannot create bases.
+service account. Code, the account of a source or another
+object, and an account of a person with rights of its own cannot create bases.
+The key of a source only sends data and reads nothing.
 Base access and credential scopes both constrain later operations.
 
 ## Know what a base contains
@@ -107,7 +109,7 @@ Empty results, duplicate keys, non-numbers, and errors never mean everything
 is OK. Read conflicts again before proposing a replacement.
 
 `source.create` and `source.update` always ask for approval. They expose no
-token or approval fields. An HTTP ingest source can expect a positive interval
+service account or approval fields. An HTTP ingest source can expect a positive interval
 in seconds, a daily `HH:MM` in the base timezone, or no expectation. Compare
 newest data time, not contact time, and never claim full-day completeness.
 Source updates carry the current revision; a conflict requires rereading.
@@ -115,19 +117,21 @@ Source updates carry the current revision; a conflict requires rereading.
 ## Configure sources and safe delivery
 
 Use `sources create --kind http_ingest --name <name>` for a producer that sends
-batches. Source-token management requires a person-backed identity and base
-admin access. Have an authorized person create the credential when the agent
-cannot do it:
+batches. The producer signs in with a service account of this source. Only a
+person who manages the base can create one, signed in with the `admin` scope.
+Have such a person do it when the agent cannot:
 
 ```sh
-cld pulse source-tokens create --base Base01 Src001 --name collector --output-file ./pulse.token
+cld plugins install service-accounts
+cld service-accounts add pulse.source Src001 --name collector --level write --out ./pulse.token
 ```
 
-The required output file must be new. The CLI writes mode `0600` and prints
-only ID, name, and path in every mode. Keep the token out of agent context,
-chat, logs, and arguments. Transfer it into the producer's secret store.
+Always pass `--out` with a new file. The CLI writes the key there with mode `0600`.
+Without it, the key is printed. The key ends after 90 days unless the person passes
+`--expires never` or a date. Keep the key out of agent context, chat, logs, and
+arguments. Transfer it into the producer's secret store.
 
-The collector sends JSON to `POST /api/pulse/ingest` with the source token as
+The collector sends JSON to `POST /api/pulse/ingest` with the API key as
 its Bearer credential and an `Idempotency-Key` from the first attempt. Persist
 the body and key. Pulse reserves the key before writing; the same key and batch
 return the same successful counts during its 24-hour lifetime. A pending retry
@@ -138,7 +142,7 @@ its earlier rows. Send every batch with an `Idempotency-Key` from the first
 attempt to retry safely.
 
 `cld pulse ingest --source <source> --file <path>` uses authenticated base
-access and has no idempotency flag. Use the source-token HTTP route when safe
+access and has no idempotency flag. Use the HTTP route with the API key when safe
 retries are needed. Read the ingest reference before constructing a batch;
 respect per-call and per-base budgets and wait for `Retry-After` on temporary refusals.
 
@@ -232,7 +236,7 @@ There are no token or membership capabilities. Source creation/update always
 ask, as before.
 
 Websites send `page_view` and `contact_form_sent` from their backend using a
-secret source token through `POST /api/pulse/ingest`. No Beacon; never put a
+secret API key of the source through `POST /api/pulse/ingest`. No Beacon; never put a
 token in browser code. Use canonical paths without query strings and opaque
 pseudonymous session IDs. Send forms only after acceptance; omit form content,
 IP addresses and email addresses. The executable backend example and fictional

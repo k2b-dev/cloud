@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { machineScope, withAuthority } from "./service/access.test-fixture";
 
 let pulseCapabilities: typeof import("./capabilities")["pulseCapabilities"];
@@ -15,6 +15,7 @@ suiteFor("database")("agent base actions enforce current policy, grants and revi
   let settings: ReturnType<typeof settingsFixture>;
   beforeAll(async () => {
     database = await useMigratedDatabase("pulse_agent_actions");
+    await initializeTestPlatform("pulse");
     // Domain singletons may capture Bun.sql during import; bind the disposable database first.
     ({ pulseCapabilities } = await import("./capabilities"));
     lifecycle = await import("./service/base-lifecycle");

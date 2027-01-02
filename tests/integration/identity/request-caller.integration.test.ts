@@ -434,10 +434,10 @@ suiteFor(
     { whose: "a personal key", keyFor: async (userId) => (await personalKey(userId)).token },
   ])("the owner of $whose may no longer sign in while the call is on its way", ({ keyFor }) => {
     test.each([
-      { change: "locked", set: sql`status = 'locked'` },
-      { change: "expired", set: sql`account_expires = now() - interval '1 second'` },
+      { change: "locked", set: () => sql`status = 'locked'` },
+      { change: "expired", set: () => sql`account_expires = now() - interval '1 second'` },
     ])("$change", async ({ set }) => {
-      const end = (userId: string) => () => sql`UPDATE auth.users SET ${set} WHERE id = ${userId}::uuid`;
+      const end = (userId: string) => () => sql`UPDATE auth.users SET ${set()} WHERE id = ${userId}::uuid`;
       const call = async (at: "first" | "second") => {
         const userId = await createOwner();
         expect((await signIn({ bearer: await keyFor(userId) })).status).toBe(204);

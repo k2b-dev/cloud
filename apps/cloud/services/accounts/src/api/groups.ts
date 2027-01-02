@@ -206,13 +206,13 @@ const app = new Hono<AuthContext>()
     v("param", GroupIdParamSchema),
     v("json", GroupMemberInputSchema),
     (c) => {
-      const actor = c.get("actor");
-      if (actor.kind !== "service_account" || actor.delegatedUser)
+      // A program with all rights of a person manages what this person manages. Every other one needs a grant of its own.
+      if (auth.getCaller(c).person)
         return handleGroupRelation(c, c.req.valid("param").id, c.req.valid("json"), accountsService.group.member.add, "added as member");
       const input = c.req.valid("json");
       return respond(c, async () => {
         const result = await accountsService.group.member.add({
-          actor,
+          actor: c.get("actor"),
           id: c.req.valid("param").id,
           requestId: c.req.header("x-request-id"),
           userId: input.type === "user" ? input.id : undefined,
@@ -243,13 +243,13 @@ const app = new Hono<AuthContext>()
     v("param", GroupIdParamSchema),
     v("json", GroupMemberInputSchema),
     (c) => {
-      const actor = c.get("actor");
-      if (actor.kind !== "service_account" || actor.delegatedUser)
+      // A program with all rights of a person manages what this person manages. Every other one needs a grant of its own.
+      if (auth.getCaller(c).person)
         return handleGroupRelation(c, c.req.valid("param").id, c.req.valid("json"), accountsService.group.member.remove, "removed");
       const input = c.req.valid("json");
       return respond(c, async () => {
         const result = await accountsService.group.member.remove({
-          actor,
+          actor: c.get("actor"),
           id: c.req.valid("param").id,
           requestId: c.req.header("x-request-id"),
           userId: input.type === "user" ? input.id : undefined,

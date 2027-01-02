@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind } from "../contracts/shared";
 import { ensureManagerRemains } from "../server/services/access";
 import { canBecomeFirstManager, isManagerEntry, type ManagerCandidate, removesLastManager } from "./managers";
+import { serviceAccountOwnerWord } from "./service-account-facts";
 
 const entry = (principal: Principal, permission: PermissionLevel = "admin", serviceAccountKind?: ServiceAccountKind) => ({
   principal,
@@ -19,7 +20,7 @@ const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean
   ["user_delegated", { owner: { kind: "person", userId: "qdt" }, access: "owner", managedBy: null }, { manages: false, creates: true }],
   [
     "resource_bound",
-    { owner: { kind: "resource", ref: { type: "contacts.contact_book", id: "book" } }, access: "own", managedBy: null },
+    { owner: { kind: "resource", ref: { type: "contacts.book", id: "book" } }, access: "own", managedBy: null },
     { manages: false, creates: false },
   ],
   [
@@ -44,6 +45,7 @@ describe("the facts and the kind of an account give the same answer", () => {
     const { access: _access, ...managerFacts } = facts;
     const candidates: ManagerCandidate[] = [
       { principal, permission: "admin", serviceAccountKind: kind },
+      { principal, permission: "admin", serviceAccountOwner: serviceAccountOwnerWord({ kind, ...facts }) },
       { principal, permission: "admin", serviceAccountFacts: managerFacts },
       { principal, permission: "admin", serviceAccountKind: kind, serviceAccountFacts: managerFacts },
     ];

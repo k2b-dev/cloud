@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { type AccessSubject, buildAccessPrincipalCondition } from "@k2b/cloud/server";
 import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
@@ -7,6 +6,7 @@ import type { SQLQuery } from "bun";
 import { contactEventState, contactEventStates, publishContactCreated, publishContactsUpdated, publishContactUpdated } from "../app-events";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
 import { MAX_BULK_CONTACTS, resolveContactName, resolveStoredContactLabel } from "../shared";
+import { inBookTransaction } from "./access";
 import {
   type AddressGeoColumns,
   addressGeoColumns,
@@ -18,6 +18,7 @@ import {
 } from "./address-location";
 import { contactsLive, publishContactChange } from "./live";
 import { attachPhoto, preparePhoto } from "./photos";
+import { claimReceipt, type Receipt } from "./receipts";
 import { emptyToNull, isUuid, type SqlExecutor, toDateOnly, toPgUuidArray } from "./shared";
 import * as tags from "./tags";
 import { buildContactTree, type ContactTreeRow } from "./tree";
@@ -1201,8 +1202,8 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
 
   const photo = await preparePhoto(config.data.photo);
   if (!photo.ok) return photo;
-  const row = await withShortIdRetry(["contact"], () =>
-    sql.begin(async (tx): Promise<{ id: string } | null> => {
+  const created = await withShortIdRetry(["contact"], () =>
+    inBookTransaction(async (tx): Promise<Result<{ id: string }>> => {
       const shortId = newShortId();
       const [inserted] = await tx<{ id: string }[]>`
       INSERT INTO contacts.contacts (
@@ -1241,7 +1242,7 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
       RETURNING id
     `;
 
-      if (!inserted) return null;
+      if (!inserted) return fail(err.internal("Failed to create contact"));
       await attachPhoto(tx, inserted.id, photo.data);
 
       await replaceContactCollections(
@@ -1262,27 +1263,23 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
       if (config.announce !== false) {
         await publishContactChange(tx, { type: "contact.created", bookId: config.bookId, contactId: inserted.id });
       }
-      return inserted;
+      return ok(inserted);
     }),
   );
+  if (!created.ok) return created;
 
-  if (!row) return fail(err.internal("Failed to create contact"));
-
-  return loadWrittenContact({ bookId: config.bookId, id: row.id, action: "created" });
+  return loadWrittenContact({ bookId: config.bookId, id: created.data.id, action: "created" });
 };
 
 /**
- * Creates a contact exactly once for one actor/action/idempotency tuple.
+ * Creates a contact exactly once for one receipt.
  * The claim and contact row commit in the same transaction, so a process crash
  * cannot leave a successful effect without its replay record.
  */
 export const createIdempotent = async (config: {
   bookId: string;
   data: CreateContactInput;
-  actorKey: string;
-  actionId: string;
-  idempotencyKeyHash: string;
-  requestHash: string;
+  receipt: Receipt;
 }): Promise<Result<{ id: string; bookId: string; label: string; replayed: boolean }>> => {
   if (!isUuid(config.bookId)) return fail(err.notFound("Book"));
 
@@ -1292,33 +1289,15 @@ export const createIdempotent = async (config: {
   if (!prepared.ok) return prepared;
 
   const outcome = await withShortIdRetry(["contact"], () =>
-    sql.begin(async (tx): Promise<Result<{ contactId: string; resultLabel: string; replayed: boolean }>> => {
+    inBookTransaction(async (tx): Promise<Result<{ contactId: string; resultLabel: string; replayed: boolean }>> => {
       const shortId = newShortId();
       const [allocated] = await tx<{ id: string }[]>`SELECT gen_random_uuid() AS id`;
       if (!allocated) return fail(err.internal("Failed to allocate contact id"));
 
-      const [claim] = await tx<{ contact_id: string }[]>`
-      INSERT INTO contacts.capability_action_results (
-        actor_key, action_id, idempotency_key_hash, request_hash, contact_id, result_label
-      ) VALUES (
-        ${config.actorKey}, ${config.actionId}, ${config.idempotencyKeyHash},
-        ${config.requestHash}, ${allocated.id}::uuid, ${resultLabel}
-      )
-      ON CONFLICT (actor_key, action_id, idempotency_key_hash) DO NOTHING
-      RETURNING contact_id
-    `;
-      if (!claim) {
-        const [existing] = await tx<{ request_hash: string; contact_id: string; result_label: string | null }[]>`
-        SELECT request_hash, contact_id, result_label
-        FROM contacts.capability_action_results
-        WHERE actor_key = ${config.actorKey}
-          AND action_id = ${config.actionId}
-          AND idempotency_key_hash = ${config.idempotencyKeyHash}
-      `;
-        if (!existing) return fail(err.internal("Idempotency replay lookup failed"));
-        if (existing.request_hash !== config.requestHash) {
-          return fail(capabilityIdempotencyConflict("Idempotency-Key was already used with different input"));
-        }
+      const receipt = await claimReceipt(tx, config.receipt, { contactId: allocated.id, label: resultLabel });
+      if (!receipt.ok) return receipt;
+      const existing = receipt.data;
+      if (existing) {
         return ok({ contactId: existing.contact_id, resultLabel: existing.result_label ?? resultLabel, replayed: true });
       }
 
@@ -1488,7 +1467,7 @@ export const move = async (config: {
   //   * own parent_contact_id → NULL (same reason)
   //   * own tag assignments → DELETE (tags are book-scoped vocabulary)
   // The user sees a warning in the UI before confirming.
-  const row = await sql.begin(async (tx) => {
+  const result = await inBookTransaction(async (tx): Promise<Result<{ id: string }>> => {
     const before = await contactEventState(tx, config.id);
     const [existing] = await tx<{ id: string; updated_at: Date }[]>`
       SELECT id, updated_at
@@ -1497,9 +1476,9 @@ export const move = async (config: {
         AND book_id = ${config.sourceBookId}::uuid
       FOR UPDATE
     `;
-    if (!existing) return null;
+    if (!existing) return fail(err.notFound("Contact"));
     if (config.expectedUpdatedAt !== undefined && existing.updated_at.toISOString() !== config.expectedUpdatedAt) {
-      return "stale" as const;
+      return fail(err.conflict("Contact changed since it was read"));
     }
 
     await tx`
@@ -1536,18 +1515,16 @@ export const move = async (config: {
         AND book_id = ${config.sourceBookId}::uuid
       RETURNING id
     `;
-    if (!moved) return null;
+    if (!moved) return fail(err.notFound("Contact"));
     // Two updates, one per book: a reader of one book does not learn the other.
     await publishContactUpdated(tx, before);
     await publishContactChange(tx, { type: "contact.deleted", bookId: config.sourceBookId, contactId: moved.id });
     await publishContactChange(tx, { type: "contact.created", bookId: config.targetBookId, contactId: moved.id });
-    return moved;
+    return ok(moved);
   });
+  if (!result.ok) return result;
 
-  if (row === "stale") return fail(err.conflict("Contact changed since it was read"));
-  if (!row) return fail(err.notFound("Contact"));
-
-  const moved = await get({ bookId: config.targetBookId, id: row.id });
+  const moved = await get({ bookId: config.targetBookId, id: result.data.id });
   if (!moved) return fail(err.internal("Failed to load moved contact"));
 
   return ok(moved);
@@ -1698,7 +1675,7 @@ export const moveMany = async (config: { sourceBookId: string; targetBookId: str
   if (!normalized.ok) return normalized;
   if (normalized.data.length > MAX_BULK_CONTACTS) return fail(err.badInput(`Choose at most ${MAX_BULK_CONTACTS} contacts`));
 
-  const moved = await sql.begin(async (tx) => {
+  return inBookTransaction(async (tx): Promise<Result<number>> => {
     const rows = await tx<{ id: string }[]>`
       SELECT id
       FROM contacts.contacts
@@ -1707,7 +1684,7 @@ export const moveMany = async (config: { sourceBookId: string; targetBookId: str
       ORDER BY id
       FOR NO KEY UPDATE
     `;
-    if (rows.length !== normalized.data.length) return 0;
+    if (rows.length !== normalized.data.length) return fail(err.notFound("One or more contacts"));
     const before = await contactEventStates(
       tx,
       rows.map((row) => row.id),
@@ -1752,10 +1729,8 @@ export const moveMany = async (config: { sourceBookId: string; targetBookId: str
     await publishContactsUpdated(tx, before);
     await publishContactChange(tx, { type: "contacts.changed", bookId: config.sourceBookId });
     await publishContactChange(tx, { type: "contacts.changed", bookId: config.targetBookId });
-    return rows.length;
+    return ok(rows.length);
   });
-
-  return moved === 0 ? fail(err.notFound("One or more contacts")) : ok(moved);
 };
 
 type DuplicatePairRow = {
@@ -2066,7 +2041,6 @@ export const mergeDuplicate = async (config: {
   return contact ? ok(contact) : fail(err.internal("Failed to load merged contact"));
 };
 
-const matchBoundBook = (id: string | null) => (id ? sql`c.book_id = ${id}::uuid` : sql`true`);
 const searchSortName = () => sql`COALESCE(
   NULLIF(c.label, ''),
   NULLIF(TRIM(CONCAT_WS(' ', COALESCE(c.first_name, ''), COALESCE(c.last_name, ''))), ''),
@@ -2081,7 +2055,6 @@ type PreviewRow = Pick<Contact, "id" | "bookId" | "label" | "firstName" | "lastN
 /** Universal Search only needs the first matches with public IDs and their first contact point. */
 export const searchPreview = async (config: {
   subject: AccessSubject;
-  boundBookId: string | null;
   query: string;
   limit: number;
   requireEmail: boolean;
@@ -2104,8 +2077,7 @@ export const searchPreview = async (config: {
     WITH hits AS (
       SELECT c.id, LOWER(${searchSortName()}) AS ordering
       FROM contacts.contacts c
-      WHERE ${matchBoundBook(config.boundBookId)}
-        AND EXISTS (
+      WHERE EXISTS (
           SELECT 1 FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id
           WHERE ba.book_id = c.book_id AND ${mapManualReadableAccessCondition(config.subject)}
         )
@@ -2132,7 +2104,6 @@ export const searchPreview = async (config: {
 /** Global search across all readable persisted contact books. */
 export const search = async (config: {
   subject: AccessSubject;
-  boundBookId: string | null;
   pagination?: PageParams;
   filter?: ContactListFilter;
 }): Promise<Paginated<Contact>> => {
@@ -2152,7 +2123,6 @@ export const search = async (config: {
   const phonePresence = config.filter?.phone ?? "all";
   const sort = config.filter?.sort ?? "name";
   const favoriteUserId = requestedFavoriteUserId ?? null;
-  const bindingMatch = matchBoundBook(config.boundBookId);
 
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(DISTINCT c.id)::int AS count
@@ -2164,7 +2134,6 @@ export const search = async (config: {
     LEFT JOIN contacts.contact_addresses ca ON ca.contact_id = c.id
     LEFT JOIN contacts.contact_bank_accounts cba ON cba.contact_id = c.id
     WHERE ${mapManualReadableAccessCondition(config.subject)}
-      AND ${bindingMatch}
       AND ${mapManualSearchCondition(searchPattern)}
       AND (${tagIdsArray}::uuid[] IS NULL OR EXISTS (
         SELECT 1 FROM contacts.contact_tag_assignments cta
@@ -2201,7 +2170,6 @@ export const search = async (config: {
       LEFT JOIN contacts.contact_addresses ca ON ca.contact_id = c.id
       LEFT JOIN contacts.contact_bank_accounts cba ON cba.contact_id = c.id
       WHERE ${mapManualReadableAccessCondition(config.subject)}
-        AND ${bindingMatch}
         AND ${mapManualSearchCondition(searchPattern)}
         AND (${tagIdsArray}::uuid[] IS NULL OR EXISTS (
           SELECT 1 FROM contacts.contact_tag_assignments cta
@@ -2234,7 +2202,7 @@ export const search = async (config: {
 
   const byId = await getManualContactsByIds(
     rows.map((row) => row.contact_id),
-    sql`${bindingMatch} AND EXISTS (
+    sql`EXISTS (
       SELECT 1 FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id
       WHERE ba.book_id = c.book_id AND ${mapManualReadableAccessCondition(config.subject)}
     )`,

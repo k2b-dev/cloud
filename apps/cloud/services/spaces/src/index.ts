@@ -5,10 +5,11 @@ import apiRoutes from "./api";
 import { spacesCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
-import { migrate } from "./migrate";
+import { backfillClaimAssignees, migrate } from "./migrate";
 import { pwaRoutes } from "./pwa";
 import { spacesService } from "./service";
 import { itemCreateRetention } from "./service/item-create-retention";
+import { takeOverSpaceAccounts } from "./service/service-accounts";
 
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
@@ -29,6 +30,8 @@ const result = await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
+      await takeOverSpaceAccounts(spacesCapabilities);
+      await backfillClaimAssignees();
     },
     start: itemCreateRetention.start,
     stop: itemCreateRetention.stop,
