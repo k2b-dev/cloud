@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { resolve } from "node:path";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
 import { type CapabilityExecutionContext, type CloudRuntime, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
@@ -7,6 +8,7 @@ import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
@@ -768,6 +770,23 @@ suite("Files service and durable bindings", () => {
     await sql`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid,child_group_id uuid)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id uuid,group_name text)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text)`.simple();
+  }, 30_000);
+  // Loading the API and building the old folder page takes seconds, and a test has 5 s, so both happen in setup.
+  beforeAll(async () => {
+    const cloudServer = await import("@k2b/cloud/server");
+    const original = { ...cloudServer };
+    const pass: MiddlewareHandler = async (_c, next) => next();
+    // rate limit and role check stand aside in the routes of the API
+    mock.module("@k2b/cloud/server", () => ({
+      ...original,
+      auth: { ...original.auth, requireRole: () => pass },
+      rateLimit: () => pass,
+    }));
+    await import("../api");
+    // only the routes keep the stand-ins; every other test reads the real module
+    mock.module("@k2b/cloud/server", () => original);
+    registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
+    await import("../frontend/page");
   }, 30_000);
   afterAll(async () => {
     await processSync?.stop();
@@ -1838,14 +1857,7 @@ suite("Files service and durable bindings", () => {
     };
     try {
       const call = testCall(actor);
-      // the browser's listing API, page by page (rate limit and role check stand aside here)
-      const cloudServer = await import("@k2b/cloud/server");
-      const pass: MiddlewareHandler = async (_c, next) => next();
-      mock.module("@k2b/cloud/server", () => ({
-        ...cloudServer,
-        auth: { ...cloudServer.auth, requireRole: () => pass },
-        rateLimit: () => pass,
-      }));
+      // the browser's listing API, page by page (rate limit and role check stand aside, see the setup)
       const { default: routes } = await import("../api");
       const api = new Hono<AuthContext>()
         .use("*", async (c, next) => {
@@ -1893,9 +1905,6 @@ suite("Files service and durable bindings", () => {
       hidden(listed);
 
       // the old folder page, as the server renders it, with all three pages of the folder
-      const { resolve } = await import("node:path");
-      const { registerSsrTestPlugin } = await import("../../../../../../packages/ui/test/ssr-test-plugin");
-      registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
       const { stubRailSnapshot } = await import("../../../../../../tests/fixtures/rail-snapshot");
       const settings = await import("@k2b/cloud/server/middleware/settings");
       const consent = await import("@k2b/cloud/ssr/panel-consent");
