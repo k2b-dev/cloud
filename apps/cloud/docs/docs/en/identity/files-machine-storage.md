@@ -119,7 +119,7 @@ under a mandate, it also ends with what allowed the call:
 | An OAuth client that signs in as its service account | The sign-in ends, or the client is removed |
 | A mandate, such as the work of Code | The mandate ends, is paused or is changed |
 
-If an older Core does not pass on when the sign-in of an OAuth client ends, the link ends with the call, after 30 seconds.
+If an older Core does not pass on when the sign-in of such an OAuth client ends, the link ends with the call, after 30 seconds.
 
 The same holds for an archive and for a document that is open in the office editor. An upload that an Action
 streams to a machine storage asks the same before each part and before it creates the file.
