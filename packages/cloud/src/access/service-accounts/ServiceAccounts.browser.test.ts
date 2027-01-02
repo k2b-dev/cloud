@@ -2301,6 +2301,8 @@ describe("how long a key works", () => {
         if (read === "cannot") server.refuse = (method) => (method === "GET" ? { status: 500 } : undefined);
         await replace.getByRole("button", { name: "Replace key" }).click();
         await field.getByText("90 days").waitFor({ timeout: 3000 });
+        // The notice stands once the failed reading has come back, so no later reading can stand in for it.
+        if (read === "cannot") await replace.getByText("This service account may be out of date").waitFor();
         server.refuse = undefined;
         await replace.getByRole("button", { name: "Replace key" }).click();
         await dialog(tab, "New API key").waitFor();
