@@ -154,7 +154,11 @@ const EXPECTED: Record<SignIn, Record<Principal, Answer>> = {
   mandate: { ...ACCOUNT_CASES, "the person": "rights of the person" },
 };
 
-/** How many queries signing and admission cost together, measured before a call could name an account beside a session. */
+/**
+ * How many queries signing and admission cost together, measured before a call could name an account beside a session. Under a
+ * mandate an account that acts for its person costs one more for each of the two: the mandate is a read of its own, because an
+ * application with a database role of its own may not be allowed to read any.
+ */
 const KNOWN_FORMS: [SignIn, Principal, number][] = [
   ["session, browser", "the person", 4],
   ["session, mobile app", "the person", 4],
@@ -162,7 +166,7 @@ const KNOWN_FORMS: [SignIn, Principal, number][] = [
   ["oauth", "own account of this person", 4],
   ["api_key", "own account of this person", 4],
   ["mandate", "the person", 4],
-  ["mandate", "own account of this person", 4],
+  ["mandate", "own account of this person", 6],
 ];
 
 suiteFor("database", "valkey")("which sign-in may stand beside which account", () => {
@@ -416,7 +420,7 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     expect(answers).toEqual({ ...EXPECTED, api_key: { ...ACCOUNT_CASES, "the person": "rights of the person" } });
   });
 
-  test("a call of a form that existed before costs as many queries as before", async () => {
+  test("a call of a form that existed before costs a known number of queries", async () => {
     const meter = await meterSql();
     try {
       const counts: Record<string, number> = {};

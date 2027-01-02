@@ -137,7 +137,7 @@ databaseSuite()("the start of Core gives the agents their mandates", () => {
   });
 
   test("two Cores that start at the same moment and meet the same ones in the way end each of them once", async () => {
-    const made = [];
+    const made: { person: string; agent: Agent }[] = [];
     for (let index = 0; index < 6; index++) {
       const person = await agents.addPerson();
       made.push({ person, agent: await agents.addPersonal(person) });
@@ -177,7 +177,9 @@ databaseSuite()("the start of Core gives the agents their mandates", () => {
         VALUES ('service_account', ${twice.accountId}::uuid, 'workshop', 'workshop.job', 'job', '{"version": 1}'::jsonb, ${anna}::uuid)`,
     );
     const both = async () => [await live(without), await live(twice)];
-    const start = () => expect(migrateCloudAgents()).rejects.toThrow("example stop");
+    const start = async () => {
+      await expect(migrateCloudAgents()).rejects.toThrow("example stop");
+    };
     const before = await rows();
     await whileAdding("audit.events FOR EACH ROW WHEN (NEW.action = 'mandate.revoke')", "RAISE EXCEPTION 'example stop'", start);
     expect(await rows()).toEqual(before);

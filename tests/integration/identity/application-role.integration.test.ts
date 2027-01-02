@@ -525,7 +525,7 @@ databaseSuite()("an application with a database role of its own", () => {
     const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       const userId = await agents.addPerson();
-      const robot = valueOf(await serviceAccounts.createStandalone({ name: "Example robot" }));
+      const robot = valueOf(await serviceAccounts.createStandalone({ name: "Example robot beside agents" }));
       const [personal, shared] = [await agents.addPersonal(userId), await agents.addTeam()];
       const person = { type: "user", userId } as const;
       const ofAccount = (serviceAccountId: string) => ({ type: "service_account", serviceAccountId }) as const;

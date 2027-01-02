@@ -27,7 +27,7 @@ import {
   requireInvocation,
 } from "../../server";
 import { authorizeResourceEvent, subscribeResourceEvent } from "../../services/app-events/resources";
-import { issueInvocationToken } from "../../services/identity/issue-invocation";
+import * as issuance from "../../services/identity/issue-invocation";
 import { type Mandate, mandates } from "../../services/mandates";
 import { resumeAgentMandates } from "./agent-mandates";
 import { mandateOf, prepareAgents } from "./agents.test-fixture";
@@ -189,7 +189,7 @@ suiteFor(
     getCapability: provider,
     signInvocation: (...params) => {
       signed++;
-      return issueInvocationToken(...params);
+      return issuance.issueInvocationToken(...params);
     },
     fetch: (url, init) => deliver(new Request(url, init)),
   };
@@ -284,6 +284,8 @@ suiteFor(
         VALUES (gen_random_uuid(), ${subscription}, ${envelope.id}::uuid, ${id}, now() + interval '1 minute')`;
       const real = globalThis.fetch;
       const lookup = spyOn(registry, "getCapability").mockImplementation(provider);
+      // Here Core signs without the dependencies above.
+      const sign = spyOn(issuance, "issueInvocationToken");
       const send = spyOn(globalThis, "fetch").mockImplementation((async (url: string | URL | Request, init?: RequestInit) =>
         String(url).startsWith(`http://${BOXES}.test`) ? deliver(new Request(url, init)) : real(url, init)) as typeof fetch);
       try {
@@ -293,6 +295,8 @@ suiteFor(
         if (!String(error).includes("UNAUTHORIZED")) throw error;
         return false;
       } finally {
+        signed += sign.mock.calls.length;
+        sign.mockRestore();
         send.mockRestore();
         lookup.mockRestore();
       }
