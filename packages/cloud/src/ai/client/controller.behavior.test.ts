@@ -1870,12 +1870,9 @@ describe("AI controller stream sessions", () => {
      * An open chat with its messages and a running answer. `hold` keeps every answer about it back from then on, and
      * `release` gives them all, as the server had written them before the chat was lost.
      */
-    const open = (
-      initial: { conversationId: "Chat01" | "Chat02"; activeTurn: AiTurnSnapshot | null } = {
-        conversationId: "Chat01",
-        activeTurn: running,
-      },
-    ) => {
+    type Initial = { conversationId: "Chat01" | "Chat02"; activeTurn: AiTurnSnapshot | null };
+    const answering: Initial = { conversationId: "Chat01", activeTurn: running };
+    const open = (initial = answering) => {
       type Subscription = Parameters<AiConversationStreamTransport["subscribe"]>[0];
       const subscriptions: Subscription[] = [];
       let messages = [text("m5", 5), text("m6", 6)];
@@ -1915,7 +1912,13 @@ describe("AI controller stream sessions", () => {
           initialConversationId: initial.conversationId,
           initialDetail:
             initial.conversationId === "Chat01"
-              ? { conversation: conversation("Chat01"), messages, activeTurn: initial.activeTurn, hasMoreMessages: true }
+              ? // A copy, as over the network: the page changes its messages in place.
+                {
+                  conversation: conversation("Chat01"),
+                  messages: structuredClone(messages),
+                  activeTurn: initial.activeTurn,
+                  hasMoreMessages: true,
+                }
               : { conversation: conversation("Chat02"), messages: [], activeTurn: null },
           initialTimeline: initial.conversationId === "Chat01" ? [entry("m5", 5)] : [],
           initialDraft: noDraft,
@@ -1983,11 +1986,11 @@ describe("AI controller stream sessions", () => {
     });
 
     type Page = ReturnType<typeof open>;
-    const idle = { conversationId: "Chat01", activeTurn: null } as const;
-    test.each<[name: string, path: string, ask: (page: Page) => Promise<unknown>, initial?: Parameters<typeof open>[0]]>([
-      ["a page of older messages", "/messages", (page) => page.controller.loadOlderMessages()],
-      ["the timeline", "/timeline", (page) => page.controller.refreshTimeline()],
-      ["a refresh", "/Chat01", (page) => page.controller.refreshActiveConversation()],
+    const idle: Initial = { conversationId: "Chat01", activeTurn: null };
+    test.each<[name: string, path: string, ask: (page: Page) => Promise<unknown>, initial: Initial]>([
+      ["a page of older messages", "/messages", (page) => page.controller.loadOlderMessages(), answering],
+      ["the timeline", "/timeline", (page) => page.controller.refreshTimeline(), answering],
+      ["a refresh", "/Chat01", (page) => page.controller.refreshActiveConversation(), answering],
       [
         "the chat that is opening",
         "/Chat01",
