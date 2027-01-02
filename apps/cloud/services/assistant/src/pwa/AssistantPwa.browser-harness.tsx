@@ -864,6 +864,8 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (/\/dictations$/.test(url.pathname) && method === "POST") {
     const mode = params.get("transcribe");
     const form = init?.body instanceof FormData ? init.body : null;
+    const known = dictations.find((entry) => entry.operationId === form?.get("operationId"));
+    if (known) return json(withoutText(known));
     if (waitingDictations().length) return json({ message: "Another recording waits" }, 409);
     dictations.push({
       id: `d${dictations.length + 1}`,

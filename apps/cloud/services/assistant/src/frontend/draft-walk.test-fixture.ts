@@ -90,7 +90,7 @@ export type Device = {
   >;
 };
 
-const randomOf = (seed: number) => {
+export const randomOf = (seed: number) => {
   let state = seed;
   const next = () => {
     state = (state + 0x6d2b79f5) | 0;

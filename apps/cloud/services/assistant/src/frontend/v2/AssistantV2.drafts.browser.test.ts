@@ -325,8 +325,10 @@ describe("The person's text in a chat on two pages", () => {
     const waiting = () => recordings.filter((recording) => recording.disposition === "pending");
     await page.route("**/dictations", async (route) => {
       if (route.request().method() !== "POST") return route.fulfill({ json: { items: waiting().map(withoutText), nextCursor: null } });
-      if (waiting().length) return route.fulfill({ status: 409, json: { message: "Eine andere Aufnahme wartet." } });
       const operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
+      const known = recordings.find((recording) => recording.operationId === operationId);
+      if (known) return route.fulfill({ json: withoutText(known) });
+      if (waiting().length) return route.fulfill({ status: 409, json: { message: "Eine andere Aufnahme wartet." } });
       const recording = { id: "d1", operationId, status: "succeeded", disposition: "pending", text: "Danke dir." };
       recordings.push(recording);
       return (await (taken ?? true)) ? route.fulfill({ json: withoutText(recording) }) : route.abort();
@@ -349,13 +351,16 @@ describe("The person's text in a chat on two pages", () => {
       await route.fulfill({ json });
     });
   };
+  const hearRecordings = (page: Page) =>
+    page.evaluate(
+      // The page tries a list that fails again, so nobody waits for its end here.
+      (conversationId) => void window.assistantV2DraftChanged({ type: "ai.recordings_changed", conversationId }).catch(() => undefined),
+      FIXTURE_OPEN_ID,
+    );
   /** The page hears that a recording of the person changed, and has read the new list. */
   const hearRecording = async (page: Page) => {
     const read = page.waitForResponse((answer) => answer.url().endsWith("/dictations") && answer.request().method() === "GET");
-    await page.evaluate(
-      (conversationId) => window.assistantV2DraftChanged({ type: "ai.recordings_changed", conversationId }),
-      FIXTURE_OPEN_ID,
-    );
+    await hearRecordings(page);
     await read;
     await settled(page);
   };
@@ -510,6 +515,33 @@ describe("The person's text in a chat on two pages", () => {
         await context.close();
       }
     }, 60_000);
+
+  test("a transcription that failed and a list that cannot be read show one failure after the other", async () => {
+    const draft: StoredDraft = { content: words("Bitte prüfe das Angebot."), revision: 1 };
+    const { context, page, errors } = await open(wide, CHAT, { draft, recording: true });
+    const failure = (text: string) => page.getByRole("alert").filter({ hasText: text });
+    const broken = { id: "d9", operationId: "other", status: "failed", disposition: "pending", text: null };
+    try {
+      await takeRecording(page, draft, { recordings: [broken] });
+      await hearRecording(page);
+      await failure("Die Transkription ist fehlgeschlagen.").waitFor();
+      await page.route("**/dictations", (route) => route.abort());
+      const lost = page.waitForEvent("requestfailed", (request) => request.url().endsWith("/dictations"));
+      await hearRecordings(page);
+      await lost;
+      await failure("Der Diktatstatus konnte nicht geladen werden.").waitFor();
+      // The page still works while the list cannot be read.
+      await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
+      await until(() => textOf(draft) === "Bitte prüfe das Angebot bis Freitag.");
+      await page.unroute("**/dictations");
+      await takeRecording(page, draft, { recordings: [broken] });
+      await hearRecording(page);
+      await failure("Die Transkription ist fehlgeschlagen.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a message for the queue waits for the recording that belongs to it", async () => {
     const draft: StoredDraft = { content: [], revision: 0 };
