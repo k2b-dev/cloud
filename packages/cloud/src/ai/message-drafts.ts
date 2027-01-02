@@ -148,6 +148,8 @@ export const returnIntoMessageDraft = async (
     authority: RequestAuthority;
     conversationId: string;
     content: readonly AiDraftContentPart[];
+    /** Paths of files in the chat that are others than the ones the text was written with, as only their content shows. */
+    changedFiles: ReadonlySet<string>;
     /** Why the joined text would break the bounds of one message, or null. */
     problem: (content: readonly AiDraftContentPart[]) => string | null;
   },
@@ -167,7 +169,8 @@ export const returnIntoMessageDraft = async (
     if (part.type === "upload") {
       if (!uploaded.has(part.id)) missingFiles.push(part.name);
       else if (!named.has(part.id)) returned.push(part);
-    } else if (part.type !== "file" || (await fileIsCurrent(tx, input.conversationId, part))) returned.push(part);
+    } else if (part.type !== "file" || (!input.changedFiles.has(part.path) && (await fileIsCurrent(tx, input.conversationId, part))))
+      returned.push(part);
     else missingFiles.push(isAlone(part.path) ? nameOf(part.path) : part.path);
   }
   const written = (parts: readonly AiDraftContentPart[]) => parts.some((part) => part.type === "text" && part.text);

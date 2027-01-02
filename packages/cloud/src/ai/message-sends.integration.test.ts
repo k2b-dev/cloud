@@ -372,6 +372,32 @@ suiteFor(
     expect(back.body).toMatchObject({ content: [...text("Compare"), kept], missingFiles: ["/a/note.txt", "plan.txt"] });
     expect((await stored()).content).toEqual([...text("Compare"), kept]);
   });
+  // A new file at the path of a deleted one starts at the first version again, so only its content tells the two apart.
+  test("a file that was deleted and written again with the same size stays out, and the next message does not carry it", async () => {
+    const write = async (path: string, content: string) => {
+      const written = await anna("PUT", "/files/content", { path, content });
+      expect(written.status).toBe(200);
+      const { mediaType, size, version } = written.body.file;
+      return { type: "file" as const, path, mediaType, size, version };
+    };
+    await busy();
+    const [receipt, plan] = [await write("/receipt.txt", "before"), await write("/plan.txt", "stays!")];
+    const waiting = await send({ content: [...text("Check it"), receipt, plan], queue: true });
+    expect(waiting.status).toBe(200);
+    for (const path of [receipt.path, plan.path]) expect((await anna("DELETE", `/files?path=${path}`)).status).toBe(200);
+    // Both are back under the same path, version, size and type, and only one of them is the file that was sent.
+    expect([await write("/receipt.txt", "after!"), await write("/plan.txt", "stays!")]).toEqual([receipt, plan]);
+
+    const back = await anna("POST", `/queue/${waiting.body.id}/take-back`);
+    expect(back).toMatchObject({ status: 200, body: { content: [...text("Check it"), plan], missingFiles: ["receipt.txt"] } });
+    expect((await stored()).content).toEqual([...text("Check it"), plan]);
+    await finishTurn();
+    const sent = await send({ draftRevision: back.body.draft.revision });
+    expect(sent.status).toBe(201);
+    const files = await sql<{ path: string; words: string }[]>`SELECT path, convert_from(bytes, 'UTF8') AS words FROM ai.turn_files
+      WHERE turn_id = (SELECT id FROM ai.turns WHERE conversation_id = ${chat.id}::uuid ORDER BY created_at DESC LIMIT 1)`;
+    expect([...files]).toEqual([{ path: "/plan.txt", words: "stays!" }]);
+  });
   test("a message that would not fit behind the newer text stays in the queue", async () => {
     await busy();
     const long = "word ".repeat(2_500).trim();

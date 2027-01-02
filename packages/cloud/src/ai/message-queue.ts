@@ -464,9 +464,22 @@ export const updateQueuedMessage = async (conversationId: string, id: string, ac
 };
 
 /**
+ * The paths of the files that the chat no longer has as the entry `id` carries them. A file that was deleted and added again
+ * starts at the first version, so the content has to match too. The caller has locked the chat.
+ */
+const changedQueuedFiles = async (tx: SQL, conversationId: string, id: string): Promise<Set<string>> => {
+  const rows = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
+    AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
+      AND file.path = copy.path AND file.version = copy.version
+      AND file.media_type = copy.media_type AND file.bytes = copy.bytes)`;
+  return new Set(rows.map((row) => row.path));
+};
+
+/**
  * Takes a waiting message back: it leaves the queue and stands behind the author's draft in the same transaction, so its
- * text is in one of the two places at any moment. What a program wrote for its person belongs to that person as well. Null
- * when the entry does not wait any more or somebody else wrote it.
+ * text is in one of the two places at any moment. The draft only names a file of the chat, and the copy of the message goes:
+ * a file that is another one by now stays out of the draft, and `missingFiles` names it. What a program wrote for its person
+ * belongs to that person as well. Null when the entry does not wait any more or somebody else wrote it.
  * Throws `AiMessageDraftError` for everybody who may not write in the chat.
  */
 export const takeBackQueuedMessage = async (input: {
@@ -485,9 +498,10 @@ export const takeBackQueuedMessage = async (input: {
     if (!row) return null;
     const content = readAiDraftContent(row.content);
     const owner = { conversationId: input.conversationId, userId: author };
+    const changedFiles = await changedQueuedFiles(tx, input.conversationId, input.id);
     const rescue = () => unqueueUploads(tx, owner, input.id, aiDraftUploads(content));
     if (!(await cancelQueuedMessage(tx, input.conversationId, input.id, rescue))) return null;
-    const returned = await returnIntoMessageDraft(tx, { ...input, content, problem: aiDraftContentProblem });
+    const returned = await returnIntoMessageDraft(tx, { ...input, content, changedFiles, problem: aiDraftContentProblem });
     if ("problem" in returned) throw new AiQueuedMessageTooLarge(returned.problem);
     return { draft: returned.draft, content: returned.returned, missingFiles: returned.missingFiles };
   });
