@@ -837,7 +837,8 @@ describe("own service accounts in the access dialog", () => {
     const { context, tab, dialog, errors } = await open(views[0]!, "?own=3");
     try {
       const field = dialog.getByRole("searchbox");
-      const foot = async () => (await tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox())!.y;
+      // the slot itself draws no box, its bar does
+      const foot = async () => (await tab.locator('[data-k2-part="Dialog"] [data-slot="foot"] > .k2-bar').boundingBox())!.y;
       // without the focus the dialog looks as it did
       await row(dialog, "Jonas Weber").waitFor();
       expect(await offer(dialog).count()).toBe(0);
