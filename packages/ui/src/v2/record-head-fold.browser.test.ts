@@ -11,8 +11,9 @@ import type { FoldFixtureProps } from "../../test/v2-record-head-fold.fixture";
 import { foldScript } from "./fold-prepaint";
 
 // A record's head with more deeds than fit beside its name (test/v2-record-head-fold.client.tsx): the name keeps up to
-// 280 px (150 px on the phone), and the deeds that have no room beside that fold into the head's "…", the last first, as
-// a bar's deeds do (bar-fold.ts). What of the name is longer is cut, and whole in its tooltip.
+// 280 px (180 px in a narrow pane, 150 px on the phone), and the deeds that have no room beside that fold into the
+// head's "…", the last first, as a bar's deeds do (bar-fold.ts). What of the name is longer is cut, and whole in its
+// tooltip.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // `HEAD_FOLD_SHOTS=<dir>` also saves pictures of the head
 const shots = process.env.HEAD_FOLD_SHOTS;
@@ -165,6 +166,7 @@ const room = async (page: Page, width: number) => {
 
 for (const [width, least] of [
   [700, 280],
+  [440, 180],
   [390, 150],
 ] as const)
   test(`${width} px of room: beside a long name the deeds fold into the head's "…", the last first, and the name keeps ${least} px`, async () => {
@@ -192,7 +194,7 @@ test("at every width the name is cut only once it has the room it keeps, and the
       await room(page, width);
       const { cut, folded, shown, width: name } = await row(page);
       const height = await page.locator(".k2-ohead").evaluate((head) => head.getBoundingClientRect().height);
-      if (height !== 56 || (cut && folded.length > 0 && shown.length > 1 && name < 279))
+      if (height !== 56 || (cut && folded.length > 0 && shown.length > 1 && name < (width < 560 ? 179 : 279)))
         wrong.push(`${width}: ${name}, ${shown.join(", ")}`);
     }
     expect(wrong).toEqual([]);

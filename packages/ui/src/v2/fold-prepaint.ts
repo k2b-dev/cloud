@@ -33,6 +33,18 @@ export function prepaint(
   // the height of what an app draws above the rows of its list, under which the heads of groups stand (virtual-list.tsx)
   for (const head of scope.querySelectorAll<HTMLElement>(".k2-virtual-head + .k2-virtual"))
     head.style.setProperty("--k2-virtual-head", `${head.previousElementSibling?.getBoundingClientRect().height ?? 0}px`);
+  // the phone rows of a table in an application's own scroll area: what stays at the top of the record's column does not
+  // stand in there, so the headings of their groups begin at the area's top, as `ownArea` says it live (table-room.ts)
+  for (const list of scope.querySelectorAll<HTMLElement>(".k2-scroll[data-head] .k2-table-phone[data-grouped]")) {
+    let area = list.parentElement;
+    while (
+      area &&
+      !area.matches(".k2-scroll, .k2-table-phone, .k2-table-scroll") &&
+      !/^(auto|scroll)$/.test(getComputedStyle(area).overflowY)
+    )
+      area = area.parentElement;
+    if (area && !area.matches(".k2-scroll, .k2-table-phone, .k2-table-scroll")) list.style.setProperty("--k2-table-offset", "0px");
+  }
   // A row's deed goes below its text where the name would get too little room (row-deed.ts), and until the row comes
   // alive a new width places it again. All rows are measured together.
   const acts = [...scope.querySelectorAll<HTMLElement>(".k2-row[data-action]:not([data-lines='1']):is([data-time], [data-beside])")].filter(

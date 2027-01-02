@@ -144,14 +144,15 @@ const Head = (props: Place) => {
 };
 
 const listHead = (kind: Place["list"]): JSX.Element => {
-  const end = (
+  // made only where a head shows it: the browser looks for every part that is made in what the server sent
+  const end = () => (
     <Button variant="primary" icon="plus">
       New
     </Button>
   );
   if (kind === "title" || kind === "filter" || kind === "filter-set" || kind === "status-row")
-    return <Bar start={<Text type="lead">Service requests</Text>} end={end} />;
-  if (kind === "tabs") return <Bar start={tabs(3, "Views")} end={end} />;
+    return <Bar start={<Text type="lead">Service requests</Text>} end={end()} />;
+  if (kind === "tabs") return <Bar start={tabs(3, "Views")} end={end()} />;
   if (kind === "title-tabs")
     return (
       <Bar
@@ -161,7 +162,7 @@ const listHead = (kind: Place["list"]): JSX.Element => {
             {tabs(3, "Views")}
           </>
         }
-        end={end}
+        end={end()}
       />
     );
   return undefined;

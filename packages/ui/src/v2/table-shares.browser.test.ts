@@ -335,11 +335,9 @@ test("a small table above the large one keeps its place and its height", async (
       await scrollTo(page, 700);
       const now = await place(page);
       const height = (box?: { top: number; bottom: number }) => box && box.bottom - box.top;
-      expect({ width, totals: height(now.totals), table: touch(now.search?.bottom, now.table) }).toEqual({
-        width,
-        totals: height(server.totals),
-        table: true,
-      });
+      expect({ width, totals: height(now.totals) }).toEqual({ width, totals: height(server.totals) });
+      // it scrolls away with the column, and the column head stays below what stays above it
+      expect({ width, ...(await top(page)) }).toEqual({ width, ...inView });
     });
 }, 30_000);
 

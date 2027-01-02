@@ -784,6 +784,8 @@ export default function MailReaderV2(props: {
   const phone = usePhone();
   // The list and the sidebar are resizable. Give the subject room in the actual reader column.
   const compact = () => phone() || (column() ?? Infinity) <= 610;
+  /** Too narrow for words in the head beside a subject: its deeds stand as symbols. */
+  const narrow = () => phone() || (column() ?? Infinity) <= 760;
   const wideActions = () => !phone() && (column() ?? 0) > 760;
   onMount(() => {
     const reader = thread;
@@ -1020,15 +1022,7 @@ export default function MailReaderV2(props: {
                   />
                 </Show>
               </Show>
-              <Button
-                variant={chat() ? "secondary" : "ghost"}
-                icon={chat() ? "layout-list" : "messages"}
-                label={chat() ? props.text.classicView : props.text.chatView}
-                onClick={() => setChat((value) => !value)}
-              />
-              <Show when={data().detailMessages.length > 1}>
-                <Button variant="ghost" icon="git-fork" label={props.text.history} onClick={showHistory} />
-              </Show>
+              {/* before the view and the history, which leave for "…" first */}
               <Show when={c().canWrite() && workStatus()}>
                 <Button
                   variant={compact() ? "ghost" : "secondary"}
@@ -1037,8 +1031,17 @@ export default function MailReaderV2(props: {
                   onClick={toggleDone}
                   disabled={c().completion.loading()}
                 >
-                  {compact() ? undefined : workStatus() === "done" ? props.text.reopen : props.text.done_}
+                  {narrow() ? undefined : workStatus() === "done" ? props.text.reopen : props.text.done_}
                 </Button>
+              </Show>
+              <Button
+                variant={chat() ? "secondary" : "ghost"}
+                icon={chat() ? "layout-list" : "messages"}
+                label={chat() ? props.text.classicView : props.text.chatView}
+                onClick={() => setChat((value) => !value)}
+              />
+              <Show when={data().detailMessages.length > 1}>
+                <Button variant="ghost" icon="git-fork" label={props.text.history} onClick={showHistory} />
               </Show>
               <Show when={!compact()}>
                 <Menu

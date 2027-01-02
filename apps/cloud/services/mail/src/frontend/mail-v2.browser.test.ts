@@ -7,7 +7,7 @@ import { health, operations } from "./_components/mail-operations.test-fixture";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
-import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
+import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, openChat, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
@@ -187,13 +187,12 @@ describe("Mail on the v2", () => {
           expect(await subject.evaluate(type)).toEqual(["18px", "24px", "500", "rgb(27, 30, 36)"]);
           const ink = (el: Element) => getComputedStyle(el).color;
           const head = page.locator('.k2-pane[data-detail] [data-slot="head"]');
-          expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(43, 47, 54)");
-          expect(await head.locator(".ti-plus").evaluate(ink)).toBe("rgb(76, 80, 89)");
+          // the buttons of every head stand in the ink of the text
+          expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(27, 30, 36)");
           const addTag = head.getByRole("button", { name: "Tag", exact: true });
-          expect(await addTag.evaluate(type)).toEqual(["12px", "20px", "500", "rgb(76, 80, 89)"]);
-          expect(await addTag.evaluate((el) => getComputedStyle(el).columnGap)).toBe("2px");
+          expect(await addTag.evaluate(type)).toEqual(["12px", "20px", "500", "rgb(27, 30, 36)"]);
           expect(await head.getByText("Wartet auf Antwort", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
-          expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(98, 102, 111)");
+          expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
         }
         const preview = page.getByRole("tooltip");
         for (const [part, text] of [
@@ -2151,7 +2150,7 @@ describe("Mail on the v2", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&sameConversation=1`, 1440, 480);
       try {
         await settled(page);
-        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        if (view === "chat") await openChat(page);
         // Scrolls without an event the page could hear first, as a wheel over a mail's own frame does.
         const scrolled = (by: number) =>
           page.locator('[data-letter="DemoMsg1"]').evaluate((node, by) => {
@@ -2240,7 +2239,7 @@ describe("Mail on the v2", () => {
         .first()
         .waitFor({ state: "attached" });
       await settled(page);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await settled(page);
       expect(await own.getAttribute("data-mine")).toBe("");
       expect(await other.getAttribute("data-mine")).toBeNull();

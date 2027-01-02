@@ -6,7 +6,7 @@ import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
-import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
+import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, openChat, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
 
 // The suite loads its server after an await, so a test that loads a component of its own waits for the compiler here.
 await import("./mail-v2.browser-server");
@@ -848,7 +848,7 @@ describe("Mail on the v2", () => {
       const page = await open(MAIL_V2_PATH + "?conversation=Demo01");
       try {
         await answerReplyApi(page);
-        if (chat) await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        if (chat) await openChat(page);
         await startReply(page);
         const editor = page.locator(".mail-write .cm-content").first();
         await editor.click();
@@ -923,16 +923,8 @@ describe("Mail on the v2", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&branch=1`, width);
       try {
         const api = await answerReplyApi(page);
-        // where the head has no room for it, the change of the view stands in "…"
-        const chat = page.getByRole("button", { name: "Chatansicht", exact: true }).first();
         await settled(page);
-        const inHead = await chat.isVisible();
-        if (inHead) await chat.click();
-        else {
-          const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
-          await head.getByRole("button", { name: "Weitere Aktionen" }).click();
-          await page.getByRole("menuitem", { name: "Chatansicht", exact: true }).click();
-        }
+        await openChat(page);
         const room = page.locator(".mail-write");
         const editor = room.locator("[contenteditable=true]").first();
         const fields = room.locator(".mail-addresses");
@@ -946,7 +938,8 @@ describe("Mail on the v2", () => {
         await settled(page);
         // The active chat view is tinted both beside the subject and in the phone's Back row.
         const toggle = page.getByRole("button", { name: "Klassische Ansicht", exact: true }).first();
-        if (inHead) expect(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+        if (await toggle.isVisible())
+          expect(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
         const outer = (await frame.boundingBox())!;
         // V23 at the 844px and 900px viewport heights in this test.
         expect(Math.round(outer.height)).toBe(width < 1024 ? 147 : 149);
@@ -1059,7 +1052,7 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       await answerReplyApi(page);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       const room = page.locator(".mail-write");
       const editor = room.locator("[contenteditable=true]").first();
       await editor.click();
@@ -1092,7 +1085,7 @@ describe("Mail on the v2", () => {
       );
       const preview = page.locator(".att .file img");
       expect(await preview.count()).toBe(0);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await preview.waitFor({ timeout: 6000 });
       await preview.evaluate((img: HTMLImageElement) => img.decode());
       await preview.waitFor({ state: "visible" });
@@ -1122,7 +1115,7 @@ describe("Mail on the v2", () => {
       const order = () => letters.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-letter")));
       expect(await order()).toEqual(["DemoMsg3", "DemoMsg2", "DemoMsg1"]);
       expect(await letters.locator(".mail-reference").count()).toBe(2);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       expect(await order()).toEqual(["DemoMsg1", "DemoMsg2", "DemoMsg3"]);
       expect(await letters.locator(".mail-reference").count()).toBe(1);
       expect(await page.locator(".msg[data-mine]").getAttribute("data-letter")).toBe("DemoMsg2");
@@ -1195,7 +1188,7 @@ describe("Mail on the v2", () => {
           .first()
           .evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await body.getByText("Ihre Lieferung").waitFor();
       expect(await body.getByRole("cell", { name: /Eiche Natur/ }).count()).toBe(1);
       expect(await latest.locator(".body table").count()).toBe(0);
@@ -1600,7 +1593,7 @@ describe("Mail on the v2", () => {
         await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
         await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
         await waitForMailV2(page);
-        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        if (view === "chat") await openChat(page);
         else await startReply(page);
         const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
         await ways.nth(2).waitFor();
@@ -1639,7 +1632,7 @@ describe("Mail on the v2", () => {
         await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
         await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
         await waitForMailV2(page);
-        await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        await openChat(page);
         await page.locator('.reply [data-mail-reply-box="pending"]').waitFor();
         await page.locator(".mail-chat-method > button").nth(2).waitFor();
         await settled(page);
@@ -1681,7 +1674,7 @@ describe("Mail on the v2", () => {
         for (const view of ["mail", "chat"]) {
           await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
           await waitForMailV2(page);
-          if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+          if (view === "chat") await openChat(page);
           else await startReply(page);
           const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
           await ways.nth(2).waitFor();
@@ -1701,7 +1694,7 @@ describe("Mail on the v2", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`, 390);
     try {
       await answerReplyApi(page);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await page.locator(".mail-chat-method > button").nth(1).click();
       const frame = page.locator('.mail-reply-box-frame[data-mode="note"]');
       const saved = page.locator(".note[data-mine]").first();

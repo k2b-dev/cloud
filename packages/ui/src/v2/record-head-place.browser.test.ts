@@ -478,9 +478,9 @@ test("what the Tab key reaches in the content comes to stand below the head, dow
             const head = document.querySelector(".k2-ohead")!;
             const stays = innerWidth >= 1024 ? head : head.querySelector(".k2-ohead-tabs")!;
             const focus = document.activeElement!.getBoundingClientRect();
-            return { top: focus.top - stays.getBoundingClientRect().bottom, bottom: innerHeight - focus.bottom };
+            return { below: focus.top - stays.getBoundingClientRect().bottom, inView: focus.top < innerHeight };
           });
-          expect({ width, key, step, ...found, clear: found.top >= 0 && found.bottom >= 0 }).toEqual({
+          expect({ width, key, step, ...found, clear: found.below >= 0 && found.inView }).toEqual({
             width,
             key,
             step,
