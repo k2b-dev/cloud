@@ -95,7 +95,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     expect(result.state.detail.head.noteAuthors).toEqual(authors);
     expect(authorsRead).toHaveBeenCalledWith({ noteId });
     expect(result.state.detail.head.outgoing).toEqual([linked]);
-    expect(result.state.detail.tags).toEqual(["cold-chain"]);
+    expect(result.state.detail.head.tags).toEqual(["cold-chain"]);
     expect(result.state.firstView).toEqual(firstView);
     // Outgoing links follow the backlinks' access rule, including the admin bypass.
     expect(outgoing).toHaveBeenCalledWith({

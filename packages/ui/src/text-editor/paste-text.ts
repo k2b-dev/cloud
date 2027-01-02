@@ -137,11 +137,29 @@ export const pasteText = (
   return true;
 };
 
+/** Where a paste that waited goes now. It moves along with every change in the text. */
+const pasteTarget = ({ selection, since }: PendingPaste) => {
+  /** False when somebody replaced the selected text, or the person selected something else. */
+  let valid = true;
+  let edited = false;
+  for (const tr of since.flatMap((update) => update.transactions))
+    if (tr.docChanged) {
+      const { ranges } = selection;
+      tr.changes.iterChangedRanges((from, to) => {
+        if (ranges.some((range) => from < range.to && to > range.from)) valid = false;
+      });
+      selection = selection.map(tr.changes, -1);
+      edited = true;
+    } else if (tr.selection && !tr.state.selection.eq(selection)) valid = false;
+  return { selection, valid, edited };
+};
+
 /** Brings in a paste that waited for this part, where it was meant to go. After a newer step of the person they get it back. */
 export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelection?: (view: EditorView) => void): void => {
   // Publish a native cell selection before deciding if a newer gesture took over.
   if (view.dom.isConnected) syncSelection?.(view);
-  const { target, text, shown, focused, range, clipboard } = queued;
+  const { target, text, shown, focused, range, clipboard, since } = queued;
+  const { selection, valid, edited } = pasteTarget(queued);
   const current = view.dom.ownerDocument.getSelection();
   const currentRange = current?.rangeCount ? current.getRangeAt(0) : null;
   const sameRange =
@@ -152,10 +170,10 @@ export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelectio
       range.startOffset === currentRange.startOffset &&
       range.endOffset === currentRange.endOffset);
   if (
-    !queued.valid ||
+    !valid ||
     view.state.readOnly ||
     view.dom.ownerDocument.activeElement !== focused ||
-    (!queued.edited && !sameRange) ||
+    (!edited && !sameRange) ||
     !(target instanceof HTMLElement) ||
     !target.isConnected
   )
@@ -167,9 +185,9 @@ export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelectio
   if (cells && !mayWrite(view, field.parentElement?.textContent ?? undefined, [shown || ""])) return queued.recover();
   // Both prose and table cells follow an explicit mapped source selection.
   // Keep later typing's caret by mapping it through the replay transaction.
-  if (!view.state.selection.eq(queued.selection)) queued.restore = view.state.selection;
-  queued.replaying = true;
-  if (queued.edited) view.dispatch({ selection: queued.selection });
+  const caret = view.state.selection;
+  const before = since.length;
+  if (edited) view.dispatch({ selection });
   target.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
-  if (queued.restore) view.dispatch({ selection: queued.restore });
+  if (!caret.eq(selection)) view.dispatch({ selection: since.slice(before).reduce((place, { changes }) => place.map(changes, 1), caret) });
 };

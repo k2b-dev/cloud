@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { CONTENTS_FROM, headHeadings, headState, keepKeys, noteHeadHtml, withNoteHead } from "./note-head";
 import { noteHeadOf } from "./note-head.fixture";
 
-const options = { now: "2026-11-20T12:00:00.000Z", timeZone: "Europe/Berlin", locale: "en" };
+const options = { now: "2026-11-20T12:00:00.000Z", timeZone: "Europe/Berlin", locale: "en", notebookId: "book01" };
 const ada = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
 const file = {
   id: "File01",
