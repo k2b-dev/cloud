@@ -137,9 +137,16 @@ const settle = () => {
   holds = arrived;
 };
 const land = ({ update, receipt, entry }: Arrival) => (receipt ? receipt() : update && receive(update, entry));
+/** What is on its way to this editor, in the order of the stream. Nothing in it overtakes what was there before. */
+const coming: Arrival[] = [];
+const landAll = (count = coming.length) => coming.splice(0, count).forEach(land);
+const come = (arrival: Arrival) => {
+  coming.push(arrival);
+  later(() => landAll(coming.indexOf(arrival) + 1));
+};
 const arrive = (arrival: Arrival, text = false) => {
   if (held && (!text || holdsText)) held.push(arrival);
-  else later(() => land(arrival));
+  else come(arrival);
 };
 const serverSession = crypto.randomUUID();
 
@@ -182,7 +189,7 @@ doc.on("update", (update: Uint8Array, origin: unknown) => {
   // The echo comes in the order of the server, so never before what the server did earlier.
   const echo = () => {
     if (held?.length) held.push({ receipt: confirm });
-    else later(confirm);
+    else come({ receipt: confirm });
   };
   later(() =>
     atServer(() => {
@@ -207,7 +214,7 @@ peer.on("update", (update: Uint8Array, origin: unknown) => {
     if (base !== entries) return cross(update, base, (followed) => arrive({ update: followed, entry: entries }));
     Y.applyUpdate(server, update, "remote");
     if (held && holdsText) arrive({ update }, true);
-    else later(() => receive(update));
+    else come({ update });
   });
 });
 
@@ -602,10 +609,9 @@ function Harness() {
         const updates = arriving.flatMap(({ update }) => update ?? []);
         // An own action ends with its own receipt.
         const together = once && updates.length && arriving.every(({ update, receipt }) => !update || !receipt);
-        // The stream keeps its order: letters of the second person that are still on their way arrive before these.
-        const bring = (arrival: Arrival) => later(() => land(arrival));
-        if (together) bring({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
-        for (const arrival of arriving) if (!together || arrival.receipt) bring(arrival);
+        landAll();
+        if (together) land({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
+        for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
       },
       delay(ms, response = ms) {
         latency = ms;
