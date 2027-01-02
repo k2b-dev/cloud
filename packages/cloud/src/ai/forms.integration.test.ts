@@ -12,7 +12,7 @@ import { accounts } from "../services/accounts";
 import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { prepareAgents } from "./agents/agents.test-fixture";
-import { addChat } from "./agents/chat-access.test-fixture";
+import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
 import { AI_WEBSITE_APPROVAL_TOOL, rememberAiToolApproval } from "./approvals";
 import * as execution from "./capability-execution";
 import { AiTurnExecutor } from "./executor";
@@ -23,6 +23,7 @@ import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { publicAiStoredMessages } from "./public-projection";
 import { aiConversations } from "./store";
+import type { AiChatAsker } from "./types";
 
 const suite = databaseSuite();
 /** `personal`: the person writes in the Assistant chat from a signed-in session. `addOther` prepares another chat than their own. */
@@ -74,10 +75,14 @@ const fixture = async (action = false, fixedInput = true, personal = false, addO
     return source;
   };
   const source = await createSource();
-  const submit = (values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) }, catalog = formCatalog) =>
+  const submit = (
+    values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) },
+    catalog = formCatalog,
+    asker: AiChatAsker = { storedPersonId: user.id },
+  ) =>
     aiConversations.submitChatTurn({
       conversationId: conversation.id,
-      asker: { storedPersonId: user.id },
+      asker,
       modelId: "mock",
       runConfig: config,
       userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
@@ -574,7 +579,7 @@ suite("what may run without a card, in each kind of chat", () => {
       };
       try {
         await aiConversations.loadTools({ conversationId: f.conversation.id, names: ["art.save"] });
-        const { turn } = form ? await f.submit() : await say(f);
+        const { turn } = form ? await f.submit(undefined, undefined, await inBrowser(f.user.id)) : await say(f);
         const target = { conversationId: f.conversation.id, turnId: turn.id };
         expect(await run(turn.id, "queue")).toBe(asks ? "waiting_for_action" : "completed");
         expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
