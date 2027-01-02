@@ -58,13 +58,11 @@ class HorizontalRule extends RegExp {
 
 /** Reads a quote line by line, with the same result as the rule of `marked`. */
 class QuoteRule extends RegExp {
-  private readonly first: RegExp;
-  private readonly next: RegExp;
-  constructor({ source }: RegExp) {
+  constructor(
+    private readonly first: RegExp,
+    private readonly next: RegExp,
+  ) {
     super("");
-    const end = source.indexOf(")(?: {0,3}> ?");
-    this.first = new RegExp(source.slice(2, end), "y");
-    this.next = new RegExp(source.slice(end + 4, -2), "y");
   }
   override exec(source: string): RegExpExecArray | null {
     let line = this.first;
@@ -79,11 +77,23 @@ class QuoteRule extends RegExp {
   }
 }
 
+/** A renderer with another version of `marked` keeps the rule of that version. */
+const quoteRule = (rule: RegExp): RegExp => {
+  const [, first, next] = /^\^\((.+?)\)\(\?:( \{0,3\}> \?.+)\)\*$/.exec(rule.source) ?? [];
+  if (!first || !next) return rule;
+  try {
+    return new QuoteRule(new RegExp(first, "y"), new RegExp(next, "y"));
+  } catch {
+    return rule;
+  }
+};
+const horizontalRule = (rule: RegExp): RegExp => new HorizontalRule(rule);
+
 const nestedBlockMarker = new Signs(/ {0,3}(?:(?:[*+-]|\d{1,9}[.)])(?: |$)|> ?)/y, ruleStart);
 const nestedContainerMarkers = new Signs(/ {0,3}(?:(?:[*+-]|\d{1,9}[.)])[ \t]+|>[ \t]?)/y);
 const ownRules = new Map<RegExp, RegExp>();
-const ownRule = (rule: RegExp, Own: new (rule: RegExp) => RegExp): RegExp => {
-  const own = ownRules.get(rule) ?? new Own(rule);
+const ownRule = (rule: RegExp, create: (rule: RegExp) => RegExp): RegExp => {
+  const own = ownRules.get(rule) ?? create(rule);
   ownRules.set(rule, own);
   return own;
 };
@@ -112,15 +122,18 @@ export const readQuote = (tokenizer: Tokenizer, source: string): Tokens.Blockquo
   return quote;
 };
 
+const { rules: ours } = new Lexer({ gfm: true }).options.tokenizer!;
+
 /** Our own rule for the signs of lists and quotes reads the same text as the one in the new version. */
 export const withSigns = (rules: Tokenizer["rules"]): Tokenizer["rules"] => {
-  const { block, other } = rules;
+  const { block, inline, other } = rules;
   if (other.nestedBlockMarker === nestedBlockMarker) return rules;
-  const hrRegex = (indent: number): RegExp => ownRule(other.hrRegex(indent), HorizontalRule);
+  const hrRegex = (indent: number): RegExp => ownRule(other.hrRegex(indent), horizontalRule);
   return {
     ...rules,
-    block: { ...block, blockquote: ownRule(block.blockquote, QuoteRule), hr: ownRule(block.hr, HorizontalRule) },
-    other: { ...other, nestedBlockMarker, nestedContainerMarkers, hrRegex },
+    block: { ...ours.block, ...block, blockquote: ownRule(block.blockquote, quoteRule), hr: ownRule(block.hr, horizontalRule) },
+    inline: { ...ours.inline, ...inline },
+    other: { ...ours.other, ...other, nestedBlockMarker, nestedContainerMarkers, hrRegex },
   };
 };
 

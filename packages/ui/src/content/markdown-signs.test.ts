@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Lexer, Marked } from "marked";
+import { Lexer, Marked, Tokenizer } from "marked";
 import { markdownInfoBlocks } from "./markdown-info-blocks";
 import { markdownTokenizer, withSigns } from "./markdown-signs";
 
@@ -53,6 +53,72 @@ test("our own rule for a quote reads the same lines as marked", () => {
       expect(own.exec(text)?.[0], JSON.stringify(text)).toBe(block.blockquote.exec(text)?.[0]);
     }
     expect(own.exec("a\n> b")).toBeNull();
+  }
+});
+
+test("our own rule for a quote is in use with our version of marked", () => {
+  const { gfm, normal, pedantic } = Lexer.rules.block;
+  const { rules } = new Lexer().options.tokenizer!;
+  for (const block of [gfm, normal, pedantic]) {
+    expect(withSigns({ ...rules, block }).block.blockquote).not.toBe(block.blockquote);
+  }
+});
+
+test("a renderer with another version of marked keeps the rule of that version", () => {
+  const others = {
+    "marked 18.1.3":
+      /^( {0,3}> ?(?:(?![ \t]*(?:\n|$))(([^\n]+(?:\n(?! {0,3}((?:-[\t ]*){3,}|(?:_[ \t]*){3,}|(?:\*[ \t]*){3,})(?:\n+|$)| {0,3}#{1,6}(?:\s|$)| {0,3}>| {0,3}(?:`{3,}(?=[^`\n]*(?:\n|$))|~~~)[^\n]*(?:\n|$)| {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|\n|$)| {0,3}(?:<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?: +|\n|\/?>)|<(?:(?:script|pre|style|textarea)(?:[\s>]|$)|!--)|<\?|<![A-Za-z]|<!\[CDATA\[)|[ \t]+\n)[^\n]+)*))|[^\n]*)(?:\n|$))+/,
+    "another form": /^(?: {0,3}>[^\n]*(?:\n|$))+/,
+    "a third part": /^( {0,3}> ?[^\n]*(?:\n|$))(?: {0,3}> ?[^\n]*(?:\n|$))?(?: {0,3}> ?[^\n]*(?:\n|$))*/,
+    "another end": /^( {0,3}> ?[^\n]*(?:\n|$))(?: {0,3}> ?[^\n]*(?:\n|$))+|^ {0,3}>[^\n]*(?:\n|$)/,
+  };
+  for (const [name, blockquote] of Object.entries(others)) {
+    const ofVersion = (tokenizer: Tokenizer): Tokenizer =>
+      new Proxy(tokenizer, {
+        set: (target, key, value) =>
+          Reflect.set(target, key, key === "rules" ? { ...value, block: { ...value.block, blockquote } } : value, target),
+      });
+    const readers = [
+      new Marked({ gfm: true }).setOptions({ tokenizer: ofVersion(new Tokenizer()) }).use(markdownInfoBlocks({ locale: "en" })),
+      new Marked({ gfm: true }).setOptions({ tokenizer: ofVersion(markdownTokenizer()) }),
+    ];
+    for (const reader of readers) {
+      expect(reader.parse("word"), name).toBe("<p>word</p>\n");
+      expect(reader.parse("> a\n> b\n\nword"), name).toBe("<blockquote>\n<p>a\nb</p>\n</blockquote>\n<p>word</p>\n");
+      expect(reader.defaults.tokenizer!.rules.block.blockquote, name).toBe(blockquote);
+    }
+  }
+});
+
+test("a renderer with another version of marked reads a text, a list and a quote", () => {
+  const { rules } = new Lexer({ gfm: true }).options.tokenizer!;
+  const names = (value: Tokenizer["rules"]) => [value, value.block, value.inline, value.other].map((part) => Object.keys(part).sort());
+  const own = withSigns(rules);
+  expect(names(own)).toEqual(names(rules));
+  const { textIndentedContinuation, tableHeader, tableContent, listSetextUnderline, tableDelimiterRow, ...other } = rules.other;
+  const { lheadingAfterDef, ...block } = rules.block;
+  const older = { ...rules, block, other } as Tokenizer["rules"];
+  const added = withSigns(older);
+  expect(names(added)).toEqual(names(rules));
+  for (const part of ["block", "inline", "other"] as const) {
+    const theirs: Record<string, unknown> = older[part];
+    const changed = Object.entries(added[part]).filter(([name, rule]) => name in theirs && theirs[name] !== rule);
+    const expected = { block: ["blockquote", "hr"], inline: [], other: ["hrRegex", "nestedBlockMarker", "nestedContainerMarkers"] };
+    expect(changed.map(([name]) => name).sort()).toEqual(expected[part]);
+  }
+  const ofVersion = (tokenizer: Tokenizer): Tokenizer =>
+    new Proxy(tokenizer, {
+      set: (target, key, value) => Reflect.set(target, key, key === "rules" && value.block === rules.block ? older : value, target),
+    });
+  const readers = [
+    new Marked({ gfm: true }).setOptions({ tokenizer: ofVersion(new Tokenizer()) }).use(markdownInfoBlocks({ locale: "en" })),
+    new Marked({ gfm: true }).setOptions({ tokenizer: ofVersion(markdownTokenizer()) }),
+  ];
+  for (const reader of readers) {
+    expect(reader.parse("a\nb\n\n- c\n- d\n\n> e\n> f")).toBe(
+      "<p>a\nb</p>\n<ul>\n<li>c</li>\n<li>d</li>\n</ul>\n<blockquote>\n<p>e\nf</p>\n</blockquote>\n",
+    );
+    expect(() => reader.parse("> - a\n--")).not.toThrow();
   }
 });
 
