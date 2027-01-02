@@ -112,6 +112,12 @@ databaseSuite()("the mandate of an agent", () => {
     if (values === "not expired") return db`UPDATE auth.users SET account_expires = NULL WHERE id = ${id}::uuid`;
     return db`UPDATE auth.users SET status = ${values} WHERE id = ${id}::uuid`;
   };
+  /** As an installation has its agents from before the mandates. */
+  const takeMandates = () =>
+    sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
+      await tx`DELETE FROM auth.mandates WHERE workload_type = 'agent'`;
+    });
   const removePerson = async (id: string) => {
     const removed = await localUsers.remove({ id, actor: { userId: crypto.randomUUID(), uid: "example-admin" } });
     return removed.ok ? "ok" : `${removed.status} ${removed.error}`;
@@ -299,12 +305,6 @@ databaseSuite()("the mandate of an agent", () => {
   }, 30_000);
 
   describe("of an agent from before", () => {
-    /** As an installation has its agents from before the mandates. */
-    const takeMandates = () =>
-      sql.begin(async (tx) => {
-        await tx`SELECT set_config('cloud.agent_mandates', 'written', true)`;
-        await tx`DELETE FROM auth.mandates WHERE workload_type = 'agent'`;
-      });
     const rows = async () =>
       (await sql`SELECT mandate.*, mandate.xmin::text AS written FROM auth.mandates mandate ORDER BY id`).map((row: object) => ({
         ...row,
@@ -891,6 +891,44 @@ databaseSuite()("the mandate of an agent", () => {
       expect(await stateOf(agent)).toBe("paused 2");
       await resumeAgentMandates(anna);
       expect(await stateOf(agent)).toBe("active 3");
+    });
+
+    test("a person who expires while the mandate is written stops neither the start of Core nor the others", async () => {
+      /** The time of the person runs out after the decision that the mandate is active, and before the check of an active one. */
+      const expiresMeanwhile = async (person: string, write: () => Promise<unknown>) => {
+        await sql
+          .unsafe(`CREATE FUNCTION public.example_expiry() RETURNS trigger AS $$ BEGIN
+              UPDATE auth.users SET account_expires = clock_timestamp() WHERE id = NEW.created_by_user_id; RETURN NEW; END $$ LANGUAGE plpgsql;
+            CREATE TRIGGER example_expiry BEFORE INSERT OR UPDATE ON auth.mandates FOR EACH ROW
+              WHEN (NEW.created_by_user_id = '${person}' AND NEW.state = 'active') EXECUTE FUNCTION public.example_expiry()`)
+          .simple();
+        try {
+          await write();
+        } finally {
+          await sql.unsafe("DROP TRIGGER example_expiry ON auth.mandates; DROP FUNCTION public.example_expiry()").simple();
+        }
+        expect(await sql`SELECT 1 FROM auth.users WHERE id = ${person}::uuid AND account_expires <= now()`).toHaveLength(1);
+      };
+      const people = async () => [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()] as const;
+      const expectStates = async (group: readonly string[], states: string[]) =>
+        expect(await Promise.all(group.map(async (person) => stateOf((await agentsOf(person))[0]!)))).toEqual(states);
+
+      const before = await people();
+      for (const person of before) await agents.addPersonal(person);
+      await takeMandates();
+      await expiresMeanwhile(before[1], () => migrateCloudAgents());
+      const added = await people();
+      await expiresMeanwhile(added[1], () => sql.begin((tx) => giveDefaultAgents(tx, added)));
+      for (const group of [before, added]) {
+        // As if the time had run out right after it: more time pauses the mandate, and only the person brings it back.
+        await expectStates(group, ["active 1", "active 1", "active 1"]);
+        await setPerson(group[1], "not expired");
+        await expectStates(group, ["active 1", "paused 2", "active 1"]);
+      }
+      await expiresMeanwhile(added[1], () => resumeAgentMandates(added[1]));
+      await expectStates(added, ["active 1", "active 3", "active 1"]);
+      await setPerson(added[1], "not expired");
+      await expectStates(added, ["active 1", "paused 4", "active 1"]);
     });
 
     test("a lock or a disabled account at the moment of the opening wins, whoever comes first", async () => {

@@ -51,8 +51,9 @@ const createFunctions = (db: SQL) =>
       PERFORM set_config('cloud.agent_mandates', 'written', true);
       INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, state, created_by_user_id)
       SELECT 'service_account', agent.account_id, 'core', '${AGENT_MANDATE_WORKLOAD_TYPE}', agent.short_id, NULL,
+        -- The same time as in the trigger that checks an active one. Otherwise one person who expires in between stops all.
         CASE WHEN agent.owner_user_id IS NULL OR (account.status = 'active' AND person.status = 'active'
-          AND (person.account_expires IS NULL OR person.account_expires > clock_timestamp())) THEN 'active' ELSE 'paused' END,
+          AND (person.account_expires IS NULL OR person.account_expires > now())) THEN 'active' ELSE 'paused' END,
         COALESCE(agent.owner_user_id, account.created_by)
       FROM ai.agents agent JOIN auth.service_accounts account ON account.id = agent.account_id
       LEFT JOIN auth.users person ON person.id = agent.owner_user_id
