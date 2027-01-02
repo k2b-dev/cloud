@@ -396,6 +396,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     ];
     // Each host keeps what it started, as a run that goes on after its call has answered.
     const hosts: { person: () => string | null; closed: boolean }[] = [];
+    let end = { begun: () => {}, done: Promise.resolve() };
     const host = createAgentHost({
       createHost: ({ current }) => {
         const entry = {
@@ -410,6 +411,8 @@ databaseSuite()("Assistant chat runner persistence", () => {
           execute: async () => ({ status: "running" }),
           health: async () => {},
           close: async () => {
+            end.begun();
+            await end.done;
             entry.closed = true;
           },
         };
@@ -430,6 +433,23 @@ databaseSuite()("Assistant chat runner persistence", () => {
         [owner.user.id, true],
         [stranger.user.id, false],
       ]);
+      // The owner waits for the end of that code, and stops the answer meanwhile. The other person starts code again.
+      const [begun, done] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      end = { begun: begun.resolve, done: done.promise };
+      const late = runAs(owner).then(
+        () => "started",
+        (error: Error) => error.message,
+      );
+      await begun.promise;
+      const again = [
+        [owner.user.id, true],
+        [stranger.user.id, false],
+        [stranger.user.id, false],
+      ];
+      expect(await runAs(stranger)).toEqual(again);
+      done.resolve();
+      expect(await late).toContain("no longer");
+      expect(hosts.map(({ person, closed }) => [person(), closed])).toEqual(again.with(1, [stranger.user.id, true]));
     } finally {
       await host.close();
       for (const spy of spies) spy.mockRestore();

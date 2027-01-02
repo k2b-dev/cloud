@@ -12,14 +12,13 @@ import {
   parseCodeToolInput,
 } from "@k2b/cloud/ai";
 import type { AiFrontendToolHandler } from "@k2b/cloud/ai/solid";
-import { userFromActor } from "@k2b/cloud/server";
 import { z } from "zod";
 import { codeApprovalMessage } from "./code-approval-message";
 import type { CodeToolContext } from "./context";
 import { LIMITS } from "./contracts";
 import { hostFetch } from "./host-fetch";
 import { httpService } from "./http-service";
-import { asker } from "./identity";
+import { asker, user as personOf } from "./identity";
 import { createRunnerCodeHost } from "./runner-code-host";
 export const AgentHostRequest = z
   .object({
@@ -103,13 +102,17 @@ export function createAgentHost(
   async function createSession(context: CodeToolContext, turnId: string): Promise<Session> {
     if (context.actor.kind !== "user") throw new Error("User required");
     if (!context.conversationId) throw new Error("Conversation required");
-    await authorizeCodeExecution(context.conversationId, turnId, asker(context));
     const key = context.conversationId;
+    await authorizeCodeExecution(key, turnId, asker(context));
+    let existing = sessions.get(key);
     // Code of an earlier turn can still run in the host of the chat, and asks with the rights of whoever holds the host. In a shared
-    // chat the next person never takes it over: it ends, and their code gets a host of its own.
-    const earlier = sessions.get(key);
-    if (earlier && userFromActor(earlier.context.actor)?.id !== context.actor.user.id) await closeSession(earlier);
-    const existing = sessions.get(key);
+    // chat the next person never takes it over: it ends, and their code gets a host of its own. It can end slowly. By then the
+    // turn here may be over and the other person may have started code again, so both questions come again.
+    while (existing && personOf(existing.context).id !== context.actor.user.id) {
+      await closeSession(existing);
+      await authorizeCodeExecution(key, turnId, asker(context));
+      existing = sessions.get(key);
+    }
     if (existing) {
       existing.turnId = turnId;
       existing.context = context;
