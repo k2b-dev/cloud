@@ -236,7 +236,7 @@ const managesOnlyOwnObject = () =>
  * The one answer for every account that this caller cannot add, whatever the reason. It must not tell an account that does
  * not exist from a disabled one or from the account of another person.
  */
-const accountNotAvailable = () =>
+export const accountNotAvailable = () =>
   fail({
     code: "ACCOUNT_NOT_AVAILABLE",
     status: 403,

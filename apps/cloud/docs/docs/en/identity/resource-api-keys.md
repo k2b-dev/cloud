@@ -242,7 +242,14 @@ the key or the agent is gone, so a program must not be able to hand it out. A pe
 can see the object but not manage it gets `403`. Everyone who cannot see it gets the same
 `404` as for an object that does not exist, whatever account they name.
 
-What an account can get depends on what it is:
+**Nobody learns anything about the account of another person here.** Every request for it
+gets `403` with the code `ACCOUNT_NOT_AVAILABLE`. An unknown ID and an account that has
+ended get exactly the same answer. Your application does nothing for this. There is one
+exception: while the account of another person has a level at the object, `DELETE` takes it
+away, because everyone who manages the object sees that entry anyway. The next `DELETE`
+gets `403` again.
+
+What every other account can get depends on what it is:
 
 | Account | Answer to `PUT` |
 | --- | --- |
@@ -250,10 +257,9 @@ What an account can get depends on what it is:
 | Of another object | Every level except `admin` (`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`) |
 | Managed by Cloud or an application, such as an account of Code | Every level except `admin` (`SERVICE_ACCOUNT_CANNOT_MANAGE`). The message names the levels that are left. If the type offers only `admin`, the account cannot get access |
 | Of this object | Refused (`SERVICE_ACCOUNT_OF_THIS_OBJECT`). Use the routes for the accounts of the object |
-| With all rights of its person, such as a personal API key | Refused (`SERVICE_ACCOUNT_USES_OWNER_RIGHTS`), because it needs no access of its own |
-| Of a person, with rights of its own | Refused while it has no access to the object, because an application cannot share with such an account through `grants` yet. If it has access already, for example from the access dialog of your application, its level changes. It never gets `admin` |
-| Disabled, waiting for its application, ended, or its object has ended | Refused (`SERVICE_ACCOUNT_NOT_ACTIVE`, `SERVICE_ACCOUNT_WAITING`, `SERVICE_ACCOUNT_ENDED`, `SERVICE_ACCOUNT_OBJECT_ENDED`) |
-| Unknown ID | `404` |
+| Of the person who asks, with all their rights, such as a personal API key | Refused (`SERVICE_ACCOUNT_USES_OWNER_RIGHTS`), because it needs no access of its own |
+| Of the person who asks, with rights of its own | Refused while it has no access to the object, because an application cannot share with such an account through `grants` yet. If it has access already, for example from the access dialog of your application, its level changes. It never gets `admin` |
+| Disabled, waiting for its application, or its object has ended | Refused (`SERVICE_ACCOUNT_NOT_ACTIVE`, `SERVICE_ACCOUNT_WAITING`, `SERVICE_ACCOUNT_OBJECT_ENDED`) |
 
 `DELETE` also works for an account that could not get access now, for example because it is
 disabled.

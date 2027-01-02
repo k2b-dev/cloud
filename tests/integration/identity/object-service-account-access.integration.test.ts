@@ -61,6 +61,8 @@ const declared = example.capabilities.types!.bed!.serviceAccounts!;
 /** Run inside a request, after the lock on the object or right before the change. A test holds the request there. */
 let whileLocked: (() => Promise<unknown>) | undefined;
 let beforeWrite: (() => Promise<unknown>) | undefined;
+/** What the application was asked about the access of an account. */
+let asked: ("read" | "write" | "remove")[] = [];
 const held: typeof declared = {
   ...declared,
   authorize: async (...args) => {
@@ -69,10 +71,18 @@ const held: typeof declared = {
     return found;
   },
   grants: {
-    ...declared.grants!,
+    read: async (...args) => {
+      asked.push("read");
+      return declared.grants!.read(...args);
+    },
     write: async (...args) => {
+      asked.push("write");
       await beforeWrite?.();
       return declared.grants!.write(...args);
+    },
+    remove: async (...args) => {
+      asked.push("remove");
+      return declared.grants!.remove(...args);
     },
   },
 };
@@ -179,6 +189,27 @@ suiteFor(
     if (!made.ok) throw new Error(made.error.message);
     return made.data.id;
   };
+  const accountOfPerson = async (userId: string, rights: "all of the person" | "its own") => {
+    const made = await (rights === "its own"
+      ? serviceAccounts.createOwnOfPerson({ name: "Helper", userId })
+      : serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: userId }));
+    if (!made.ok) throw new Error(made.error.message);
+    return made.data.id;
+  };
+  /** As an application does it that says on what such access rests and who asks. Only the person of the account can. */
+  const addOwnAccount = async (bedId: string, accountId: string, userId: string) => {
+    const entries = await sql<{ id: string }[]>`SELECT access_id AS id FROM greenhouse_bed_access
+      WHERE app_id = ${example.id} AND bed_id = ${bedId}`;
+    const given = await createAccess({
+      principal: { type: "service_account", serviceAccountId: accountId },
+      permission: "read",
+      resourceAccess: { own: entries.map((entry) => entry.id), inherited: null },
+      requestedBy: { type: "user", userId },
+    });
+    if (given.ok)
+      await sql`INSERT INTO greenhouse_bed_access (app_id, bed_id, access_id) VALUES (${example.id}, ${bedId}, ${given.data.id}::uuid)`;
+    return given;
+  };
   const accountOfBed = async (bedId: string) => {
     const response = await run(session, "POST", `${ROUTES}/bed/${bedId}`, { name: `Sensor ${++count}`, level: "read", key: null });
     return z.object({ account: z.object({ id: z.string() }) }).parse(await response.json()).account.id;
@@ -224,6 +255,7 @@ suiteFor(
     signals.mockRestore();
     whileLocked = undefined;
     beforeWrite = undefined;
+    asked = [];
     for (const open of gates) open();
     gates.clear();
   });
@@ -396,6 +428,7 @@ suiteFor(
   });
 
   describe("which account", () => {
+    const NOT_AVAILABLE = "403 ACCOUNT_NOT_AVAILABLE";
     const all = (answer: string) => ({ read: answer, write: answer, admin: answer });
     const upTo = (admin: string) => ({ read: "read", write: "write", admin });
     const foreign = async () => accountOfBed(await bed());
@@ -431,19 +464,28 @@ suiteFor(
         },
         answers: upTo("400 SERVICE_ACCOUNT_CANNOT_MANAGE"),
       },
-      "an account with all rights of its person": {
-        account: async () => {
-          const made = await serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: await person() });
-          if (!made.ok) throw new Error(made.error.message);
-          return made.data.id;
-        },
+      "an account of the person who asks, with all their rights": {
+        account: () => accountOfPerson(manager, "all of the person"),
         answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
       },
-      "the account of a personal agent": {
+      // Such a grant rests on what the person may do, and an application cannot say that here yet.
+      "an account of the person who asks, with rights of its own": {
+        account: () => accountOfPerson(manager, "its own"),
+        answers: { read: NOT_AVAILABLE, write: NOT_AVAILABLE, admin: "400 BAD_INPUT" },
+      },
+      "an account of another person, with all their rights": {
+        account: async () => accountOfPerson(await person(), "all of the person"),
+        answers: all(NOT_AVAILABLE),
+      },
+      "an account of another person, with rights of its own": {
+        account: async () => accountOfPerson(await person(), "its own"),
+        answers: all(NOT_AVAILABLE),
+      },
+      "the account of the personal agent of another person": {
         account: async () => (await personalAgent(await person())).accountId,
-        answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
+        answers: all(NOT_AVAILABLE),
       },
-      "the account of a personal agent that was deleted": {
+      "the account of a deleted personal agent of another person": {
         account: async () => {
           const userId = await person();
           await personalAgent(userId);
@@ -451,16 +493,7 @@ suiteFor(
           expect((await deletePersonalAgent({ userId, shortId })).ok).toBe(true);
           return accountId;
         },
-        answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
-      },
-      // Such a grant rests on what the person may do, and an application cannot say that here yet.
-      "an account of a person with rights of its own": {
-        account: async () => {
-          const made = await serviceAccounts.createOwnOfPerson({ name: "Helper", userId: manager });
-          if (!made.ok) throw new Error(made.error.message);
-          return made.data.id;
-        },
-        answers: { read: "403 ACCOUNT_NOT_AVAILABLE", write: "403 ACCOUNT_NOT_AVAILABLE", admin: "400 BAD_INPUT" },
+        answers: all(NOT_AVAILABLE),
       },
       "a disabled account": { account: () => withStatus("disabled"), answers: all("400 SERVICE_ACCOUNT_NOT_ACTIVE") },
       "an account that waits for its application": {
@@ -477,7 +510,15 @@ suiteFor(
           await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
           return id;
         },
-        answers: all("400 SERVICE_ACCOUNT_ENDED"),
+        answers: all(NOT_AVAILABLE),
+      },
+      "an account of another person that has ended": {
+        account: async () => {
+          const id = await accountOfPerson(await person(), "its own");
+          await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+          return id;
+        },
+        answers: all(NOT_AVAILABLE),
       },
       "an account whose object has ended": {
         account: async () => {
@@ -489,7 +530,7 @@ suiteFor(
         answers: all("400 SERVICE_ACCOUNT_OBJECT_ENDED"),
       },
       "an account of this object": { account: accountOfBed, answers: all("400 SERVICE_ACCOUNT_OF_THIS_OBJECT") },
-      "no account": { account: async () => crypto.randomUUID(), answers: all("404 NOT_FOUND") },
+      "an unknown id": { account: async () => crypto.randomUUID(), answers: all(NOT_AVAILABLE) },
     };
     test.each(Object.keys(rows))("%s", async (name) => {
       const { account, answers } = rows[name]!;
@@ -505,34 +546,134 @@ suiteFor(
       expect(await grantsOf(accountId)).toEqual(before);
     });
 
+    type Everything = Record<"look" | Level | "take", string | null>;
+    /** Of the person who asks: what the route says to each request, in this order. */
+    const ofPerson: Record<
+      string,
+      { rights: Parameters<typeof accountOfPerson>[1]; status: "active" | "disabled"; has: Level | null; own: Everything }
+    > = {
+      "with all rights of the person": {
+        rights: "all of the person",
+        status: "active",
+        has: null,
+        own: { look: null, ...all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"), take: null },
+      },
+      "with all rights of the person, disabled": {
+        rights: "all of the person",
+        status: "disabled",
+        has: null,
+        own: { look: null, ...all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"), take: null },
+      },
+      "with rights of its own": {
+        rights: "its own",
+        status: "active",
+        has: null,
+        own: { look: null, read: NOT_AVAILABLE, write: NOT_AVAILABLE, admin: "400 BAD_INPUT", take: null },
+      },
+      "with rights of its own, disabled": {
+        rights: "its own",
+        status: "disabled",
+        has: null,
+        own: { look: null, ...all("400 SERVICE_ACCOUNT_NOT_ACTIVE"), take: null },
+      },
+      "with access already": {
+        rights: "its own",
+        status: "active",
+        has: "read",
+        own: { look: "read", read: "read", write: "write", admin: "400 BAD_INPUT", take: null },
+      },
+      "with access already, disabled": {
+        rights: "its own",
+        status: "disabled",
+        has: "read",
+        own: { look: "read", ...all("400 SERVICE_ACCOUNT_NOT_ACTIVE"), take: null },
+      },
+    };
+    const everything = async (bedId: string, accountId: string): Promise<Everything> => ({
+      look: await look(bedId, accountId),
+      read: await give(bedId, accountId, "read"),
+      write: await give(bedId, accountId, "write"),
+      admin: await give(bedId, accountId, "admin"),
+      take: await take(bedId, accountId),
+    });
+    describe.each(Object.keys(ofPerson))("an account of a person %s", (name) => {
+      const { rights, status, has, own } = ofPerson[name]!;
+      const accountOf = async (bedId: string, userId: string) => {
+        const accountId = await accountOfPerson(userId, rights);
+        if (has) expect((await addOwnAccount(bedId, accountId, userId)).ok).toBe(true);
+        await sql`UPDATE auth.service_accounts SET status = ${status} WHERE id = ${accountId}::uuid`;
+        return accountId;
+      };
+
+      test("of the person who asks: the route says the reason", async () => {
+        const bedId = await bed();
+        const accountId = await accountOf(bedId, manager);
+        expect(await everything(bedId, accountId)).toEqual(own);
+        expect(await grantsOf(accountId)).toEqual([]);
+      });
+
+      test("of another person: one answer, and only access that is there can be taken away", async () => {
+        const [bedId, owner] = [await bed(), await person()];
+        await share(bedId, { type: "user", userId: owner }, "admin");
+        const accountId = await accountOf(bedId, owner);
+        const refused = { look: NOT_AVAILABLE, ...all(NOT_AVAILABLE) };
+        expect(await everything(bedId, accountId)).toEqual({ ...refused, take: has ? null : NOT_AVAILABLE });
+        expect(await grantsOf(accountId)).toEqual([]);
+        // The entry holds no name of it, and the same request again finds nothing to take away.
+        const taken = has ? [{ label: null, metadata: { previousLevel: has, level: null } }] : [];
+        expect(await historyOf(accountId)).toMatchObject(taken);
+        expect(await take(bedId, accountId)).toBe(NOT_AVAILABLE);
+        expect(await historyOf(accountId)).toHaveLength(taken.length);
+      });
+    });
+
+    test("no answer tells an account of another person from one that has ended or an unknown id", async () => {
+      const bedId = await bed();
+      const requests = [["GET"], ["PUT", "read"], ["PUT", "write"], ["PUT", "admin"], ["DELETE"]] as const;
+      /** The whole answers, and what the application heard meanwhile. */
+      const wholeAnswers = async (accountId: string) => {
+        const seen: { request: string; status: number; text: string; asked: typeof asked }[] = [];
+        for (const [method, level] of requests) {
+          asked = [];
+          const answer = await ask(session, method, bedId, accountId, level);
+          seen.push({ request: `${method} ${level ?? ""}`, status: answer.status, text: await answer.text(), asked });
+        }
+        return seen;
+      };
+      const expected = await wholeAnswers(crypto.randomUUID());
+      // The application is asked only for the level that somebody wants to take away.
+      expect(expected.map((answer) => answer.asked)).toEqual([[], [], [], [], ["read"]]);
+
+      const alike = Object.entries(rows).filter(([, { answers }]) => LEVELS.every((level) => answers[level] === NOT_AVAILABLE));
+      expect(alike).toHaveLength(7);
+      for (const [name, { account }] of alike) {
+        const accountId = await account(bedId);
+        expect({ name, answers: await wholeAnswers(accountId) }).toEqual({ name, answers: expected });
+        await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${accountId}::uuid`;
+        expect({ name, disabled: await wholeAnswers(accountId) }).toEqual({ name, disabled: expected });
+        // Somebody changes or deletes the account at this moment.
+        await sql.begin(async (tx) => {
+          await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${accountId}::uuid FOR UPDATE`;
+          expect({ name, held: await wholeAnswers(accountId) }).toEqual({ name, held: expected });
+        });
+      }
+    });
+
     test("an account of a person with rights of its own that has access already can be changed and removed", async () => {
       const bedId = await bed();
-      const made = await serviceAccounts.createOwnOfPerson({ name: "Helper", userId: manager });
-      if (!made.ok) throw new Error(made.error.message);
-      const accountId = made.data.id;
-      const own = (
-        await sql<{ id: string }[]>`SELECT access_id AS id FROM greenhouse_bed_access
-        WHERE app_id = ${example.id} AND bed_id = ${bedId}`
-      ).map((row) => row.id);
-      // As an application does it that says on what such access rests and who asks. Only the person of the account can.
-      const addedBy = (userId: string) =>
-        createAccess({
-          principal: { type: "service_account", serviceAccountId: accountId },
-          permission: "read",
-          resourceAccess: { own, inherited: null },
-          requestedBy: { type: "user", userId },
-        });
-      expect(await addedBy(await person())).toMatchObject({ ok: false, error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } });
-      const given = await addedBy(manager);
-      if (!given.ok) throw new Error(given.error.message);
-      await sql`INSERT INTO greenhouse_bed_access (app_id, bed_id, access_id) VALUES (${example.id}, ${bedId}, ${given.data.id}::uuid)`;
+      const accountId = await accountOfPerson(manager, "its own");
+      expect(await addOwnAccount(bedId, accountId, await person())).toMatchObject({
+        ok: false,
+        error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 },
+      });
+      expect((await addOwnAccount(bedId, accountId, manager)).ok).toBe(true);
 
       expect(await look(bedId, accountId)).toBe("read");
       expect(await give(bedId, accountId, "write")).toBe("write");
       expect(await give(bedId, accountId, "admin")).toBe("400 BAD_INPUT");
       expect(await look(bedId, accountId)).toBe("write");
       expect(await take(bedId, accountId)).toBeNull();
-      expect(await give(bedId, accountId, "read")).toBe("403 ACCOUNT_NOT_AVAILABLE");
+      expect(await give(bedId, accountId, "read")).toBe(NOT_AVAILABLE);
       expect(await grantsOf(accountId)).toEqual([]);
       // The entry holds no name of it: that goes with the person.
       expect((await historyOf(accountId)).map(({ label, metadata }) => [label, metadata.previousLevel, metadata.level])).toEqual([
@@ -767,8 +908,8 @@ suiteFor(
       ends: {
         change: (tx, id) => tx`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`,
         // Its groups go with it, and the request waits for these.
-        atOnce: "400 SERVICE_ACCOUNT_ENDED",
-        then: "400 SERVICE_ACCOUNT_ENDED",
+        atOnce: "403 ACCOUNT_NOT_AVAILABLE",
+        then: "403 ACCOUNT_NOT_AVAILABLE",
         left: [],
       },
     };
@@ -806,7 +947,7 @@ suiteFor(
       ) => tx`UPDATE auth.service_accounts SET kind = 'user_delegated', delegated_user_id = ${owner}::uuid,
         owned_by_user_id = ${owner}::uuid, account_access = 'owner' WHERE id = ${accountId}::uuid`;
       expect(await requestSecond(change, () => give(bedId, accountId, "write"))).toMatch(/^409/);
-      expect(await give(bedId, accountId, "write")).toBe("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS");
+      expect(await give(bedId, accountId, "write")).toBe("403 ACCOUNT_NOT_AVAILABLE");
       expect(await grantsOf(accountId)).toEqual([]);
     });
 
