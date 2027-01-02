@@ -93,7 +93,8 @@ get mixed up:
 
 If a draft or a message names an upload that is not there, the answer is `400` with the code
 `draft_file_missing`, and the message names the file. An upload of somebody else gets the same
-answer.
+answer. If a draft names a file of the chat that was changed or deleted in the meantime, the
+answer is `400` with the code `draft_file_changed`, and the message names its path.
 
 A file that no stored draft names stays for 7 days after it was last named, or after its
 upload if no draft has named it yet. Then the maintenance of the AI deletes it. So a text that
@@ -165,7 +166,8 @@ them, and an agent that is still working does not find them. Removing the messag
 person's draft: their own, or one that a program wrote for them. In one transaction, the message leaves the queue and its text
 goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
-folder when another file in the text has the same name. If the
+folder when another file in the text has the same name. Cloud compares the bytes of a file of the chat
+with the copy in the queue, so a file that was deleted and written again counts as changed too. If the
 joined text is too long for one message, the answer is `400` and the message keeps waiting.
 A program that signs in with an API key cannot join this queue; it gets the code
 `queue_person_only`.

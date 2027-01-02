@@ -16,6 +16,7 @@ const messages = i18n.define({
       draftEmpty: "There is no text to send.",
       filesMissing: ({ names }: { names: string }) =>
         `Not saved or sent: ${names} is no longer there. Remove it from your message or attach it again.`,
+      fileChanged: ({ path }: { path: string }) => `The file “${path}” was changed or deleted in the meantime.`,
       fileMissing: "This file is no longer there.",
       fileInUse: "The text in the input still names this file. Remove it there first.",
       recordingOnlyInPerson: "A recording belongs to the person who spoke. Programs and agents cannot read or change it.",
@@ -38,6 +39,7 @@ const messages = i18n.define({
       draftEmpty: "Es gibt keinen Text zum Senden.",
       filesMissing: ({ names }: { names: string }) =>
         `Nicht gespeichert oder gesendet: ${names} ist nicht mehr da. Entferne die Datei aus deiner Nachricht oder hänge sie neu an.`,
+      fileChanged: ({ path }) => `Die Datei „${path}“ wurde inzwischen geändert oder gelöscht.`,
       fileMissing: "Diese Datei ist nicht mehr da.",
       fileInUse: "Der Text im Eingabefeld nennt diese Datei noch. Entferne sie zuerst dort.",
       recordingOnlyInPerson:
