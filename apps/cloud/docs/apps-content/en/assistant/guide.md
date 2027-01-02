@@ -213,13 +213,19 @@ Other programs can use your AI models, for example a dictation app. Open
 **Personalize → AI gateway**. The tab is there if an administrator turned the gateway on.
 
 1. Copy the address and the ID of a model into the program.
-2. Under **Access**, select the field and choose one of your service accounts, or
-   **New service account**. Copy the key of a new account right away, because Cloud shows it
-   only once.
+2. Under **Access**, select the field and choose **New service account**, one for each program.
+   You can make its key at the same time. Copy the key right away, because Cloud shows it only
+   once. You can also choose an account that you have already.
 3. Choose **Save**, and enter the key in the program.
 
-The program gets your models only: no chats, no files, and nothing Gustav remembers. What it
-uses counts toward your limit. To stop it, remove its account under **Access** and save.
+Access here opens your models only: no chats, no files, and nothing Gustav remembers. An
+account that you also use elsewhere keeps what it has there. What a program uses counts toward
+your limit.
+
+Each account shows when its key was last used. Cloud records this with a short delay.
+
+To stop a program, remove its account under **Access** and save. This takes only the models
+away. The account and its key stay, and so does everything else the account may use.
 
 A service account that may do everything you may do is not in this list. Its key can use the
 address at once.

@@ -121,7 +121,7 @@ const add = async (token: string, serviceAccountId: string) => {
 };
 const added = async (
   token: string,
-): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true; lastUsedAt: string | null }[]> =>
+): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true; lastUsedAt?: string | null }[]> =>
   ((await (await send(token, "GET", GATEWAY)).json()) as { access: [] }).access;
 /** The entry of the person, through which they manage their gateway. No list shows it. */
 const ownEntryOf = async ({ user }: Person) => {
@@ -483,6 +483,24 @@ suiteFor(
         ["Weather station", null],
       ]),
     );
+    // adding it again answers the same, and a key that took the place of the old one was never used
+    const again = async (token: string) =>
+      ((await (await send(token, "POST", GATEWAY, toAdd(own.id))).json()) as { access: { lastUsedAt?: string | null } }).access;
+    expect((await again(anna.token)).lastUsedAt).toBe("2026-11-26T07:12:00.000Z");
+    const { user, browserSignIn } = anna;
+    const replaced = await serviceAccountCredentials.replaceApiKey({
+      credentialId: own.credential.id,
+      owner: { type: "person", user, browserSignIn },
+    });
+    expect(replaced.ok).toBe(true);
+    expect((await lastUses()).get("Dictation")).toBeNull();
+    expect((await again(anna.token)).lastUsedAt).toBeNull();
+
+    // a key that may do everything for Anna reads the list, and not when her accounts were used
+    const everything = await programOf(anna, "owner", "Everything");
+    const entries = await added(everything.token);
+    expect(entries.map(({ displayName }) => displayName)).toEqual(["Dictation", "Weather station"]);
+    for (const entry of [...entries, await again(everything.token)]) expect(entry).not.toHaveProperty("lastUsedAt");
   });
 
   test("every refusal is in the language of the request, with the same code and status", async () => {
@@ -724,6 +742,24 @@ suiteFor(
     expect((await deleteAccess({ id: hers })).ok).toBe(true);
     expect(await listed()).toEqual([]);
     expect(await chat(own.token)).toBe("401 invalid_api_key");
+  });
+
+  test("an entry at rest counts again when Anna adds its account again", async () => {
+    const own = await programOf(anna, "own");
+    const entry = await add(anna.token, own.id);
+    // the entry rests on one that no longer manages, and Anna manages her gateway through another one
+    expect((await updateAccess({ id: await ownEntryOf(anna), permission: "write" })).ok).toBe(true);
+    const manages = await createAccess({ principal: asUser(anna), permission: "admin" });
+    if (!manages.ok) throw new Error(manages.error.message);
+    await sql`INSERT INTO ai.gateway_access (access_id, user_id) VALUES (${manages.data.id}::uuid, ${anna.user.id}::uuid)`;
+    expect(await added(anna.token)).toMatchObject([{ id: entry, atRest: true }]);
+    expect(await chat(own.token)).toBe("401 invalid_api_key");
+
+    const again = await send(anna.token, "POST", GATEWAY, toAdd(own.id));
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { access: object }).access).not.toHaveProperty("atRest");
+    expect((await added(anna.token)).map(({ id }) => id)).toEqual([entry]);
+    expect(await chat(own.token)).toBe(ANSWERED);
   });
 
   test("every account of Anna counts toward her one limit and her places, and the usage names it", async () => {

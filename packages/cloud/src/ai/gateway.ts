@@ -10,8 +10,10 @@ import {
   getEffectivePermissions,
   hasPermission,
   lockAccessMutationAuthority,
+  renewAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
+import { keyLastUsedSql, personServiceAccounts } from "../services/person-service-accounts";
 import { serviceAccounts } from "../services/service-accounts";
 import { type AiGatewayRefusalCode, aiGatewayMessages } from "./gateway-messages";
 import { AiAccessRefusedError, type AiResourceContext, aiResourcePermissionCap } from "./projects-authorization";
@@ -62,15 +64,19 @@ const addEntry = async (userId: string, created: Result<{ id: string }>, db: SQL
   return created.data.id;
 };
 
-/** An account in the gateway, and when a program last signed in with it, here or anywhere else in Cloud. */
-export type AiGatewayEntry = AccessEntry & { lastUsedAt: string | null };
+/**
+ * An account in the gateway, and when its key was last used, here or anywhere else in Cloud: the same time as on the page
+ * about service accounts. Like there, only the person who signed in gets it. For a key of an account it is missing.
+ */
+export type AiGatewayEntry = AccessEntry & { lastUsedAt?: string | null };
 type AccountEntry = AiGatewayEntry & { principal: { type: "service_account"; serviceAccountId: string } };
 
 /** The entries of accounts. The one of the person is no choice, so no list shows it. */
-const accountEntries = async (userId: string, db: SQL): Promise<AccountEntry[]> => {
-  const rows = await db<{ id: string; service_account_id: string; created_at: Date; at_rest: boolean; last_used_at: Date | null }[]>`
-    SELECT a.id, a.service_account_id, a.created_at, ${accessAtRest()} AS at_rest,
-      (SELECT MAX(c.last_used_at) FROM auth.service_account_credentials c WHERE c.service_account_id = a.service_account_id) AS last_used_at
+const accountEntries = async (userId: string, db: SQL, caller?: AiResourceContext): Promise<AccountEntry[]> => {
+  const tellsLastUse = personServiceAccounts.answers(caller?.actor);
+  const rows = await db<{ id: string; service_account_id: string; created_at: Date; at_rest: boolean; last_used_at?: Date | null }[]>`
+    SELECT a.id, a.service_account_id, a.created_at, ${accessAtRest()} AS at_rest
+      ${tellsLastUse ? sql`, ${keyLastUsedSql(sql`a.service_account_id`)} AS last_used_at` : sql``}
     FROM auth.access a
     WHERE a.id IN (${accessOf(userId)}) AND a.service_account_id IS NOT NULL ORDER BY a.created_at, a.id`;
   return rows.map((row) => ({
@@ -78,7 +84,7 @@ const accountEntries = async (userId: string, db: SQL): Promise<AccountEntry[]> 
     principal: { type: "service_account", serviceAccountId: row.service_account_id },
     permission: "read",
     createdAt: row.created_at.toISOString(),
-    lastUsedAt: row.last_used_at?.toISOString() ?? null,
+    ...(tellsLastUse ? { lastUsedAt: row.last_used_at?.toISOString() ?? null } : {}),
     ...(row.at_rest ? { atRest: true } : {}),
   }));
 };
@@ -87,10 +93,10 @@ export const aiGateway = {
   /** The service accounts that the person who asks added. One with `atRest` may not use the models at the moment. */
   async list(caller: AiResourceContext, locale?: string): Promise<Result<AiGatewayEntry[]>> {
     const userId = managingPerson(caller);
-    return userId ? ok(await resolveDisplayNames(await accountEntries(userId, sql), { locale })) : fail(notTheirGateway);
+    return userId ? ok(await resolveDisplayNames(await accountEntries(userId, sql, caller), { locale })) : fail(notTheirGateway);
   },
 
-  /** `added` is false for an account that has access already: the answer is then its entry as it is. */
+  /** `added` is false for an account that has an entry already. An entry at rest counts again. */
   async add(
     caller: AiResourceContext,
     serviceAccountId: string,
@@ -109,14 +115,20 @@ export const aiGateway = {
         if (!isOwnAccountOfPerson(account) || account.managedBy) throw new AiAccessRefusedError(accountNeedsNoAccess);
         await lockGateway(userId, tx);
         const known = (await accountEntries(userId, tx)).find((entry) => entry.principal.serviceAccountId === account.id);
-        if (known) return { id: known.id, added: false };
-        const created = await createAccess(
-          { principal, permission: "read", resourceAccess: { own: accessOf(userId), inherited: null }, requestedBy: caller.accessSubject },
-          tx,
-        );
+        const grant = {
+          permission: "read" as const,
+          resourceAccess: { own: accessOf(userId), inherited: null },
+          requestedBy: caller.accessSubject,
+        };
+        if (known) {
+          const renewed = known.atRest ? await renewAccess({ id: known.id, ...grant }, tx) : ok();
+          if (!renewed.ok) throw new AiAccessRefusedError(renewed.error);
+          return { id: known.id, added: false };
+        }
+        const created = await createAccess({ principal, ...grant }, tx);
         return { id: await addEntry(userId, created, tx), added: true };
       });
-      const entry = (await accountEntries(userId, sql)).find((known) => known.id === id);
+      const entry = (await accountEntries(userId, sql, caller)).find((known) => known.id === id);
       // Somebody removed the account in between, so it is as if this request had come first.
       if (!entry) return fail(refusal("CONFLICT", 409));
       return ok({ entry: (await resolveDisplayNames([entry], { locale }))[0]!, added });

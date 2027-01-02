@@ -15,7 +15,10 @@ const GatewayEntrySchema = AccessEntrySchema.extend({
   lastUsedAt: z.iso
     .datetime()
     .nullable()
-    .describe("When a program last signed in with the account, here or anywhere else. Null for never."),
+    .optional()
+    .describe(
+      "When the current key of the account was last used, here or anywhere else. Null for never. Missing for a request with the key of a service account.",
+    ),
 });
 const EntrySchema = z.object({ access: GatewayEntrySchema });
 
@@ -66,9 +69,10 @@ export const aiGatewayRoutes = new Hono<AuthContext>()
     describeRoute({
       tags: ["AI"],
       summary: "Let one of your service accounts use your AI models",
-      description: "For an account of yours that reaches only what you add it to. An account that has access already keeps its entry.",
+      description:
+        "For an account of yours that reaches only what you add it to. An account that has an entry already keeps it, and an entry with `atRest: true` counts again.",
       responses: {
-        200: jsonResponse(EntrySchema, "The account had access already"),
+        200: jsonResponse(EntrySchema, "The account had an entry already, and has access"),
         201: jsonResponse(EntrySchema, "The account may use your AI models"),
         403: { description: `${refusal}, or the account cannot be added` },
         409: { description: "Access is being changed at the same moment. Try again" },
