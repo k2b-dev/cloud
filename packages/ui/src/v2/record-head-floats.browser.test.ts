@@ -8,7 +8,7 @@ import type {} from "../../test/v2-record-head-floats.client";
 import { measureV2Layout } from "./testing";
 
 // The main deed of an open record shows once on the phone (test/v2-record-head-floats.client.tsx): where the
-// workspace's floating button repeats it, its twin in the head (`Button floats`) leaves the head and its line, and
+// workspace's floating button repeats it, its twin in the head (`Button floats`) leaves the head, and
 // the "…" holds every other deed; where the workspace has no floating button (an open group), the head keeps it. A twin
 // that holds the focus as the page narrows to the phone hands it to the head's "…".
 
@@ -25,27 +25,23 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, which: "fab" | "none", scrolls = false) => {
+const open = async (width: number, which: "fab" | "none") => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   await page.setContent(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
   );
-  await page.evaluate(
-    ({ which, scrolls }) => {
-      window.__floatsCase = which;
-      window.__floatsScrolls = scrolls;
-    },
-    { which, scrolls },
-  );
+  await page.evaluate((which) => {
+    window.__floatsCase = which;
+  }, which);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__k2Mounted === true);
   await settled(page);
   return { page, errors };
 };
 
-/** The head's deeds in sight, the floating button's, and the twin in sight in the head or its line. */
+/** The head's deeds in sight, the floating button's, and the twins in sight. */
 const deeds = (page: import("playwright").Page) =>
   page.evaluate(() => {
     const seen = (element: Element) => element.getClientRects().length > 0;
@@ -54,7 +50,7 @@ const deeds = (page: import("playwright").Page) =>
     return {
       head: end.map((deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim() ?? ""),
       fab: [...document.querySelectorAll(".k2-ws > .k2-fab")].filter(seen).map((button) => button.textContent?.trim()),
-      twins: [...document.querySelectorAll(":is(.k2-ohead-top, .k2-ohead-line) [data-floats]")].filter(seen).length,
+      twins: [...document.querySelectorAll(".k2-pane [data-floats]")].filter(seen).length,
     };
   });
 
@@ -94,30 +90,6 @@ test("390 px without a floating button (an open group): the head keeps its main 
     expect(now.fab).toEqual([]);
     expect(now.twins).toBe(1);
     expect(now.head).toContain("Mitglied");
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
-test("390 px with a floating button: the line of a head that scrolled away shows no twin either", async () => {
-  const { page, errors } = await open(390, "fab", true);
-  try {
-    await page.evaluate(async () => {
-      const column = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
-      column.scrollTop = 800;
-      await new Promise<void>((done) => column.addEventListener("scroll", () => done(), { once: true }));
-    });
-    await settled(page);
-    const line = await page.evaluate(() => {
-      const shown = document.querySelector(".k2-ohead-line");
-      return {
-        line: shown ? shown.getClientRects().length > 0 : false,
-        twins: [...(shown?.querySelectorAll("[data-floats]") ?? [])].filter((twin) => twin.getClientRects().length > 0).length,
-      };
-    });
-    expect(line).toEqual({ line: true, twins: 0 });
-    expect((await deeds(page)).twins).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

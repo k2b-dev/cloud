@@ -1684,11 +1684,11 @@ describe("Datensatz", () => {
       }
   }, 120_000);
 
-  test("the record's head scrolls away and leaves its line, on the phone it goes whole; its deeds stand once", async () => {
+  test("the record's head stays with its deeds while the record scrolls; on the phone it goes with it", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(), view);
       try {
-        // hydrated, the head holds each deed once (the line draws its own)
+        // hydrated, the head holds each deed once
         expect(await tab.getByRole("button", { name: "Löschen", exact: true }).filter({ visible: true }).count()).toBe(1);
         await shoot(tab, `record-head-top-light-${view.name}`);
         // a wide screen shows the whole record: lower, its column scrolls
@@ -1697,18 +1697,11 @@ describe("Datensatz", () => {
           column.scrollTop = column.scrollHeight;
         });
         await settled(tab);
-        // the head went above the column's edge
-        expect(
-          await tab
-            .getByRole("heading", { level: 1 })
-            .evaluate(
-              (heading) =>
-                heading.getBoundingClientRect().bottom <=
-                (heading.closest("[data-scroll-preserve]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY),
-            ),
-        ).toBe(true);
-        // in sight now: the line's deed, once; on the phone no line comes, and the record has no way back to carry its
-        // deeds, so they went with the head (Pane headScrolls)
+        const head = await tab.locator(".k2-ohead").evaluate((head) => {
+          const top = head.closest("[data-scroll-preserve]")!.getBoundingClientRect().top;
+          return Math.max(0, Math.round(head.getBoundingClientRect().bottom - top));
+        });
+        expect(head).toBe(view === phone ? 0 : 56);
         const inSight = await tab.getByRole("button", { name: "Löschen", exact: true }).evaluateAll(
           (all) =>
             all.filter((element) => {
@@ -1796,9 +1789,7 @@ describe("Datensatz", () => {
         // with them, the dialog names the number the record takes; the values go with the finalising write
         await tab.locator("#gv-f-ust").fill("41,29");
         await tab.locator("#gv-f-brutto").fill("258,61");
-        // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+        // leaving the field commits it
         await tab.locator("#gv-f-brutto").blur();
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
@@ -1866,9 +1857,7 @@ describe("Datensatz", () => {
       const { tab, errors } = first;
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      // leaving the field commits it
       await tab.locator("#gv-f-brutto").blur();
       await tab.getByRole("button", { name: "Finalisieren" }).click();
       const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
@@ -1918,7 +1907,8 @@ describe("Datensatz", () => {
           .getByText(/^B-2207 · /)
           .first()
           .waitFor({ state: "visible" });
-        const read = await words(head);
+        // the facts stand in the white row under the head, or beside the name
+        const read = `${await words(head)} ${await words(tab.locator(".k2-ohead-more").filter({ visible: true }).first())}`;
         expect(read).toContain("Anna Roth");
         expect(read).toContain("258,61 €");
         // the numbers the page chooses by itself give way to the chosen facts
@@ -1936,15 +1926,197 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  /**
+   * Notes the top of the field that has the focus twice in each frame, from now on: when the frame begins, and as it is
+   * painted. A resize observer reads the second one: it runs after every step of the frame that can still change the layout.
+   */
+  const watchTop = (tab: Page) =>
+    tab.evaluate(() => {
+      const seen = window as unknown as { __tops?: Set<number>; __probe?: HTMLElement };
+      seen.__tops = new Set();
+      if (seen.__probe) return;
+      const probe = document.createElement("div");
+      probe.style.cssText = "position: fixed; top: 0; left: 0; width: 1px; height: 1px; visibility: hidden";
+      document.body.append(probe);
+      seen.__probe = probe;
+      const note = () => {
+        const active = document.activeElement;
+        if (active?.matches("input, textarea")) seen.__tops!.add(Math.round(active.getBoundingClientRect().top * 10) / 10);
+      };
+      new ResizeObserver(note).observe(probe);
+      const next = () => {
+        note();
+        probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
+        requestAnimationFrame(next);
+      };
+      next();
+    });
+  const topsSeen = (tab: Page) => tab.evaluate(() => [...((window as unknown as { __tops?: Set<number> }).__tops ?? [])]);
+  /** The facts of the head: how many stand, whether one lies over anything or ends without a word about it. */
+  const factsOf = (tab: Page) =>
+    tab.evaluate(() => {
+      const box = (element: Element) => element.getBoundingClientRect();
+      const facts = [...document.querySelectorAll<HTMLElement>(".k2-ohead-fact")];
+      const others = [...document.querySelectorAll(".k2-ohead-end > *, .k2-ohead-name")]
+        .filter((part) => part.getClientRects().length > 0)
+        .map(box);
+      return {
+        shown: facts.filter((fact) => box(fact).width > 30 && box(fact).right <= innerWidth).length,
+        over: facts.some((fact) =>
+          others.some((other) => {
+            const own = box(fact);
+            return own.left < other.right && own.right > other.left && own.top < other.bottom && own.bottom > other.top;
+          }),
+        ),
+        told: facts.every((fact) => {
+          const value = fact.querySelector<HTMLElement>("dd")!;
+          return value.scrollWidth <= value.clientWidth || value.title === value.textContent;
+        }),
+      };
+    });
+
+  /** Mia's invoice with "Bestellnummer" and "Brutto" as the facts of its head; the number is its title too. */
+  const openWithFacts = async () => {
+    const own = await werkstattEngine();
+    const invoices = own.engine.schema.tables.find((t) => t.name === "rechnungen")!;
+    const values = { bestellnummer: "B-22", ust: 4_129, brutto: 25_861 };
+    await own.engine.update({ id: "account:anna" }, "rechnungen", own.ids.get("re-mia")!, values);
+    await own.engine.writeOwn({ id: "account:anna" }, [
+      {
+        kind: "display.set",
+        table: "rechnungen",
+        value: { ...defaultDisplay(invoices), title: "bestellnummer", facts: ["bestellnummer", "brutto"] },
+      },
+    ]);
+    const page = await open(mia(own.ids), wide, own.engine);
+    const field = page.tab.getByRole("textbox", { name: "Bestellnummer", exact: true });
+    /** The short number at a new width, where the head finds its form anew, and the cursor behind it. */
+    const start = async (width: number) => {
+      await field.fill("B-22");
+      await page.tab.setViewportSize({ width, height: 900 });
+      await settled(page.tab);
+      await field.press("End");
+      await settled(page.tab);
+      await watchTop(page.tab);
+    };
+    return { ...page, field, start };
+  };
+  const everyFact = { shown: 3, over: false, told: true };
+
+  test("nothing under the head moves while a person types a value that the head shows", async () => {
+    const { context, tab, errors, field, start } = await openWithFacts();
+    try {
+      const moves: { width: number; tops: number[] }[] = [];
+      // where the facts once left the head for the white row in the middle of a word, and the phone
+      for (const width of [1420, 1400, 1380, 1366, 390]) {
+        await start(width);
+        await field.pressSequentially("07 Nachlieferung Mai");
+        await settled(tab);
+        const tops = await topsSeen(tab);
+        if (tops.length !== 1) moves.push({ width, tops });
+        expect({ width, ...(await factsOf(tab)) }).toEqual({ width, ...everyFact });
+        if (width === 1366 || width === 390) await shoot(tab, `record-typed-fact-light-${width}`);
+      }
+      expect(moves).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("on a slow machine no frame shows the field at another place while a person types", async () => {
+    const { context, tab, errors, field, start } = await openWithFacts();
+    try {
+      if (browserName === "chromium") {
+        const session = await context.newCDPSession(tab);
+        await session.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+      }
+      // WebKit has no such switch: each frame has 60 ms of other work
+      else
+        await tab.evaluate(() => {
+          const work = () => {
+            const end = performance.now() + 60;
+            while (performance.now() < end);
+            requestAnimationFrame(work);
+          };
+          work();
+        });
+      for (const width of [1366, 390]) {
+        await start(width);
+        await field.pressSequentially("07 Nachlieferung Mai");
+        await settled(tab);
+        expect({ width, tops: (await topsSeen(tab)).length }).toEqual({ width, tops: 1 });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("saving or discarding what the head shows loses no fact, and discarding moves nothing", async () => {
+    const { context, tab, errors, field, start } = await openWithFacts();
+    try {
+      for (const width of [1366, 390])
+        for (const deed of ["Verwerfen", "Speichern"]) {
+          await start(width);
+          // another text at each width: what is stored already is no change to save
+          await field.pressSequentially(`07 Nachlieferung Mai und Juni, Teil ${width}`);
+          await bar(tab).waitFor();
+          // as a press of its key does: the focus stays in the field
+          await bar(tab)
+            .getByRole("button", { name: deed })
+            .evaluate((button: HTMLElement) => button.click());
+          await bar(tab).waitFor({ state: "detached" });
+          // a saved record is read again, here as a whole page: it opens with every fact
+          if (deed === "Speichern") await tab.waitForFunction(() => !("__tops" in window) && document.querySelector(".k2-ohead-fact"));
+          await settled(tab);
+          if (deed === "Verwerfen") expect({ width, tops: (await topsSeen(tab)).length }).toEqual({ width, tops: 1 });
+          expect({ width, deed, ...(await factsOf(tab)) }).toEqual({ width, deed, ...everyFact });
+        }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a sum that grows in the head moves no field when the person goes on with the Tab key", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      const moves: { width: number; tops: number[] }[] = [];
+      const amount = cell(tab, "Menge", 1);
+      // where the longer sum once sent the facts into the white row
+      for (const width of [1360, 1340, 1320]) {
+        await amount.fill("1");
+        await amount.press("Tab");
+        await tab.setViewportSize({ width, height: 900 });
+        await settled(tab);
+        await amount.focus();
+        await settled(tab);
+        await watchTop(tab);
+        await amount.fill("300000");
+        await amount.press("Tab");
+        await settled(tab);
+        // the row grows by nothing either: both cells stand on one line
+        const tops = await topsSeen(tab);
+        if (tops.length !== 1) moves.push({ width, tops });
+        const facts = await factsOf(tab);
+        expect({ width, over: facts.over, told: facts.told }).toEqual({ width, over: false, told: true });
+      }
+      expect(moves).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("the finalise dialog keeps its size while the next number loads", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
     try {
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
-      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
-      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      // leaving the field commits it
       await tab.locator("#gv-f-brutto").blur();
       // the next number answers only when the test lets it
       let answer = () => {};

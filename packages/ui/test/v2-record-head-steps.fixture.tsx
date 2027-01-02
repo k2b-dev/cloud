@@ -1,7 +1,7 @@
 import { Button, Facts, List, Menu, Pane, RecordHead, Row, Section, type Step, Workspace } from "../src/v2";
 
 export type RecordHeadStepsProps = {
-  /** The head's facts under the name; without them the way stands right under the name's line. */
+  /** The head's facts; without them the way stands right under the head. */
   facts?: boolean;
 };
 
@@ -15,15 +15,13 @@ const way: Step[] = [
 ];
 
 // A record's head with its way (`RecordHead steps`, src/v2/record-head-steps.browser.test.ts): a voucher's head over its
-// document and the column of its facts, which scrolls under the head, so the head condenses. Drawn in the browser, or
-// on the server and hydrated.
+// document and the column of its facts. Drawn in the browser, or on the server and hydrated.
 export const RecordHeadStepsFixture = (props: RecordHeadStepsProps) => (
   <Workspace primary={{ label: "Per E-Mail senden", icon: "mail" }}>
     <Pane
       label="Rechnung RE-2612-00004"
       head={
         <RecordHead
-          condense
           mark={{ icon: "arrow-down-left", color: "#0e7490" }}
           name="RE-2612-00004"
           kinds={["Ausgestellt"]}

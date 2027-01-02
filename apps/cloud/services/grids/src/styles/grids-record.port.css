@@ -1,7 +1,7 @@
 /* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 5 A and C (Datensatz, Speichern geht nicht) and its phone, approved by
    the maintainer (30.11.: flat field list, labels left, the list as a compact 32 px grid without cell boxes, sums as
    normal fields). The mockup's CSS (rest.css, neu.css: .dbody, .dmain, .dside, .dsec, .fl, .grid,
-   .perr, .cv, .byc, .pp, .gm, .vline, .plst, .fchip) ported nearly 1:1 for frontend/v2/record/; the head is @k2b/ui's RecordHead, which scrolls away and leaves its line (Pane headScrolls). Values map to
+   .perr, .cv, .byc, .pp, .gm, .vline, .plst, .fchip) ported nearly 1:1 for frontend/v2/record/; the head is @k2b/ui's RecordHead. Values map to
    @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value. Reads tokens only and never
    names a v2 class. Scope: `.gv-rec`.
 

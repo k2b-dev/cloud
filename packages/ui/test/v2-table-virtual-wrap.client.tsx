@@ -1,5 +1,5 @@
 import { hydrate } from "solid-js/web";
-import { Fixture, type Shrinks } from "./v2-head-shrinks.fixture";
+import { Fixture, type Shrinks } from "./v2-table-virtual-wrap.fixture";
 
 declare global {
   interface Window {
@@ -9,9 +9,9 @@ declare global {
   }
 }
 
-// The server's page of src/v2/head-shrinks.browser.test.ts hydrated.
+// The server's page of src/v2/table-virtual-wrap.browser.test.ts hydrated.
 const root = document.getElementById("root");
 const props = window.__headShrinks;
-if (!root || !props) throw new Error("head-shrinks: #root or the fixture's table is missing");
+if (!root || !props) throw new Error("v2-table-virtual-wrap: #root or the fixture's table is missing");
 hydrate(() => <Fixture {...props} />, root);
 window.__k2Hydrated = true;

@@ -5,8 +5,8 @@ import { Button, Field, Input, Menu, Pane, RecordHead, SegmentedControl, Select,
 // A delivery opened from a filtered list of 17 (RecordHead pager): "‹ 3 von 17 ›" before its deeds, "3 von 17" leads
 // back to the list. A press on a link is taken in place here (no page loads): `__k2Pages` holds the addresses pressed,
 // and a step to another delivery moves the place; `__k2Place` sets it. A field in the record takes its own arrows.
-// With `__k2HeadScrolls` set before mounting, the head scrolls away (`Pane headScrolls`) over a long record, under a
-// way back to the list. Its tabs, a choice of view by address (`SegmentedControl`) and a `Select` keep their own arrows.
+// With `__k2LongRecord` set before mounting, the record is long and stands under a way back to the
+// list. Its tabs, a choice of view by address (`SegmentedControl`) and a `Select` keep their own arrows.
 // With `__k2TwoRecords` set, a second paged record stands beside it in a pane of its own (`#b-…`). With `__k2Nested`
 // set, a paged position (`#p-…`) stands inside the delivery's pane; "inner-late" mounts the position after the
 // delivery's pager and "outer-late" the delivery's pager after the position, when `__k2MountLate` is called.
@@ -14,7 +14,7 @@ import { Button, Field, Input, Menu, Pane, RecordHead, SegmentedControl, Select,
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2HeadScrolls?: boolean;
+    __k2LongRecord?: boolean;
     __k2TwoRecords?: boolean;
     __k2Nested?: "inner-late" | "outer-late";
     __k2MountLate?: () => void;
@@ -46,7 +46,7 @@ document.addEventListener(
   true,
 );
 
-const scrolls = window.__k2HeadScrolls === true;
+const scrolls = window.__k2LongRecord === true;
 const two = window.__k2TwoRecords === true;
 const nested = window.__k2Nested;
 const [position, setPosition] = createSignal(5);
@@ -63,7 +63,6 @@ render(
     <Workspace>
       <Pane
         detail
-        headScrolls={scrolls}
         back={scrolls ? { label: "Einlieferungen", href: "#liste" } : undefined}
         label={`Einlieferung ${index()}`}
         head={

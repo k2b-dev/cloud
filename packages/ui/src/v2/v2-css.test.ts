@@ -349,6 +349,8 @@ const foreignVariables = new Set([
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",
+  "--k2-facts-x", // where the facts of a record begin beside its name (measureRecordHead, fold-measure.ts)
+  "--k2-name-room", // what the name of a record keeps where the facts beside it grew (measureRecordHead)
   "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
   "--k2-cell-inset",
   "--k2-edit-height",
@@ -579,7 +581,6 @@ test("everything v2.css fixes or sticks to a bottom is a bar the SelectionBar st
     ".k2-codefield-num": "a number beside its line",
     ".k2-codefield-popfoot": "the foot of a popover",
     ".k2-calendar-top": "the tools and weekdays of a calendar, at its top",
-    ".k2-ohead-tabs": "tabs at the top",
     ".k2-signature": "a modal stage",
   };
   const unknown: string[] = [];

@@ -57,6 +57,17 @@ export const mailV2Suite = () => {
   };
 };
 
+/** Changes to the chat view: by its button in the reader's head, or in the head's "…" where it has no room. */
+export const openChat = async (page: Page) => {
+  const chat = page.getByRole("button", { name: "Chatansicht", exact: true }).first();
+  if (await chat.isVisible()) return await chat.click();
+  await page
+    .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
+    .getByRole("button", { name: "Weitere Aktionen" })
+    .click();
+  await page.getByRole("menuitem", { name: "Chatansicht", exact: true }).click();
+};
+
 export const startReply = async (page: Page) => {
   const start = page.locator(".mail-start");
   if (await start.isVisible()) await start.getByRole("button", { name: "Antworten", exact: true }).click();

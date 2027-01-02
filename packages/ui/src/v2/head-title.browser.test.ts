@@ -93,7 +93,6 @@ const head = (page: Page) =>
         .map(name),
     };
   });
-const search = (page: Page) => page.locator('.k2-ws-main [data-slot="head"] .k2-input[data-search] input');
 
 for (const width of [1024, 1280, 1366])
   test(`at ${width} px in the shell the actions fold first and the long name keeps its words`, async () => {
@@ -105,8 +104,8 @@ for (const width of [1024, 1280, 1366])
       expect(seen.actions).toEqual(["search", "Space-Menü", "Neue Aufgabe"]);
       expect(seen.search).toBe(36);
       expect(seen.outside).toEqual([]);
-      // before, the actions kept their room: 171, 427 and 513 px of the 583 px name
-      expect(seen.title).toBeGreaterThanOrEqual(Math.min(seen.whole - 2, 340));
+      // before, the actions kept their room: 171, 427 and 513 px of the 583 px name; 24 px stand between it and the first tab
+      expect(seen.title).toBeGreaterThanOrEqual(Math.min(seen.whole - 2, 330));
       // the tabs gave way before the title: whole tabs where they have room, the rest (or all of them) in "Mehr"
       expect(seen.cut).toEqual([]);
       expect(seen.tabs.length).toBeGreaterThan(0);

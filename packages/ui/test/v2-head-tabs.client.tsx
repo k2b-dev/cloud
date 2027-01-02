@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
 import { List, Pane, RecordHead, Row, Tabs, Workspace } from "../src/v2";
 
-// A record whose head scrolls away, with its tabs under it (src/v2/head-tabs.browser.test.ts).
+// A record with tabs under its name (src/v2/head-tabs.browser.test.ts).
 
 declare global {
   interface Window {
@@ -17,7 +17,6 @@ render(
     <Workspace>
       <Pane
         detail
-        headScrolls
         label="Einlieferung EL-2611-00038"
         head={
           <RecordHead

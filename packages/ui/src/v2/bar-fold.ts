@@ -42,12 +42,13 @@ type Watched = {
   shown: string;
   /** The icon-only menus of the end that can take the folded buttons as their first section. */
   hosts: Set<HTMLElement>;
-  /** Drawn by the server and not measured yet: the page shows the row as the server drew it. */
-  first: boolean;
-  /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
-  kept?: { width: number; words: string };
   /** The width of the start's "Mehr" when it last stood, in its language: its least counts it so while all tabs have room. */
   more?: { width: number; lang: string };
+  /**
+   * Where the tabs beside a name stand, and for which width, name and number of tabs that was decided: a count that
+   * changes in a tab, or a button that comes, does not decide it again, so the content under the head does not move.
+   */
+  place?: { of: string; below: boolean };
 };
 
 /**
@@ -89,6 +90,10 @@ const entryOf = (control: HTMLElement): MenuItem => {
   return href !== null ? { ...entry, href, page, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };
 
+/** The pane whose head this bar is: it says that the tabs of its head have a row of their own (`data-k2-tabs-below`). */
+const headPane = (bar: HTMLElement) =>
+  bar.matches('.k2-pane > [data-slot="head"] > .k2-bar') ? bar.parentElement?.parentElement : undefined;
+
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
 const fold = (bars: Iterable<Watched>) => {
   const all = [...bars].filter((entry) => entry.bar.isConnected);
@@ -105,23 +110,26 @@ const fold = (bars: Iterable<Watched>) => {
     if (now) entry.more = { width: now, lang };
     return entry.more?.lang === lang ? entry.more.width : 0;
   });
-  // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
-  // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
-  // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
-  // painted, so it keeps nothing.
-  const drawn = list.map(({ first, kept, parts, bar }) => {
-    if ((!first && !kept) || !parts.name) return;
-    const name = bar.querySelector<HTMLElement>(parts.name);
-    if (!name) return;
-    // Folding can free a line of metadata as well as a line of the title.
-    const height = first ? { name: name.getBoundingClientRect().height, bar: bar.getBoundingClientRect().height } : undefined;
-    return { name, height, width: bar.clientWidth, words: name.parentElement?.textContent ?? "" };
-  });
+  const places = list.map(({ bar }) =>
+    headPane(bar)
+      ? [
+          bar.getBoundingClientRect().width,
+          bar.querySelector(":scope > .k2-bar-start > :is(.k2-t-lead, .k2-strong)")?.textContent,
+          bar.querySelectorAll(":scope > .k2-bar-start > .k2-tabs-nav > .k2-tabs > .k2-tab").length,
+        ].join("\n")
+      : undefined,
+  );
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
-  const found = list.map((entry, index) => measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0));
+  const found = list.map((entry, index) => {
+    const stands = entry.place && entry.place.of === places[index] ? entry.place.below : undefined;
+    return measureBar(entry.bar, entry.parts, entry.parts === barParts, mores[index] ?? 0, stands);
+  });
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, away = false, least: quietLeast, fitted = true } = found[index]!;
+    const { folded: next, host, away = false, below = false, least: quietLeast, fitted = true } = found[index]!;
+    headPane(entry.bar)?.toggleAttribute("data-k2-tabs-below", below);
+    const of = places[index];
+    entry.place = of === undefined ? undefined : { of, below };
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -137,17 +145,6 @@ const fold = (bars: Iterable<Watched>) => {
       entry.folded = next;
     }
     entry.bar.toggleAttribute("data-k2-fitted", fitted);
-    const before = drawn[index];
-    if (before?.height) {
-      before.name.style.minHeight = `${before.height.name}px`;
-      entry.bar.style.setProperty("--k2-drawn-height", `${before.height.bar}px`);
-      entry.kept = { width: before.width, words: before.words };
-    } else if (before && entry.kept && (entry.kept.width !== before.width || entry.kept.words !== before.words)) {
-      before.name.style.removeProperty("min-height");
-      entry.bar.style.removeProperty("--k2-drawn-height");
-      entry.kept = undefined;
-    }
-    entry.first = false;
     // the words, the keycaps or the state of a button may have changed while it stayed folded
     const listed = next.filter(folds);
     const entries = listed.map(entryOf);
@@ -170,7 +167,7 @@ const fold = (bars: Iterable<Watched>) => {
       entry.shown = shown;
       entry.show(entries, host);
     }
-    // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
+    // the menu that holds the folded buttons says so, for the focus that returns to one of them (attach-live.tsx)
     for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
     // a "…" that has left the head takes no focus: the host's own "…" that stands for it does (`data-k2-host-menu-button`)
     const takes = away ? document.querySelector<HTMLElement>("[data-k2-host-menu-button]") : host;
@@ -178,7 +175,8 @@ const fold = (bars: Iterable<Watched>) => {
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (own()?.contains(document.activeElement)) return;
+        // hidden, it may still hold the focus until the next frame
+        if (own()?.matches(":not([hidden]):focus-within")) return;
         [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)
@@ -211,8 +209,9 @@ const watchFonts = () => {
   fonts = true;
   document.fonts.addEventListener("loadingdone", () => {
     for (const entry of watched) {
-      // a "Mehr" measured in the font before is no longer its width
+      // a "Mehr" measured in the font before is no longer its width, and the tabs find their place anew
       entry.more = undefined;
+      entry.place = undefined;
       later(entry);
     }
   });
@@ -278,8 +277,6 @@ const states = [
   "href",
   "data-filled",
   "data-overlay",
-  // a record's head that condenses folds every deed but its primary (record-head-condense.ts)
-  "data-k2-fold-all",
 ];
 
 /**
@@ -307,7 +304,7 @@ export type Fold = {
  * states in it. `served`: the server drew it, and the page shows it before it is first measured.
  */
 export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, served = false): Fold => {
-  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set(), first: served };
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set() };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
@@ -356,6 +353,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, se
       watched.delete(entry);
       due.delete(entry);
       for (const control of entry.folded) control.removeAttribute("data-k2-folded");
+      headPane(bar)?.removeAttribute("data-k2-tabs-below");
     },
     offer: (trigger) => {
       entry.hosts.add(trigger);

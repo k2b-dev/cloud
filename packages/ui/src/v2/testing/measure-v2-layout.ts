@@ -964,25 +964,26 @@ function measureInPage(options: InPage): DomResult {
     // tabs, or a kind that wrapped under a record's name, stands where nothing shows (#4671 gate: Accounts at 390). A
     // control in content that rests (`inert`) is none: no one can press it, so what stands over it on purpose hides
     // nothing a person could reach (an arranged Board's tools over the foot of a tile, #4671 gate).
-    // The rolled line covers the top of its own scroll area. Its actions still compete with one another,
-    // and a control that peeks out below the line still competes there.
-    const rolledHeads = new Map<Element, { line: Element; bottom: number }>();
-    for (const scroll of document.querySelectorAll(".k2-pane[data-head-rolled] > .k2-scroll")) {
-      const line = scroll.querySelector(':scope > [data-slot="head"] > .k2-ohead-line');
-      if (!line?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
-      const style = getComputedStyle(line);
-      if (style.opacity !== "1" || clear(style.backgroundColor)) continue;
-      rolledHeads.set(scroll, { line, bottom: line.getBoundingClientRect().bottom });
+    // A record's head stays over the top of its own column. Its parts still compete with one another, and a control that
+    // peeks out below the head still competes there.
+    const covering = new Map<Element, { head: Element; bottom: number }>();
+    for (const scroll of document.querySelectorAll(".k2-pane > .k2-scroll[data-head]")) {
+      const head = [
+        ...scroll.querySelectorAll(':scope > [data-slot="head"] > .k2-ohead, :scope > [data-slot="head"] > .k2-ohead > .k2-ohead-tabs'),
+      ].find((part) => getComputedStyle(part).position === "sticky" && part.getClientRects().length > 0);
+      if (head) covering.set(scroll, { head, bottom: head.getBoundingClientRect().bottom });
     }
     const seenBox = (element: Element) => {
       const r = element.getBoundingClientRect();
       const clip = clipOf(element);
-      const scroll = rolledHeads.size && element.closest(".k2-pane > .k2-scroll");
-      const head = scroll && rolledHeads.get(scroll);
+      const scroll = covering.size && element.closest(".k2-pane > .k2-scroll[data-head]");
+      const head = scroll && covering.get(scroll);
+      // the facts beside the name stand over the head
+      const inHead = head && (head.head.contains(element) || element.closest(".k2-ohead-more[data-k2-beside] .k2-ohead-facts"));
       return {
         left: Math.max(r.left, clip.left),
         right: Math.min(r.right, clip.right),
-        top: Math.max(r.top, clip.top, head && !head.line.contains(element) ? head.bottom : 0),
+        top: Math.max(r.top, clip.top, head && !inHead ? head.bottom : 0),
         bottom: Math.min(r.bottom, clip.bottom),
       };
     };
@@ -1102,14 +1103,15 @@ function measureInPage(options: InPage): DomResult {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
       // (the status's first row on the screen: set filters beside a StatusRow stand under it, though first in the page)
       const bar =
-        pane.querySelector(':scope > [data-slot="head"] > *') ??
+        pane.querySelector(':scope > [data-slot="head"] > *, :scope > .k2-scroll[data-head] > [data-slot="head"] > .k2-ohead') ??
         Array.from(pane.querySelectorAll(':scope > [data-slot="status"] > *'))
           .filter(visible)
           .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
       if (!bar || !visible(bar)) return null;
-      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
-      if (bar.matches("[data-k2-part='RecordHead']")) return null;
       const box = bar.getBoundingClientRect();
+      // a head that holds its toolbar draws its line under its own row, with the toolbar below it or in it
+      if (bar.parentElement?.hasAttribute("data-block") && getComputedStyle(bar).display === "grid")
+        return box.top + Number.parseFloat(getComputedStyle(bar).gridTemplateRows) + 1;
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
     };

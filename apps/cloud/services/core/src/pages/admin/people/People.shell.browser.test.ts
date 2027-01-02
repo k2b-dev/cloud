@@ -281,9 +281,9 @@ describe("Personen in the Cloud shell", () => {
       }
   }, 600_000);
 
-  test("an account's head scrolls away with its page; wide, its line stays", async () => {
+  test("an account's head stays over its page; on the phone it goes with it", async () => {
     // a long account in a narrow and a wide pane, and the phone: at 1440 px an account like Milan's fits without
-    // scrolling, and its head stays
+    // scrolling
     for (const [width, open] of [
       [1440, worstPerson],
       [1024, worstPerson],
@@ -295,29 +295,16 @@ describe("Personen in the Cloud shell", () => {
         await pane.locator(".k2-ohead").waitFor();
         if (shots) await tab.screenshot({ path: join(shots, `kopf-person-${width}.png`) });
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
-        if (width === 390) {
-          await tab.waitForFunction(() => {
-            const pane = document.querySelector(".k2-pane[data-detail]")!;
-            const column = pane.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
-            return pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
-          });
-          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
-        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const column = element.querySelector(":scope > .k2-scroll")!;
-          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          const head = element.querySelector(".k2-ohead")!.getBoundingClientRect();
           return {
-            // the page itself scrolled, and its head went with it, out of the column's sight
             scrolled: column.scrollTop > 0,
-            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
-            // the line with the name is what stands on top at its name
-            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+            head: Math.max(0, Math.round(head.bottom - column.getBoundingClientRect().top)),
           };
         });
-        // the phone's bar stays the way back, and no line comes there (no name to find on top)
-        expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        expect(where).toEqual({ scrolled: true, head: width === 390 ? 0 : 56 });
         if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
         expect(errors).toEqual([]);
       } finally {

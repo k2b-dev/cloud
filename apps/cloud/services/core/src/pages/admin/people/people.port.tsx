@@ -50,29 +50,20 @@ export const Hero = (props: {
   meta: string | null;
   /** Beside the figure, such as the strip of ending accounts. */
   beside?: JSX.Element;
-  action?: JSX.Element;
-  /** The phone's own place: under the tabs, scrolling away with the rows. */
-  phone?: boolean;
   /** A group's head follows, with its own line. */
   grouped?: boolean;
 }) => {
   // resolved once: a slot is an element, and asking for it twice would make it twice
   const beside = children(() => props.beside);
-  const action = children(() => props.action);
   return (
-    <div class="pl pl-hero" data-port="" data-phone={props.phone ? "" : undefined} data-grouped={props.grouped ? "" : undefined}>
+    <div class="pl pl-hero" data-port="" data-grouped={props.grouped ? "" : undefined}>
       <span class="pl-fig">{props.figure ?? "–"}</span>
       <div class="pl-what">
         <b>{props.word}</b>
         <Show when={props.meta}>{(meta) => <small>{meta()}</small>}</Show>
       </div>
-      <Show when={beside() || action()}>
-        <span class="pl-end" data-bare={beside() ? undefined : ""}>
-          {beside()}
-          <Show when={action()}>
-            <span class="pl-action">{action()}</span>
-          </Show>
-        </span>
+      <Show when={beside()}>
+        <span class="pl-end">{beside()}</span>
       </Show>
     </div>
   );

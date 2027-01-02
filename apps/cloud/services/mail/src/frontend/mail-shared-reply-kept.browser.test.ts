@@ -52,7 +52,10 @@ const openFirst = async () => {
 const openSecond = (room: Room) => open(MAIL_V2_PATH, 1440, undefined, room.join);
 
 const assign = async (page: Page) => {
-  await page.locator('[data-k2-part="RecordHead"]').getByRole("button", { name: "Mira Solberg", exact: true }).click();
+  await page
+    .locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]')
+    .getByRole("button", { name: "Mira Solberg", exact: true })
+    .click();
   const answered = page.waitForResponse((response) => response.url().endsWith("/conversations/assign"));
   await page.getByRole("dialog").getByText("Mir zuweisen", { exact: true }).click();
   await answered;

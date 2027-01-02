@@ -3,7 +3,7 @@ import { Button, FilterBar, Illustration, Pane, RecordHead, Table, Tabs, Text, W
 import { defineListQuery, field } from "../src/v2/list-query";
 
 /**
- * A record's head over a large table that scrolls itself (src/v2/head-shrinks.browser.test.ts): the record's tabs, a
+ * A record's head over a large table that scrolls itself (src/v2/table-virtual-wrap.browser.test.ts): the record's tabs, a
  * fact with a link, a filter bar as the pane's status and the table as its column, windowed (`virtual`) or a large
  * table (`grid`); with `phone`, a narrow pane shows the phone's list of the rows. `back` adds the pane's way back,
  * `sheet` makes the pane a detail in a phone's sheet, `group` groups the rows by their reason, and `late` leaves the
@@ -21,7 +21,7 @@ declare global {
 }
 
 const query = defineListQuery({
-  key: "head-shrinks.filters",
+  key: "table-wrap.filters",
   fields: {
     ort: field.choice({
       label: "Ort",
@@ -97,7 +97,7 @@ export const Fixture = (props: Shrinks) => {
           rowKey={(row) => row.key}
           sticky={props.table === "grid"}
           phone={props.phone ? (row) => ({ lines: [row.name, `${row.reason} · ${row.place}`] }) : undefined}
-          virtual={props.table === "virtual" ? { restoreKey: "head-shrinks" } : undefined}
+          virtual={props.table === "virtual" ? { restoreKey: "table-wrap" } : undefined}
           group={
             props.group
               ? (row) => (row.first ? { key: "first", head: () => "Erste Hälfte" } : { key: "second", head: () => "Zweite Hälfte" })

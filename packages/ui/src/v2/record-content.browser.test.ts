@@ -23,7 +23,10 @@ for (const width of [390, 1024, 1440])
       await settled(page);
       const hits = await page.locator('.k2-sh-end .k2-btn, a.k2-text:not([href="#terms"])').evaluateAll((targets) =>
         targets.map((target) => {
-          const box = target.getBoundingClientRect();
+          const own = target.getBoundingClientRect();
+          // a link in the quiet line of a record's head has its area around it: 24 px above, 6 px below, 44 px wide
+          const quiet = target.closest(".k2-ohead-meta") !== null;
+          const box = quiet ? new DOMRect(own.x, own.y - 24, Math.max(44, own.width), own.height + 30) : own;
           // Probe all four edges, including those facing the next target. Buttons have rounded corners.
           const owns = (x: number, y: number) =>
             target.contains(document.elementFromPoint(box.x + box.width / 2 + x, box.y + box.height / 2 + y));
@@ -56,7 +59,7 @@ for (const width of [390, 1024, 1440])
     }
   });
 
-test("only the chosen name and note change their line count, including in the server markup", async () => {
+test("a name over a quiet line keeps one line and only the chosen note changes its count, including in the server markup", async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 1400 } });
   try {
     await page.setContent(`<!doctype html><style>${css}</style>${markup}`);
@@ -65,8 +68,7 @@ test("only the chosen name and note change their line count, including in the se
     const count = await titles.evaluateAll((elements) =>
       elements.map((title) => title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
     );
-    expect(count[0]).toBe(2);
-    expect(count[1]).toBeGreaterThan(2);
+    expect(count).toEqual([1, 1]);
     expect(await titles.first().getAttribute("title")).toBe(await titles.last().textContent());
     expect(await page.locator(".k2-ohead-meta").last().textContent()).toBe("Lager");
     expect((await page.locator(".k2-sh-end .k2-btn").first().boundingBox())!.height).toBe(28);

@@ -131,7 +131,7 @@ for (const theme of ["light", "dark"] as const)
           await page.addScriptTag({ content: client });
           await page.waitForFunction(() => window.__k2Mounted === true);
           await settled(page);
-          const found = await page.evaluate((hasAccent) => {
+          const found = await page.evaluate(() => {
             const tab = document.querySelector<HTMLElement>(".k2-tab[aria-current]:not([data-overflow])")!;
             const style = getComputedStyle(tab);
             const probe = document.createElement("i");
@@ -140,7 +140,7 @@ for (const theme of ["light", "dark"] as const)
               probe.style.color = `var(${token})`;
               return getComputedStyle(probe).color;
             };
-            const expected = resolve(hasAccent ? "--k2-app-text" : "--k2-blue");
+            const expected = resolve("--k2-app-text");
             const label = resolve("--k2-text");
             let surface = "";
             for (let parent: Element | null = tab; parent; parent = parent.parentElement) {
@@ -172,7 +172,7 @@ for (const theme of ["light", "dark"] as const)
             };
             probe.remove();
             return result;
-          }, accent !== undefined);
+          });
           console.info(
             `Tab indicator ${theme} ${accent ?? "blue"}${inherited ? " inherited" : ""} ${place}: ${found.indicator} on ${found.background}, ${contrast(found.ink, found.surface).toFixed(2)}:1`,
           );
@@ -180,7 +180,7 @@ for (const theme of ["light", "dark"] as const)
           expect(found.label).toBe(found.expectedLabel);
           expect(found.thickness).toBe("2px");
           expect(found.more).toBe(place === "bar");
-          expect(found.height).toBe(place === "pane" || place === "bar" ? 44 : 56);
+          expect(found.height).toBe(56);
           expect(found.background).not.toBe("");
           expect(contrast(found.ink, found.surface)).toBeGreaterThanOrEqual(3);
           expect(errors).toEqual([]);

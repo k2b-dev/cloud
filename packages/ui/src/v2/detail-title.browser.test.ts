@@ -74,7 +74,7 @@ for (const width of [1440, 390])
       if (width === 390) expect(found.cut).toBe(true);
       // two lines of 24, the head's 8 px above and below and its line: 65 px. The head no longer meets the 52 px of
       // the status row beside it (K1 holds for one line only).
-      expect(found.height).toBe(2 * 24 + 2 * 8 + 1);
+      expect(found.height).toBe(heights.head);
     });
   });
 
@@ -85,13 +85,13 @@ test("at 1440: a short title stays one line, and the head beside the list keeps 
       const found = await head(page);
       expect(found.lines).toBe(1);
       expect(found.cut).toBe(false);
-      expect(found.height).toBe(heights.status);
+      expect(found.height).toBe(heights.head);
     },
     "Rechnungen prüfen",
   );
 });
 
-test("at 1440: a title longer than two lines ends in “…” after the second, the head stays 65 px", async () => {
+test("at 1440: a title longer than two lines ends in “…” after the second, the head stays 56 px", async () => {
   const longer = `${longTitle}; danach die Lieferscheine der Werkstatt Nord nachtragen, die Mahnungen an Hofmann und Söhne stoppen und den Abschluss für November vorbereiten`;
   await withPage(
     1440,
@@ -100,7 +100,7 @@ test("at 1440: a title longer than two lines ends in “…” after the second,
       expect(found.lines).toBe(2);
       expect(found.cut).toBe(true);
       expect(found.tooltip).toBe(longer);
-      expect(found.height).toBe(2 * 24 + 2 * 8 + 1);
+      expect(found.height).toBe(heights.head);
     },
     longer,
   );

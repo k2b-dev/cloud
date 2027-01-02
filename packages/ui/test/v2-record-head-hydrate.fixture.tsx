@@ -1,8 +1,8 @@
 import { Bar, Button, Menu, Pane, RecordHead, Tabs, Text, Workspace } from "../src/v2";
 
 /**
- * A record's head with every slot that takes JSX, as a pane's head (`actions`, `problem`, `tabs`), as the head of a pane
- * whose head scrolls away (its line has its own deeds) and in the start of a head bar (`switcher`), made on the server
+ * A record's head with every slot that takes JSX, as a pane's head (`actions`, `problem`, `tabs`, and a
+ * `meta` with a link) and in the start of a head bar (`switcher`), made on the server
  * and hydrated (src/v2/record-head-hydration.browser.test.ts, #5378).
  */
 export const Fixture = () => (
@@ -39,7 +39,6 @@ export const Fixture = () => (
       />
       <Pane
         label="Auftrag"
-        headScrolls
         head={
           <RecordHead
             name="Auftrag A-2612-00007"

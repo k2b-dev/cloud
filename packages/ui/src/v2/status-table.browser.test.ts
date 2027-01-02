@@ -991,10 +991,10 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
           };
         });
       const folded = await shape();
-      // The frame leaves room for focus. The native search keeps its full touch target.
+      // The head is 56 px high, so the frame and the native search have the full touch target.
       expect((await search.boundingBox())?.height).toBe(44);
       expect(folded).toEqual({
-        size: [36, 36],
+        size: [36, 44],
         left: folded.left,
         right: folded.right,
         middle: 0,
@@ -1010,7 +1010,7 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
       expect({ left: open.left, right: open.right, height: open.size[1], middle: open.middle }).toEqual({
         left: textEdge.phone,
         right: textEdge.phone,
-        height: 36,
+        height: 44,
         middle: 0,
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line

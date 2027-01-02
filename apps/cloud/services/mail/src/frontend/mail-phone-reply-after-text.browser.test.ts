@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { answerDraftRoom } from "./mail-draft-room.test-fixture";
-import { MAIL_V2_PATH, mailV2Suite, rowLink, textsStand } from "./mail-v2-suite.test-fixture";
+import { MAIL_V2_PATH, mailV2Suite, openChat, rowLink, textsStand } from "./mail-v2-suite.test-fixture";
 
 /**
  * On a phone the text of an opened message comes first; the reply editor nobody sees yet is set up after it (#7382).
@@ -224,7 +224,7 @@ describe("the reply editor of a phone comes after the text", () => {
   for (const [name, width, change] of [
     ["the desktop", 1440, undefined],
     ["a phone that turns wide meanwhile", 390, (page: Page) => page.setViewportSize({ width: 1280, height: 844 })],
-    ["the chat", 390, (page: Page) => page.getByRole("button", { name: "Chatansicht", exact: true }).click()],
+    ["the chat", 390, (page: Page) => openChat(page)],
   ] as const)
     test(`${name} sets it up without the text`, async () => {
       const { page, seeds } = await openPhone({ text: "held", width });
@@ -768,7 +768,7 @@ describe("the first words of a reply on a phone", () => {
       while (seeds.length === 0) await Bun.sleep(25);
       await replyTo(page, "DemoMsg1");
       await page.keyboard.type("Nur für Brandt");
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).click();
+      await openChat(page);
       await page.locator(".mail-rp[data-chat]").waitFor();
       expect(await page.locator(FIRST).inputValue()).toBe("Nur für Brandt");
       release();

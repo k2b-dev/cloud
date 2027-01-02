@@ -4,7 +4,7 @@ import { Avatar, Button, Chip, Pane, RecordHead, Text, Workspace } from "../src/
 
 // A record's head with five facts (src/v2/record-head-facts.browser.test.ts), as Mail's reader has them: where it
 // stands, who has it, what is linked, its tags with "+", and who reads along. Beside a list of 760 px, so the record is
-// about as wide as Mail's reader at 1440 px (692 px) and the fifth wraps. While the page is open, the fifth fact comes
+// about as wide as Mail's reader at 1440 px (692 px) and the facts stand under its head. While the page is open, the fifth fact comes
 // and goes (`window.__reading`), and the face of who has it comes and goes (`window.__face`).
 
 declare global {
@@ -33,7 +33,6 @@ render(
         </Pane>
         <Pane
           detail
-          headScrolls
           label="Angebot Eichenplatten – Liefertermin"
           back={{ label: "Alle E-Mails", href: "#" }}
           head={

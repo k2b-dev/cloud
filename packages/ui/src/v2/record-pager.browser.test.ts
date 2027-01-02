@@ -39,7 +39,7 @@ const withPage = async (
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    if (scrolls) await page.evaluate(() => (window.__k2HeadScrolls = true));
+    if (scrolls) await page.evaluate(() => (window.__k2LongRecord = true));
     if (two) await page.evaluate(() => (window.__k2TwoRecords = true));
     if (nested) await page.evaluate((order) => (window.__k2Nested = order), nested);
     await page.addScriptTag({ content: client });
@@ -277,61 +277,21 @@ test("the first and the last record keep their step, disabled; nothing moves fro
   });
 }, 20_000);
 
-test("where the head scrolled away, its line carries the pager and the keys reach that copy", async () => {
+test("1440 px, scrolled: the head stays with its pager, and the keys still page", async () => {
   await withPage(
     1440,
     async (page) => {
+      const before = await read(page);
       await page.evaluate(() => {
         document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 4000;
       });
-      await page.waitForSelector(".k2-pane[data-head-rolled]");
       await settled(page);
-      const line = await page.evaluate(() => {
-        const pager = document.querySelector<HTMLElement>(".k2-ohead-line .k2-pager")!;
-        return {
-          shows: pager.checkVisibility({ visibilityProperty: true }) && !pager.closest("[inert]"),
-          text: pager.querySelector(".k2-pager-at")!.textContent,
-          beforeDeeds: pager.parentElement!.firstElementChild === pager,
-        };
-      });
-      expect(line).toEqual({ shows: true, text: "3von 17", beforeDeeds: true });
+      expect(await read(page)).toEqual(before);
       await page.keyboard.press("ArrowRight");
       expect(await pages(page)).toEqual(["#el-4"]);
-      await page.locator(".k2-ohead-line").getByRole("link", { name: "4 von 17, zur Liste" }).click();
+      await page.getByRole("link", { name: "4 von 17, zur Liste" }).click();
       expect(await pages(page)).toEqual(["#liste"]);
-      // the line name's own 15/20 (a head line's name, older than the pager) is no type role yet: left out here
-      expect((await measureV2Layout(page)).problems.filter((problem) => !problem.endsWith("in b.k2-ohead-line-name"))).toEqual([]);
-    },
-    true,
-  );
-}, 20_000);
-
-test("390 px, a head that scrolls away: the two symbols stand at the way back's end, before the deeds", async () => {
-  await withPage(
-    390,
-    async (page) => {
-      const found = await page.evaluate(() => {
-        const pager = document.querySelector<HTMLElement>(".k2-ohead-line .k2-pager")!;
-        const steps = [...pager.querySelectorAll<HTMLElement>(".k2-btn")];
-        const back = document.querySelector<HTMLElement>(".k2-pane-back")!;
-        const name = [...back.querySelectorAll<HTMLElement>("*")].reverse().find((part) => part.textContent === "Einlieferungen") ?? back;
-        return {
-          steps: steps.filter((step) => step.checkVisibility() && !step.closest("[inert]")).map((step) => step.getAttribute("aria-label")),
-          at: pager.querySelector<HTMLElement>(".k2-pager-at")!.checkVisibility(),
-          beforeDeeds:
-            pager.parentElement!.firstElementChild === pager &&
-            pager.getBoundingClientRect().right <= pager.nextElementSibling!.getBoundingClientRect().left,
-          // the way back's name ends before the pager
-          clear: name.getBoundingClientRect().right <= pager.getBoundingClientRect().left,
-          // the head's own pager gives way to this one, as its deeds do
-          headPager: document.querySelector<HTMLElement>(".k2-ohead-top .k2-pager")!.checkVisibility(),
-        };
-      });
-      expect(found).toEqual({ steps: ["Vorheriger", "Nächster"], at: false, beforeDeeds: true, clear: true, headPager: false });
-      await page.keyboard.press("ArrowRight");
-      expect(await pages(page)).toEqual(["#el-4"]);
-      await page.locator(".k2-ohead-line").getByRole("link", { name: "Nächster" }).click();
-      expect(await pages(page)).toEqual(["#el-5"]);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
     },
     true,
   );

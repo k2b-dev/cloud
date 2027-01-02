@@ -60,7 +60,17 @@ const useSaveState = () => {
   };
   const tone = () => (state() === "failed" || state() === "invalid" ? "bad" : state() === "unknown" ? "warn" : undefined);
   const pending = () => ["draft", "failed", "invalid", "saving"].includes(state());
-  return { t, controls, state, text, tone, pending };
+  /** Every state in its words, so the place that shows one keeps the room of the longest. */
+  const words = () => [
+    t().saved,
+    t().savedAt({ time: controls()?.savedAt ?? "00:00" }),
+    t().draft,
+    t().saving,
+    t().failed,
+    t().invalid({ count: controls()?.invalidCount ?? 1 }),
+    t().unknown,
+  ];
+  return { t, controls, state, text, tone, pending, words };
 };
 
 /** Discard and Save of the page's settings draft. */
@@ -117,6 +127,6 @@ export function SettingsSaveDeeds() {
 
 /** The draft's state as a fact of a `RecordHead` ("Änderungen: Noch nicht gespeichert"). Call it in a component. */
 export const useSettingsSaveFact = (): (() => RecordFact) => {
-  const { t, text, tone } = useSaveState();
-  return () => ({ label: t().changes, value: text(), status: tone() });
+  const { t, text, tone, words } = useSaveState();
+  return () => ({ label: t().changes, value: text(), status: tone(), reserve: words() });
 };

@@ -211,7 +211,7 @@ for (const { width, which, extra, pane } of cases)
         if (pane === 400) {
           // a pane under 480 px of a wide window: the quiet bar is a status row under the head's line, as on the phone,
           // where a selection takes its place (#5898); the head keeps its row (K1 beside the item), count and order show
-          expect([count, view, live.block, live.height]).toEqual([true, true, "line", 49]);
+          expect([count, view, live.block, live.height]).toEqual([true, true, "line", 56]);
           // as in the phone's own line: the row's first part (the quick filter) starts on the pane's edge, where the
           // rows' symbols start, and the filter stands at the row's end (one edge for the pane, not the filter's
           // symbol before the row's words)

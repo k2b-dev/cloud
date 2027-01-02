@@ -34,6 +34,8 @@ for (const head of ["record", "bar"] as const)
         await page.evaluate((head) => {
           window.__closeOrder = head;
         }, head);
+        // a wide window with a record in 700 px: its deeds have no room beside the name's 280 px
+        if (head === "record" && width === 1440) await page.addStyleTag({ content: "#root { right: 740px !important; }" });
         await page.addScriptTag({ content: client });
         await page.waitForFunction(() => window.__k2Mounted === true);
         await page.locator(".k2-bar-fold:not([hidden]) .k2-btn").first().waitFor({ state: "visible" });

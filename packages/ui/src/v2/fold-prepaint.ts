@@ -1,4 +1,4 @@
-import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
+import { measureBar, measureRecordHead, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { measureRowDeeds } from "./row-deed";
 
 /**
@@ -24,6 +24,7 @@ export function prepaint(
   settle: typeof settleTabs,
   steps: typeof measureSteps,
   deeds: typeof measureRowDeeds,
+  place: typeof measureRecordHead,
 ): void {
   if (!scope) return;
   // the height of a list's search, under which its column heads stand while the search stays (filter-hold.ts)
@@ -32,6 +33,18 @@ export function prepaint(
   // the height of what an app draws above the rows of its list, under which the heads of groups stand (virtual-list.tsx)
   for (const head of scope.querySelectorAll<HTMLElement>(".k2-virtual-head + .k2-virtual"))
     head.style.setProperty("--k2-virtual-head", `${head.previousElementSibling?.getBoundingClientRect().height ?? 0}px`);
+  // the phone rows of a table in an application's own scroll area: what stays at the top of the record's column does not
+  // stand in there, so the headings of their groups begin at the area's top, as `ownArea` says it live (table-room.ts)
+  for (const list of scope.querySelectorAll<HTMLElement>(".k2-scroll[data-head] .k2-table-phone[data-grouped]")) {
+    let area = list.parentElement;
+    while (
+      area &&
+      !area.matches(".k2-scroll, .k2-table-phone, .k2-table-scroll") &&
+      !/^(auto|scroll)$/.test(getComputedStyle(area).overflowY)
+    )
+      area = area.parentElement;
+    if (area && !area.matches(".k2-scroll, .k2-table-phone, .k2-table-scroll")) list.style.setProperty("--k2-table-offset", "0px");
+  }
   // A row's deed goes below its text where the name would get too little room (row-deed.ts), and until the row comes
   // alive a new width places it again. All rows are measured together.
   const acts = [...scope.querySelectorAll<HTMLElement>(".k2-row[data-action]:not([data-lines='1']):is([data-time], [data-beside])")].filter(
@@ -154,6 +167,8 @@ export function prepaint(
     bar.removeAttribute("data-k2-measuring");
     if (found.least === undefined) bar.style.removeProperty("--k2-quiet-least");
     else bar.style.setProperty("--k2-quiet-least", `${Math.ceil(found.least)}px`);
+    if (bar.matches('.k2-pane > [data-slot="head"] > .k2-bar'))
+      bar.parentElement?.parentElement?.toggleAttribute("data-k2-tabs-below", found.below === true);
     // marked `pre`: as the page comes alive, `Bar` takes back the script's marks only, never a live fold's
     for (const part of found.folded) part.setAttribute("data-k2-folded", "pre");
     // the bar's own "…" shows where it lists a part and no menu of the end takes them; an end the server sent hidden (a
@@ -165,11 +180,10 @@ export function prepaint(
     bar.toggleAttribute("data-k2-fitted", found.fitted !== false);
   };
   // A record's own head (`RecordHead` as a pane's head) folds its deeds beside its name as the live head does
-  // (components.tsx, `useHeadFold`): its name may take more lines (`--k2-name-lines`) before a deed folds.
+  // (components.tsx, `useHeadFold`).
   const recordParts = {
     start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
     end: ":scope > .k2-ohead-end",
-    name: ":scope > .k2-ohead-name > .k2-record-title",
   };
   const records = (root: Element) =>
     [...root.querySelectorAll<HTMLElement>(".k2-ohead-top")].filter((row) => row.querySelector(":scope > .k2-ohead-end"));
@@ -208,8 +222,25 @@ export function prepaint(
       }
     }
     for (const row of records(scope)) if (asleep(row) && (again || !row.hasAttribute("data-k2-fitted"))) foldRecord(row);
+    placeHeads();
+  };
+  // Then where a record's facts stand, and whether its name stands whole: also in a head of a page without scripts of
+  // its own, which nothing else would place, and until a head comes alive at every new width and late font.
+  const places = [...scope.querySelectorAll<HTMLElement>(".k2-ohead")];
+  const sleeps = (head: HTMLElement) => head.isConnected && !("k2Alive" in (head.firstElementChild ?? head));
+  const placeHeads = () => {
+    for (const head of places) if (sleeps(head)) place(head);
   };
   run(false);
+  if (places.length > 0 && typeof ResizeObserver === "function") {
+    const watch = new ResizeObserver((changes) => {
+      for (const { target } of changes) if (!target.parentElement || !sleeps(target.parentElement)) watch.unobserve(target);
+      // in the next frame, after the fold of the deeds, as above
+      requestAnimationFrame(placeHeads);
+    });
+    for (const head of places) if (head.firstElementChild) watch.observe(head.firstElementChild);
+    document.fonts?.ready.then(() => requestAnimationFrame(placeHeads));
+  }
   // Until a head comes alive (before it measures), a font that arrives late or a new width folds it again, so the page
   // that hydrates finds it as it will keep it. Each head on its own: a head in an island of its own may come alive long
   // after another. The script lets go of the window's fonts and the workspace's size once every head is alive, or once
@@ -285,4 +316,4 @@ export function prepaint(
  * of their module (fold-prepaint.test.ts).
  * @example `<head><script>${foldScript}</script>…`
  */
-export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps},${measureRowDeeds})}`;
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps},${measureRowDeeds},${measureRecordHead})}`;

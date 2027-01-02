@@ -1019,9 +1019,7 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   const withMeta = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", meta: "Ort · Berlin", wrap: true }));
   expect(withMeta.match(/<div class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
-  // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
-  expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
-  expect(person).not.toContain("k2-record-strut");
+  // the head writes the mark's place itself, which its stylesheet needs (no `:has()`)
   expect(mark).toContain('data-record=""');
 });
 

@@ -414,23 +414,22 @@ statements. Below them a `Pane.Split`: the main column with
 - States: `empty` (a new customer), `loading` and `failed` (the history,
   which loads on its own: its state stands in its section).
 
-## record-scroll.tsx: a record whose head scrolls away
+## record-scroll.tsx: a record with facts, a problem and views
 
 ![record scroll at 1440 px](../images/record-scroll-1440.png)
 ![record scroll at 390 px](../images/record-scroll-390.png)
 
-`Pane headScrolls detail back` with `RecordHead` (mark, name, `meta`, four
-`facts`, a `problem`, `actions`, `tabs`) as its `head`; `Section`s of rows
-and a `Section` with `Facts`. Scrolled down, the head goes with the column
-and its line stays over the pane's top with the tabs under it. On the
-phone the head scrolls away whole and no line comes: the way back stays
-with the head's deeds at its end. The contract's fact also stands under
-"Details", so the phone leaves it out of the head (`wideOnly`).
+`Pane detail back` with `RecordHead` (mark, name, `meta`, four `facts`, a
+`problem`, `actions`, `tabs`) as its `head`; `Section`s of rows and a
+`Section` with `Facts`. The head stays while the column scrolls: 56 px for
+the name and the actions, 40 px for the views. The facts stand beside the
+name where all of them fit, otherwise in the white row under the head; the
+problem stands in that row, which scrolls away with the content. On the
+phone the views and the way back stay. The contract's fact also stands
+under "Details", so the phone leaves it out of the head (`wideOnly`).
 
-- For a tall head only: a head of one line stays a head `Bar`.
-- The head's facts in the order of their weight: the line keeps the first
-  ones that fit beside the whole name.
-- Pass `actions` in place: the line draws its own copy of them.
+- The facts in the order of their weight.
+- States: `paged` (opened from a list) and `way` (the request's progress).
 
 ## record-groups.tsx: a record tab with groups
 

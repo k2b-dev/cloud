@@ -18,21 +18,33 @@ The deliveries of the same customer. A `Band` in a tone carries the one statemen
 
 <Example recipe="record-groups" height="640" default="Deliveries" />
 
-## A head that scrolls away
+## The head of a record
 
-A record with a tall head, its facts and its problem: with `Pane headScrolls` the head stands first in the column and scrolls with it. Once it has gone, its line stays over the pane's top: the sign, the name, the facts that fit and the same actions, with no sign of a problem or a note beside the name, and the tabs stick under it. Nothing jumps, because the head never changes its height. On the phone the head scrolls away whole and no line comes: the way back stays and carries the head's actions at its end as square symbols, room for two and "…". An action or a fact the phone does without is marked `wideOnly` (`Button wideOnly`, `Menu wideOnly`, `RecordFact.wideOnly`), and the app keeps it in its "…" or its foot; nothing gives way on its own, and while developing the pane warns of more actions than fit. Scroll the example.
+Every head of a list and of a record is 56 px high. Views that do not fit beside the name have a row of 40 px of their own in the same colored head, 96 px together. In a `Pane.Split` the head of the list and the head of the record share one lower line, also when only one of them has a row for views. An application sets none of this.
+
+- **In the head:** the sign or picture, the name over one quiet line, the kinds, the pager and the actions.
+- **Facts:** they all stand beside the name, each value over its label. Where they do not all fit, they all stand in a white row below the head, in your order. On the phone they always stand in the white row.
+- **In the white row too:** the actions that keep their words (`deeds`), the way (`steps`), the `problem` and the `note`. Without such content there is no white row.
+- **While scrolling:** the head stays. The white row belongs to the content and scrolls away with it. On the phone only the views and the way back stay. Nothing changes its height, so nothing jumps.
+- **A long name:** it is cut with “…”. The tooltip shows the whole name, and on the phone it stands at the start of the white row.
+
+The server measures nothing, so a small script decides before the browser first paints whether the facts stand beside the name. Cloud pages bring it along. Outside Cloud, add `<script>${foldScript}</script>` to the `<head>`.
+
+Leave out on the phone what the application keeps elsewhere with `wideOnly` (`Button`, `Menu`, `RecordFact`). Scroll the example.
 
 <Example recipe="record-scroll" height="640" default="Delivery" />
 
 ### A head over a large table
 
-A record whose column holds a large table that scrolls itself (a `Table sticky`, or a windowed `Table virtual` that is alone in the column) needs no prop: on a wide screen its `RecordHead` gives way to the rows as they scroll, pixel for pixel, down to its line of 60 px with the sign, the name and the actions. The quiet line, the facts, the way (`steps`), the problem and the note fade out by half the way, the sign goes from 40 to 32 px and the name from 18 to 16 px. The head's `tabs`, the pane's `status` (such as a `FilterBar`) and the table's column head stand under it; scrolled back to the top, the head stands whole again. The rows move with the finger and nothing jumps. The server draws the whole head, so the first frame is the same with and without script. With less motion, the head on a wide screen stays as it is. On the phone the head, its tabs, the `status` and the way back scroll away with the rows, pixel for pixel, and come back with them, so the rows get the whole screen; this follows the finger and does not animate, so it holds with less motion too. A drag on the head moves the rows, its actions, links and tabs stay pressable, and the focus that comes to a part that went up brings it back into sight. A phone's sheet (`phone="sheet"`) keeps its head with its grip. Use `Pane headScrolls` instead for a column that scrolls as a whole.
+A large table (`Table sticky` or `Table virtual`) below a `RecordHead` scrolls with the column of its pane, and needs no prop. The head and the headings of the table stay in view, the white row scrolls away. On the phone the views stay, and the headings or the row of the current group stand below them.
 
-The table can share its column with other content, such as a search field or a notice above it. That content and the table stand directly below each other, under the head. A `Table sticky` still scrolls itself: the head gives way to its rows as above, and the content above the table moves up with the head's lower edge and stays. So the rows can be read in a low window too, such as a phone on its side. A `Table virtual` scrolls with its column instead: the head stays whole on a wide screen and scrolls away on the phone. The column head and the row of the current group stay in view in every case. The pane reads this from the layout while the page is open: the head can arrive after the table or give way to the head of another record, and content that is hidden or has no height does not count. When content above scrolled rows comes or goes, the rows stay where they are on the screen. A line below the table counts as content for a `Table virtual` only. With two large tables in one column, each `Table sticky` scrolls in its own part, which has room for at least four rows, and each `Table virtual` stands in full height and scrolls with the column. The head then stays whole on a wide screen and scrolls away with the column on the phone.
+Other content can share the column with the table, such as a search field or a notice. When content above scrolled rows comes, goes or changes its height, the rows stay where they are on the screen. The same holds when the head arrives after the table or gives way to the head of another record. Two large tables stand below each other in full height.
+
+Below a plain head, a large table that is alone in its column still scrolls itself.
 
 ### Page through a list
 
-A record opened from a list can page through it with `RecordHead pager`: "‹ 3 of 17 ›" stands before the actions, "3 of 17" leads back to the list, and the two steps open the record before and after. The app gives the place (`index`, counted from 1), the `total` and the addresses (`list`, `prev`, `next`), each with an `onNavigate` where it opens records in place. On the first and the last record the missing step stays, disabled, and the place of "3" is as wide as the largest place, so nothing in the head moves from record to record. ← and → page as well: never in a field, a dialog, a menu, a listbox, on a tab or a `SegmentedControl`, or in another part that moves with arrows itself (a choice, a slider, a grid), never with a modifier, never on a held key and never while an input method composes, one press for one record. They page the nearest paged record around the focus (a record inside another, such as a position in a delivery, pages itself); with the focus on the page itself only a page's one pager takes them, so of two paged records side by side only the one a person works in moves. The line of a head that scrolled away carries the pager too. On the phone only the two symbols stand: in the head, or, where the head scrolls away, at the end of the way back before the actions, which keeps room for them. Choose the state "Paged".
+A record opened from a list can page through it with `RecordHead pager`: "‹ 3 of 17 ›" stands before the actions, "3 of 17" leads back to the list, and the two steps open the record before and after. The app gives the place (`index`, counted from 1), the `total` and the addresses (`list`, `prev`, `next`), each with an `onNavigate` where it opens records in place. On the first and the last record the missing step stays, disabled, and the place of "3" is as wide as the largest place, so nothing in the head moves from record to record. ← and → page as well: never in a field, a dialog, a menu, a listbox, on a tab or a `SegmentedControl`, or in another part that moves with arrows itself (a choice, a slider, a grid), never with a modifier, never on a held key and never while an input method composes, one press for one record. They page the nearest paged record around the focus (a record inside another, such as a position in a delivery, pages itself); with the focus on the page itself only a page's one pager takes them, so of two paged records side by side only the one a person works in moves. On the phone only the two symbols stand. Choose the state "Paged".
 
 ## Section or group?
 
@@ -57,7 +69,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Use it at the top of a page or pane that shows one thing: a customer, an invoice, a delivery. It says what is open and holds its actions. It has two forms:
 
-- As the `head` of a `Pane` it is a full head with facts, progress and tabs. This is the usual form.
+- As the `head` of a `Pane` it is the head of the record, with facts, progress and tabs. This is the usual form.
 - In the `start` of a head `Bar` it is one line with the name, `kinds` and `ids`. Put the actions in the `end` of the `Bar`.
 
 Give a person an `avatar`, and a thing or a place a `mark`. Show up to about four `facts`, and put the rest in [Facts](/en/ui/v2/record-and-detail/facts) on the page.
@@ -67,28 +79,25 @@ Give a person an `avatar`, and a thing or a place a `mark`. Show up to about fou
 **In a pane**
 
 - **Actions:** pass `Button`s and a `Menu`. When they do not fit beside the name, they move into a “…” menu, the last one first. Buttons with an icon show only the icon on a phone, so give each one an icon. An action that must always keep its words, such as “Revoke” for a shared link, goes in `deeds`. The close button of a detail pane gets `closes`; on a phone the way back replaces it.
-- **Write `actions` and `deeds` as JSX in the prop.** The head may draw them twice, for example in the line that stays after scrolling. An element stored in a variable can only be in one place.
-- **Second line:** `meta` takes text or a link, such as `meta={<Text href={customer.url}>{customer.name}</Text>}`.
-- **Long names** wrap between words. `clampName` limits them to two lines; the full name stays in the heading and its tooltip.
-- **Facts:** mark one amount or count with `lead`, and pass it as a string or a number. A fact with `wideOnly` is missing on a phone, so show it elsewhere too.
+- **Second line:** `meta` takes text or a link, such as `meta={<Text href={customer.url}>{customer.name}</Text>}`. It takes one line. On the phone, a text that does not fit stands in the white row below the head.
+- **Long names** take one line above `meta`, and up to two lines without it. What is cut stays whole in the heading and its tooltip, and on the phone at the start of the white row.
+- **Facts:** mark one amount or count with `lead` to show it in the color of the application. A fact with `wideOnly` is missing on a phone, so show it elsewhere too.
 - **Progress:** `steps` takes the props of [Steps](/en/ui/v2/record-and-detail/steps). Use it when the progress is the state of the whole record.
 - **Problems:** `note` has a title, a sentence and one action. `problem` is a single line. Use one of them.
 - **Paging:** `pager` adds “previous” and “next” for a record opened from a list. Leave out `prev` on the first record and `next` on the last.
-- **Side panels:** `compact` brings the parts closer together.
 - **Focus:** when the keyboard opens a detail, move focus to its name, so a screen reader says what opened: `document.querySelector<HTMLElement>("h1[data-k2-name]")?.focus()`. The Tab key never stops at the name, and it draws no focus ring. This also works for a head in a bar.
 
 **While scrolling**
 
-- To let the head scroll away, set `headScrolls` on the `Pane`. A line with the name and the actions stays, but only text and numbers from `meta` and `facts` are repeated there.
-- If columns in a `Pane.Split` scroll below the head, set `condense` instead. The head then becomes one line with the name, the main action and “…”. `brief` adds one short value to it, such as the open amount.
-- Never use both. A head above a large table that scrolls itself needs neither; it shrinks by itself.
+- The head stays in view, and the white row below it scrolls away with the content. On the phone the views and the way back stay.
+- `Pane headScrolls`, `condense`, `brief` and `compact` are deprecated. They have no effect, and you can remove them. Give a value that stood in `brief` as a fact with `lead`.
 
 **In a bar**
 
 - On a phone, `ids` are hidden and `kinds` give way to the name. Show both in the page's `Facts` as well.
 - An entry in `ids` can be a link and have a copy button: `{ label: "Customer", value: "K7R2M", href: customerUrl, copy: true }`.
 - The name takes one line. `wrap` lets it use more, and the head grows with it.
-- `compact` makes the name smaller for a side panel. `switcher` puts a `Menu variant="text"` right after the name, such as the thread of a chat.
+- `switcher` puts a `Menu variant="text"` right after the name, such as the thread of a chat.
 
 <Props of="RecordHead RecordFact RecordNote RecordId" />
 
@@ -96,7 +105,7 @@ Give a person an `avatar`, and a thing or a place a `mark`. Show up to about fou
 
 Use it in the head of a detail pane whose content starts with its own title, such as an open task. While that title is visible, the head shows the `children`, for example “4 of 12”. Once the title has scrolled away, the head shows the `name`.
 
-A record with a [RecordHead](/en/ui/v2/record-and-detail/record-head) does not need it: use `Pane headScrolls` there.
+A record with a [RecordHead](/en/ui/v2/record-and-detail/record-head) does not need it: its name stays in view on a wide screen.
 
 #### Details
 

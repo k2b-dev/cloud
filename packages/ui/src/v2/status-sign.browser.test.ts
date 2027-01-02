@@ -122,7 +122,7 @@ for (const flags of ["", "head"])
         ["zuletzt vor 5 Min.", true, false],
       ]);
       expect(found.ends).toEqual([true, true]);
-      expect(found.height).toBe(flags ? 44 : 52);
+      expect(found.height).toBe(flags ? 52 : 56);
       expect((await measureV2Layout(page)).problems).toEqual([]);
       expect(await axe(page)).toEqual([]);
     });
@@ -134,7 +134,7 @@ for (const flags of ["", "head"])
       const found = await read(page);
       expect(found.sign).toMatchObject({ status: "warn", before: true, sameLine: true });
       // the mockup's one line: 52 px, 44 in a head's block
-      expect(found.height).toBe(flags ? 44 : 52);
+      expect(found.height).toBe(flags ? 52 : 56);
       // the figures in sight are the first ones, each whole, in the lead's line; the later ones gave way whole
       const seen = found.facts.map((fact) => fact.shown);
       expect(seen).toEqual(seen.map((_, index) => index < seen.filter(Boolean).length));
@@ -149,7 +149,7 @@ for (const flags of ["", "head"])
 test("at 390 a row without figures keeps its one line of 52 px and has no sign", async () => {
   await withPage(390, "plain", async (page) => {
     const found = await read(page);
-    expect([found.height, found.sign, found.facts]).toEqual([52, null, []]);
+    expect([found.height, found.sign, found.facts]).toEqual([56, null, []]);
   });
 });
 

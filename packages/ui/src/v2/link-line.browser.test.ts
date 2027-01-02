@@ -104,7 +104,7 @@ test("the first picture of the server is the browser's: the same links stand alo
   );
   await withPage(mouse, async (page) => {
     // what a head and a board measure once they are alive is not about links
-    const differs = (await page.evaluate(sentVsLive)).filter((place) => !/\[(style|data-k2-fitted)\]/.test(place));
+    const differs = (await page.evaluate(sentVsLive)).filter((place) => !/\[(style|data-k2-fitted|data-k2-beside)\]/.test(place));
     expect(differs).toEqual([]);
     expect(await lines(page)).toEqual(sent);
   });

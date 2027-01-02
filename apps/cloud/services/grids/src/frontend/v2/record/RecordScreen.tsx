@@ -1328,8 +1328,6 @@ export default function RecordScreen(props: RecordScreenProps) {
       <Pane
         label={heading()}
         scrollKey={`grids-record-${props.table.id}-${row()?.id ?? "neu"}`}
-        // the record's tall head scrolls away with the column and leaves its line: name, facts and deeds (#5379)
-        headScrolls
         head={
           <RecordHead
             name={heading()}

@@ -108,7 +108,10 @@ const linesOf = (page: Page) =>
     const pane = block.parentElement!.getBoundingClientRect();
     return [block, ...block.querySelectorAll<HTMLElement>("*")].filter((element) => {
       const style = getComputedStyle(element);
-      const drawn = style.display !== "contents" && parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== "none";
+      // a head that holds its toolbar draws its line at the head's own height, on the edge of its tint
+      const drawn =
+        style.display !== "contents" &&
+        ((parseFloat(style.borderBottomWidth) > 0 && style.borderBottomStyle !== "none") || /^100% 1px\b/.test(style.backgroundSize));
       return drawn && element.getBoundingClientRect().width >= pane.width * 0.8;
     }).length;
   });
@@ -133,12 +136,12 @@ describe("a pane's head and its status row are one block", () => {
       test(`with a path at ${width}px ${oneRow ? "in one row" : "in two rows"} (${live ? "hydrated" : "server"})`, async () => {
         await withPage(width, "path", live, async (page) => {
           const gap = middle(await boxOf(page, filter)) - middle(await boxOf(page, path));
-          // one row of the quiet head's 48 px and the block's line (#5898)
+          // one row of 56 px with its line
           if (oneRow) expect(Math.abs(gap)).toBeLessThan(4);
-          if (oneRow) expect((await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar'))?.height).toBe(49);
-          // two rows: the status row under the head; from 768 px close together (a head of 48 px over a row of 44)
+          if (oneRow) expect((await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar'))?.height).toBe(56);
+          // two rows: the status row (52 px) under the head (56 px)
           else expect(gap).toBeGreaterThan(30);
-          if (!oneRow && width >= 1024) expect(gap).toBeLessThan(52);
+          if (!oneRow && width >= 1024) expect(gap).toBeLessThan(56);
           expect(await linesOf(page)).toBe(1);
           if (width > 390) expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
         });

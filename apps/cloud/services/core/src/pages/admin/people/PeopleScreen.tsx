@@ -100,6 +100,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   const [asking, setAsking] = createSignal(false);
   /** Who "new" makes here: agents come with their keys and stay with their own page for now. */
   const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "agent" ? null : "person");
+  const newLabel = () => (newKind() === "guest" ? t().newGuest : t().newPerson);
   const source = () => apiParams(state()).toString();
   // Only the first failed server read waits for a retry. Returning here after another search is itself a request.
   const [enabled, setEnabled] = createSignal(props.first !== null);
@@ -226,7 +227,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     !props.overview || none() || kind() === "agent" ? undefined : (
       <EndStrip ctx={ctx()} ends={figures()?.ends ?? []} endLabel={stripEnd(clock(), figures()?.ends.length ?? 30)} />
     );
-  const hero = (phone = false) => (
+  const hero = () => (
     <Hero
       figure={figures() ? number(figures()?.needs ?? 0) : null}
       word={!props.overview ? t().unknown : none() && kind() === "agent" ? t().agents : t().needYou({ count: figures()?.needs ?? 0 })}
@@ -239,16 +240,6 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       }
       // beside an open account the figure stands alone, as the mockup draws it
       beside={props.open ? undefined : strip()}
-      phone={phone}
-      action={
-        phone || !newKind() ? undefined : props.open ? (
-          <Button icon="plus" label={newKind() === "guest" ? t().newGuest : t().newPerson} onClick={() => setAsking(true)} />
-        ) : (
-          <Button variant="primary" icon="plus" onClick={() => setAsking(true)}>
-            {newKind() === "guest" ? t().newGuest : t().newPerson}
-          </Button>
-        )
-      }
       grouped={grouped() && listed() && !failed()}
     />
   );
@@ -259,25 +250,31 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       scrollKey="admin-people"
       width={props.open ? { min: 340, default: 432 } : undefined}
       head={
-        <>
-          <Canvas label={t().people}>{hero()}</Canvas>
-          <Bar
-            start={
-              <Tabs
-                label={t().kinds}
-                items={[
-                  tab(undefined, t().all, counts()?.all),
-                  tab("people", t().internal, counts()?.people),
-                  tab("guests", t().guests, counts()?.guests),
-                  tab("agents", t().agents, counts()?.agents),
-                ]}
-              />
-            }
-          />
-        </>
+        <Bar
+          start={
+            <Tabs
+              label={t().kinds}
+              items={[
+                tab(undefined, t().all, counts()?.all),
+                tab("people", t().internal, counts()?.people),
+                tab("guests", t().guests, counts()?.guests),
+                tab("agents", t().agents, counts()?.agents),
+              ]}
+            />
+          }
+          end={
+            !newKind() ? undefined : props.open ? (
+              <Button icon="plus" label={newLabel()} onClick={() => setAsking(true)} />
+            ) : (
+              <Button variant="primary" icon="plus" floats onClick={() => setAsking(true)}>
+                {newLabel()}
+              </Button>
+            )
+          }
+        />
       }
-      // on the phone the figures stand under the tabs and scroll away with the rows
-      above={<Canvas label={t().people}>{hero(true)}</Canvas>}
+      // the figures stand under the tabs and scroll away with the rows
+      above={<Canvas label={t().people}>{hero()}</Canvas>}
       status={
         <FilterBar
           history="manual"
@@ -373,11 +370,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       // the room of a record beside the list, also while none is open: the bar stays where it is when one opens
       detail={400}
       // on the phone the new person floats; beside an open account the record is the page
-      primary={
-        props.open || !newKind()
-          ? undefined
-          : { label: newKind() === "guest" ? t().newGuest : t().newPerson, icon: "plus", onClick: () => setAsking(true) }
-      }
+      primary={props.open || !newKind() ? undefined : { label: newLabel(), icon: "plus", onClick: () => setAsking(true) }}
     >
       {/* without an open account the list is the page: a split would keep a place for "nothing chosen" */}
       <Show when={props.open} fallback={pane()}>

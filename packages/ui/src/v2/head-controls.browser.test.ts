@@ -98,23 +98,23 @@ for (const width of [1440, 1280, 1024, 390])
           }),
         );
       const rows = await measure();
-      const head = phone ? heights.tabs : heights.head;
-      // The 48 px list head has a hairline and, below 1080 px of pane, a second row of 44 px.
-      // A flow bar makes room for a phone field. The detail adds 8 px above and below it and its hairline.
+      const head = heights.head;
+      // Every head has 56 px with its hairline; below 1080 px of pane the list's toolbar takes a row of 52 px under it.
+      // A flow bar makes room for a phone field.
       expect(rows.map((row) => row.height)).toEqual([
         head,
         head,
         heights.bar,
         phone ? heights.status : heights.bar,
-        width - 2 * hairline.width >= 1080 ? 49 : 93,
-        phone ? 44 + 16 + 1 : heights.head,
+        width - 2 * hairline.width >= 1080 ? heights.head : heights.head + hairline.width + heights.status,
+        heights.head,
       ]);
       for (const row of rows) {
         expect(row.controls).toHaveLength(3);
         for (const control of row.controls) {
           expect(control.height).toBeGreaterThanOrEqual(heights.controlSmall);
           expect(Math.abs(control.above - control.below)).toBeLessThanOrEqual(1);
-          // A 36 px button in a 44 px head leaves 3.5 px on each side inside its hairline.
+          // A 44 px field in a 56 px head leaves 5.5 px on each side inside its hairline.
           expect(control.below).toBeGreaterThanOrEqual(3);
         }
       }

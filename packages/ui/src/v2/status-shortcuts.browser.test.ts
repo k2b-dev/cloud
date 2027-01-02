@@ -138,7 +138,7 @@ test("at 1440 the shortcuts stand whole at the end of the statement, before the 
     const found = await read(page);
     // coming alive shows or hides no shortcut and moves nothing
     expect(found).toEqual(sent);
-    expect(found.height).toBe(52);
+    expect(found.height).toBe(56);
     expect(found.lead.cut).toBe(false);
     expect(found.keys).toEqual([
       { label: "Wählen", place: "whole" },
@@ -229,7 +229,7 @@ test("in a narrow column a long lead and its figures keep their whole width; the
 test("at 390 with a mouse the lead keeps its words, the shortcuts take what is left and give way whole, the later first", async () => {
   await withPage({ width: 390 }, async (page) => {
     const found = await read(page);
-    expect(found.height).toBe(52);
+    expect(found.height).toBe(56);
     expect(found.lead.cut).toBe(false);
     // each shortcut stands whole or is gone whole; the ones in sight are the first ones
     const places = found.keys.map((key) => key.place);

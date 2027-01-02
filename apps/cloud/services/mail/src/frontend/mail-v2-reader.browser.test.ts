@@ -3,6 +3,7 @@ import type { Browser } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
+import { openChat } from "./mail-v2-suite.test-fixture";
 
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
@@ -37,7 +38,8 @@ for (const width of [1440, 390]) {
           const box = element.getBoundingClientRect();
           const pane = element.closest('[data-k2-part="Pane"]')!;
           const area = pane.getBoundingClientRect();
-          const head = pane.querySelector('[data-k2-part="RecordHead"]')!.getBoundingClientRect();
+          // the row below the head, which holds the tags and who has it
+          const head = pane.querySelector(".k2-ohead-more")!.getBoundingClientRect();
           return [box.top - head.bottom, box.left - area.left, area.right - box.right];
         });
       await settled(page);
@@ -71,7 +73,8 @@ for (const width of [1440, 390]) {
           summary.top - start.bottom,
         ];
       });
-      expect(gaps).toEqual([16, 12, 12]);
+      // the reply starts on the edge of the head above
+      expect(gaps).toEqual([width < 1024 ? 16 : 20, 12, 12]);
       await actions.getByRole("button", { name: "Antworten", exact: true }).press("Enter");
       const dialog = page.getByRole("alertdialog", { name: "Absender fehlt" });
       await dialog.waitFor();
@@ -110,7 +113,7 @@ for (const width of [1440, 390]) {
         element.closest('[data-k2-part="Pane"]')!.querySelector('[data-k2-part="RecordHead"]')!.scrollIntoView({ block: "start" }),
       );
       await settled(page);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await settled(page);
       expect(await edges()).toEqual([0, 0, 0]);
       const chat = await thread.evaluate((reader) => {
@@ -180,9 +183,10 @@ for (const width of [1440, 1024])
       const done = head.getByRole("button", { name: "Erledigt", exact: true });
       const actions = () =>
         done.evaluate((button) => {
-          const before = button.previousElementSibling!.getBoundingClientRect();
+          const all = [...button.parentElement!.children].filter((part) => part.getClientRects().length > 0);
+          const next = all[all.indexOf(button) + 1]!.getBoundingClientRect();
           const rect = button.getBoundingClientRect();
-          return { left: before.left, gap: rect.left - before.right, width: rect.width, height: rect.height };
+          return { left: next.left, gap: next.left - rect.right, width: rect.width, height: rect.height };
         });
       await done.waitFor();
       await settled(page);

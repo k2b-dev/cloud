@@ -8,6 +8,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-headings.client";
 import type { HeadingsScene } from "../../test/v2-table-headings.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // The headings of a table stay in view wherever the table stands in its column (#7554). Each scene is the server's page
 // brought alive, scrolled over the table, past its end and back. `HEADINGS_SHOTS=<dir>` keeps pictures.
@@ -53,7 +54,7 @@ const withPage = async (scene: HeadingsScene, options: Options, run: (page: Page
   try {
     const sent = render(scene);
     await page.setContent(
-      `<!doctype html><html lang="en" dir="${options.dir ?? "ltr"}"><head>${sent.script}<style>${options.timelines === false ? css.replaceAll("(animation-timeline: --k2-table)", "(animation-timeline: unknown())") : css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__headings=${JSON.stringify({ ...scene, attach: live === "attach" })}</script></body></html>`,
+      `<!doctype html><html lang="en" dir="${options.dir ?? "ltr"}"><head>${sent.script}<script>${foldScript}</script><style>${options.timelines === false ? css.replaceAll("(animation-timeline: --k2-table)", "(animation-timeline: unknown())") : css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__headings=${JSON.stringify({ ...scene, attach: live === "attach" })}</script></body></html>`,
     );
     await settled(page);
     if (live !== "no script") {
@@ -297,19 +298,12 @@ const wide: HeadingsScene[] = [
   { place: "away" },
   { place: "away detail" },
 ];
-/** What sticks at the top of the column: the record's line and its tabs; and its padding. On a phone the head scrolls away whole. */
-const offsetOf = async (page: Page, scene: HeadingsScene, width: number) => {
+/** What sticks at the top of the column: a record's head, on a phone only its tabs; and the column's padding. */
+const offsetOf = (scene: HeadingsScene, width: number) => {
   if (scene.place === "padded area") return 12;
   if (scene.place === "center") return width >= 1024 ? 20 : 16;
-  // on a wide screen the column reaches up under this head
-  if (scene.place.startsWith("away") && width >= 1024)
-    return await page.evaluate(() => {
-      const pane = document.querySelector("[data-head-shrinks]")!;
-      return (
-        pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom - pane.querySelector(".k2-scroll")!.getBoundingClientRect().top
-      );
-    });
-  return scene.place.startsWith("head") && width >= 1024 ? 56 + 36 : 0;
+  if (scene.place.startsWith("head") || scene.place.startsWith("away")) return width >= 1024 ? 96 : 41;
+  return 0;
 };
 
 for (const width of [1440, 390]) {
@@ -317,7 +311,7 @@ for (const width of [1440, 390]) {
     test(`${width} px: ${name(scene)}`, () =>
       withPage(scene, { width }, async (page) => {
         await helpers(page);
-        await through(page, await offsetOf(page, scene, width));
+        await through(page, offsetOf(scene, width));
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await scroll(page, 333);
@@ -330,7 +324,7 @@ for (const width of [1440, 390]) {
     test(`${width} px, sideways too: ${name({ ...scene, wide: true })}`, () =>
       withPage({ ...scene, wide: true }, { width }, async (page) => {
         await helpers(page);
-        const offset = await offsetOf(page, scene, width);
+        const offset = offsetOf(scene, width);
         await through(page, offset);
         await scroll(page, 333);
         const end = await page.evaluate(() => {
@@ -434,7 +428,7 @@ for (const scene of [
         }, label);
         expect(found).toEqual({ text: found.text, covered: false });
         seen.push(found.text);
-        right(await page.evaluate((offset) => window.__headingsAt(offset), await offsetOf(page, scene, 1440)));
+        right(await page.evaluate((offset) => window.__headingsAt(offset), offsetOf(scene, 1440)));
       }
       expect(new Set(seen).size).toBe(steps);
     }));
@@ -468,44 +462,47 @@ for (const [width, kind] of [
     test(`${width} px: headings begin where those around them end: ${name({ ...scene, kind })}, padding ${scene.pad ?? "of the column"}`, () =>
       withPage({ ...scene, kind }, { width }, async (page) => {
         await helpers(page);
-        const found = await page.evaluate(async (away) => {
-          const frame = () => new Promise((done) => requestAnimationFrame(done));
-          const found = [];
-          for (const inner of document.querySelectorAll<HTMLTableElement>('table[aria-label="Parts"]')) {
-            const around = inner.parentElement!.parentElement!.closest<HTMLElement>(".k2-table-scroll, .k2-table-phone");
-            if (!around || !inner.offsetWidth) continue;
-            const phone = around.matches(".k2-table-phone");
-            const outer = around.querySelector<HTMLElement>(phone ? ".k2-list" : "table")!;
-            const area = window.__scroller(inner);
-            const holds = !phone && getComputedStyle(around).overflowY === "auto";
-            for (const by of [-200, 120, 300, "end"] as const) {
-              // before and past the start of the inner table, and as it leaves
-              const box = inner.getBoundingClientRect();
-              area.scrollTop += (by === "end" ? box.bottom - 90 : box.top + by) - area.getBoundingClientRect().top;
-              for (let count = 0; count < 3; count++) await frame();
-              const table = inner.getBoundingClientRect();
-              const head = inner.tHead!.getBoundingClientRect();
-              const band = outer.querySelector(phone ? ":scope > .k2-bar[data-group]" : ":scope > tbody > tr[data-group] > td");
-              const last = band ?? (phone ? undefined : outer.querySelector(":scope > thead"));
-              const end = last?.getBoundingClientRect() ?? {
-                left: table.left,
-                // the rows of a phone have no headings; under a head that scrolls away its room goes too
-                bottom: area.getBoundingClientRect().top + (away ? 0 : Number.parseFloat(getComputedStyle(area).paddingTop)),
-              };
-              const place = holds ? table.top : Math.min(Math.max(end.bottom, table.top), table.bottom - head.height);
-              found.push({
-                table: outer.getAttribute("aria-label"),
-                by,
-                holds,
-                off: Math.abs(head.top - place) < 0.2 ? 0 : head.top - place,
-                // the headings around it are never covered, also while the inner ones leave
-                seen: holds || !last || last.contains(document.elementFromPoint(Math.max(end.left, 0) + 30, end.bottom - 5)),
-                sizes: `${around.dataset.k2Fits} around ${inner.parentElement!.dataset.k2Fits}`,
-              });
+        const found = await page.evaluate(
+          async (stays) => {
+            const frame = () => new Promise((done) => requestAnimationFrame(done));
+            const found = [];
+            for (const inner of document.querySelectorAll<HTMLTableElement>('table[aria-label="Parts"]')) {
+              const around = inner.parentElement!.parentElement!.closest<HTMLElement>(".k2-table-scroll, .k2-table-phone");
+              if (!around || !inner.offsetWidth) continue;
+              const phone = around.matches(".k2-table-phone");
+              const outer = around.querySelector<HTMLElement>(phone ? ".k2-list" : "table")!;
+              const area = window.__scroller(inner);
+              const holds = !phone && getComputedStyle(around).overflowY === "auto";
+              for (const by of [-200, 120, 300, "end"] as const) {
+                // before and past the start of the inner table, and as it leaves
+                const box = inner.getBoundingClientRect();
+                area.scrollTop += (by === "end" ? box.bottom - 90 : box.top + by) - area.getBoundingClientRect().top;
+                for (let count = 0; count < 3; count++) await frame();
+                const table = inner.getBoundingClientRect();
+                const head = inner.tHead!.getBoundingClientRect();
+                const band = outer.querySelector(phone ? ":scope > .k2-bar[data-group]" : ":scope > tbody > tr[data-group] > td");
+                const last = band ?? (phone ? undefined : outer.querySelector(":scope > thead"));
+                const end = last?.getBoundingClientRect() ?? {
+                  left: table.left,
+                  // the rows of a phone have no headings; under a record's head its tabs stay
+                  bottom: area.getBoundingClientRect().top + Math.max(stays, Number.parseFloat(getComputedStyle(area).paddingTop)),
+                };
+                const place = holds ? table.top : Math.min(Math.max(end.bottom, table.top), table.bottom - head.height);
+                found.push({
+                  table: outer.getAttribute("aria-label"),
+                  by,
+                  holds,
+                  off: Math.abs(head.top - place) < 0.2 ? 0 : head.top - place,
+                  // the headings around it are never covered, also while the inner ones leave
+                  seen: holds || !last || last.contains(document.elementFromPoint(Math.max(end.left, 0) + 30, end.bottom - 5)),
+                  sizes: `${around.dataset.k2Fits} around ${inner.parentElement!.dataset.k2Fits}`,
+                });
+              }
             }
-          }
-          return found;
-        }, scene.place === "away");
+            return found;
+          },
+          /^(head|away)/.test(scene.place) && !scene.place.endsWith("area") ? offsetOf(scene, width) : 0,
+        );
         expect(found.length).toBe(4 * 4);
         expect(found.filter((one) => one.off !== 0 || !one.seen)).toEqual([]);
         // on the wide page each table is what its name says, and only the wide ones around another hold it

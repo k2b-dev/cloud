@@ -133,7 +133,6 @@ export default function PersonRecordPane(props: {
         return (
           <Pane
             detail
-            headScrolls
             label={record().name}
             back={{ label: t().people, href: props.back }}
             head={

@@ -403,6 +403,35 @@ test("the workflow queue loads earlier effects at a deep link and clears run det
   }
 }, 60_000);
 
+test("the form of an open alert stays where it is while a person types, at every width", async () => {
+  const { context, tab, errors } = await open(desktop, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft");
+  try {
+    const name = tab.getByRole("textbox", { name: /^Name/ });
+    const top = () => name.evaluate((field) => Math.round(field.getBoundingClientRect().top * 10) / 10);
+    // where the facts went into the white row, where that row got a second line, and around both
+    const widths = [1984, 1680, 1632, 1616, 1600, 1560, 1440, 1320, 1280, 1240, 1100, 1040, 1024, 768, 390];
+    const moved: { width: number; saved: number; typed: number; back: number }[] = [];
+    for (const width of widths) {
+      await tab.setViewportSize({ width, height: 900 });
+      await settled(tab);
+      const saved = await top();
+      await name.press("End");
+      await name.press("s");
+      await settled(tab);
+      const typed = await top();
+      await tab.getByText("Noch nicht gespeichert", { exact: true }).waitFor();
+      await name.press("Backspace");
+      await settled(tab);
+      const back = await top();
+      if (typed !== saved || back !== saved) moved.push({ width, saved, typed, back });
+    }
+    expect(moved).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 90_000);
+
 for (const view of [desktop, phone]) {
   test(`browser telemetry at ${view.width}px retries the same route page and combines metrics by route`, async () => {
     const calls: URL[] = [];
@@ -784,40 +813,29 @@ describe("the service pages of Observability on v2", () => {
     }
   }, 60_000);
 
-  test("an open alert's head scrolls away with its form; wide its line stays, and a new alert keeps its bar", async () => {
+  test("an open alert's head stays over its form, on the phone its way back does, and a new alert keeps its bar", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab, errors } = await open(view, "alerts", "/admin/observability/settings?webhook=hw_bereitschaft");
       try {
-        const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
-        await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+        const pane = tab.locator(".k2-pane[data-detail]");
+        await pane.locator(".k2-ohead").waitFor();
         if (shots) await tab.screenshot({ path: join(shots, `alert-head-${view.name}.png`) });
         const back = view === phone ? await pane.locator(":scope > .k2-pane-back").boundingBox() : null;
         await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
-        // wide the line comes; on the phone the head goes whole and no line comes (@k2b/ui Pane headScrolls)
-        if (view === phone) {
-          await tab.waitForFunction(() => {
-            const record = document.querySelector(".k2-pane[data-detail]")!;
-            const column = record.querySelector(":scope > .k2-scroll")!.getBoundingClientRect();
-            return record.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.top + 1;
-          });
-          expect(await pane.getAttribute("data-head-rolled")).toBeNull();
-        } else await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
         await settled(tab);
         const where = await pane.evaluate((element) => {
           const column = element.querySelector(":scope > .k2-scroll")!;
-          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          const head = element.querySelector(".k2-ohead")!.getBoundingClientRect();
           return {
             scrolled: column.scrollTop > 0,
-            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
-            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+            head: Math.max(0, Math.round(head.bottom - column.getBoundingClientRect().top)),
           };
         });
-        // the phone keeps its way back where it stood, and no line comes there (no name to find on top)
-        expect(view === phone ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        expect(where).toEqual({ scrolled: true, head: view === phone ? 0 : 56 });
         if (view === phone) expect(await pane.locator(":scope > .k2-pane-back").boundingBox()).toEqual(back);
         if (view === desktop) {
-          // the save stays in reach in the line
-          await tab.locator(".k2-ohead-line").getByRole("button", { name: "Speichern" }).waitFor();
+          // the save stays in reach
+          await pane.locator(".k2-ohead").getByRole("button", { name: "Speichern" }).waitFor();
         }
         if (shots) await tab.screenshot({ path: join(shots, `alert-scrolled-${view.name}.png`) });
         expect(errors).toEqual([]);
@@ -827,7 +845,7 @@ describe("the service pages of Observability on v2", () => {
     }
     const fresh = await open(desktop, "alerts", "/admin/observability/settings?webhook=new");
     try {
-      expect(await fresh.tab.locator(".k2-pane[data-detail][data-head-scrolls]").count()).toBe(0);
+      expect(await fresh.tab.locator(".k2-pane[data-detail] .k2-ohead").count()).toBe(0);
       await fresh.tab.getByRole("button", { name: "Speichern" }).waitFor();
       expect(fresh.errors).toEqual([]);
     } finally {
@@ -864,13 +882,10 @@ describe("the service pages of Observability on v2", () => {
         const name = head.querySelector<HTMLElement>(".k2-record-title")!;
         const end = head.getBoundingClientRect().right;
         return {
-          // the name stands whole, in a place of at least 160 px beside the deeds
+          // the name stands whole, in a place of at least 150 px beside the deeds
           name:
             name.scrollWidth <= name.clientWidth + 1 &&
-            // up to the deeds, or to the head's end where the phone carries them at the way back (#5418)
-            ((deeds) => (deeds && deeds.width > 0 ? deeds.left : end) - name.getBoundingClientRect().left >= 160)(
-              head.querySelector<HTMLElement>(".k2-ohead-end")?.getBoundingClientRect(),
-            ),
+            head.querySelector(".k2-ohead-end")!.getBoundingClientRect().left - name.getBoundingClientRect().left >= 150,
           overflow: top.scrollWidth <= top.clientWidth + 1,
           deeds: [...top.querySelectorAll<HTMLElement>(".k2-ohead-end > *")].every(
             (deed) => deed.getBoundingClientRect().width === 0 || deed.getBoundingClientRect().right <= end + 0.5,
@@ -878,22 +893,22 @@ describe("the service pages of Observability on v2", () => {
         };
       });
     try {
-      const head = tab.locator(".k2-pane[data-detail] .k2-ohead");
+      // the draft's state is a fact: it stands in the row under the head
+      const state = tab.locator(".k2-pane[data-detail] .k2-ohead-more");
       await tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Nacht");
-      await head.getByText("Noch nicht gespeichert").waitFor();
+      await state.getByText("Noch nicht gespeichert").waitFor();
       await settled(tab);
       expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
       expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       if (shots) await tab.screenshot({ path: join(shots, "alert-draft-390.png") });
-      // the one Save within reach: in the head, or at the way back where the phone carries the head's deeds (#5418)
       await tab.getByRole("button", { name: "Speichern" }).click();
-      await head.getByText("Wird gespeichert …").waitFor();
+      await state.getByText("Wird gespeichert …").waitFor();
       await settled(tab);
       expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
       expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       if (shots) await tab.screenshot({ path: join(shots, "alert-saving-390.png") });
       release?.();
-      await head.getByText(/^Gespeichert \d/).waitFor();
+      await state.getByText(/^Gespeichert \d/).waitFor();
       expect(errors).toEqual([]);
     } finally {
       release?.();
@@ -928,9 +943,8 @@ describe("the service pages of Observability on v2", () => {
       expect(await save.isDisabled()).toBe(true);
       await name.fill("Bereitschaft Nacht");
       await save.click();
-      // the head says it; its line repeats it while the head is away
       await tab
-        .locator(".k2-ohead")
+        .locator(".k2-ohead-more")
         .getByText(/^Gespeichert \d/)
         .waitFor();
       expect(puts.at(-1)).toEqual(expect.objectContaining({ name: "Bereitschaft Nacht" }));

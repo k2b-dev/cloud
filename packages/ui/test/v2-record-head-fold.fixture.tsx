@@ -6,18 +6,16 @@ export type FoldFixtureProps = {
   meta?: string;
   /** The record is a detail with its way back, as on a list's page. */
   back?: boolean;
-  /** The deeds without a menu of their own: the head and its line each show a "…" of their own for what folds. */
+  /** The deeds without a menu of their own: the head shows a "…" of its own for what folds. */
   noMenu?: boolean;
   /** The "…" is `Menu hosted`: a host's bar (the page marks `data-k2-host-menu`) holds it on the phone. */
   hosted?: boolean;
 };
 
-// A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
-// head scrolls away, so its line folds as well. Drawn in the browser, or on the server and hydrated.
+// A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts). Drawn in the browser, or on the server and hydrated.
 export const Fixture = (props: FoldFixtureProps) => (
   <Workspace>
     <Pane
-      headScrolls
       detail={props.back}
       back={props.back ? { label: "Alarme", href: "#alarme" } : undefined}
       label="Alarm"

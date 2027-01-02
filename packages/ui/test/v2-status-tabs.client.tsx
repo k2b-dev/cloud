@@ -1,13 +1,13 @@
 import { render } from "solid-js/web";
 import { Bar, Pane, RecordHead, Section, Tabs, Text, Workspace } from "../src/v2";
 
-// The areas of an open entry as tabs in its pane's `status`: under a head, under one that scrolls away with the column,
+// The areas of an open entry as tabs in its pane's `status`: under a head, under a record's head,
 // without one, and in a `Bar` of their own. In each place they start where the title of the section below starts, and
 // their words stand in the middle of their height.
 
 declare global {
   interface Window {
-    __statusTabs: "head" | "scrolls" | "alone" | "bar";
+    __statusTabs: "head" | "record" | "alone" | "bar";
     __k2Mounted?: boolean;
   }
 }
@@ -30,11 +30,10 @@ render(
     <Workspace>
       <Pane
         label="Ada Renz"
-        headScrolls={window.__statusTabs === "scrolls"}
         head={
           window.__statusTabs === "head" ? (
             <Bar start={<Text type="lead">Ada Renz</Text>} />
-          ) : window.__statusTabs === "scrolls" ? (
+          ) : window.__statusTabs === "record" ? (
             <RecordHead name="Ada Renz" />
           ) : undefined
         }

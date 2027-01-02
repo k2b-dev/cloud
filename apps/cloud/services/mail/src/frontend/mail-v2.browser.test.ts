@@ -7,7 +7,7 @@ import { health, operations } from "./_components/mail-operations.test-fixture";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
 import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
-import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
+import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, openChat, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
@@ -21,12 +21,12 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "250,57 432x73"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
-    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x90"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x56"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
-    head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "0,44 390x73"],
+    head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x56"],
+    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "0,56 390x73"],
   },
 };
 
@@ -183,18 +183,16 @@ describe("Mail on the v2", () => {
         expect(await item.locator(".k2-row-l2").evaluate(type)).toEqual(["13px", "20px", "600", "rgb(27, 30, 36)"]);
         expect(await item.locator(".k2-row-l3").evaluate(type)).toEqual(["12.5px", "20px", "400", "rgb(98, 102, 111)"]);
         if (pane) {
-          const subject = page.locator(".k2-record-title[data-clamp]");
-          expect(await subject.evaluate(type)).toEqual(["18px", "24px", "600", "rgb(27, 30, 36)"]);
-          expect(await subject.evaluate((el) => Number.parseFloat(getComputedStyle(el).letterSpacing))).toBeCloseTo(-0.4, 2);
+          const subject = page.locator(".k2-pane[data-detail] .k2-record-title");
+          expect(await subject.evaluate(type)).toEqual(["18px", "24px", "500", "rgb(27, 30, 36)"]);
           const ink = (el: Element) => getComputedStyle(el).color;
-          const head = page.locator('[data-k2-part="RecordHead"]');
-          expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(43, 47, 54)");
-          expect(await head.locator(".ti-plus").evaluate(ink)).toBe("rgb(76, 80, 89)");
+          const head = page.locator('.k2-pane[data-detail] [data-slot="head"]');
+          // the buttons of every head stand in the ink of the text
+          expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(27, 30, 36)");
           const addTag = head.getByRole("button", { name: "Tag", exact: true });
-          expect(await addTag.evaluate(type)).toEqual(["12px", "20px", "500", "rgb(76, 80, 89)"]);
-          expect(await addTag.evaluate((el) => getComputedStyle(el).columnGap)).toBe("2px");
+          expect(await addTag.evaluate(type)).toEqual(["12px", "16px", "500", "rgb(27, 30, 36)"]);
           expect(await head.getByText("Wartet auf Antwort", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
-          expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(98, 102, 111)");
+          expect(await head.getByText("Mira Solberg", { exact: true }).evaluate(ink)).toBe("rgb(27, 30, 36)");
         }
         const preview = page.getByRole("tooltip");
         for (const [part, text] of [
@@ -1286,20 +1284,19 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   for (const width of [320, 390])
-    test(`at ${width} px the reader keeps its subject whole and its actions in the phone bar`, async () => {
+    test(`at ${width} px the reader keeps its subject whole and its actions in its head`, async () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
       try {
         const pane = page.locator('[data-k2-part="Pane"][data-detail]');
         const title = pane.locator('[data-k2-part="RecordHead"] h1');
         await title.waitFor();
         await settled(page);
-        expect(await title.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(
-          true,
-        );
-        const controls = pane.locator(".k2-ohead-line-end button:visible");
+        // whole beside the actions, or at the start of the row under the head
+        const cut = await title.evaluate((node) => node.scrollHeight > node.clientHeight + 8 || node.scrollWidth > node.clientWidth + 1);
+        if (cut) expect(await pane.locator(".k2-ohead-whole > b").innerText()).toBe((await title.textContent())!);
+        const controls = pane.locator(".k2-ohead-end button:visible");
         expect(await controls.count()).toBeGreaterThan(0);
-        const back = pane.locator('[data-k2-part="Back"]').getByRole("link", { name: "Alle E-Mails" });
-        const edge = (await back.boundingBox())!;
+        const edge = (await title.boundingBox())!;
         expect(edge.x + edge.width).toBeLessThanOrEqual((await controls.first().boundingBox())!.x);
         expect(await controls.filter({ hasText: "Anhänge" }).innerText()).toContain("2");
         expect(
@@ -1943,10 +1940,7 @@ describe("Mail on the v2", () => {
       expect(await phone.getByRole("toolbar", { name: "Antworten" }).count()).toBe(0);
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
       const inMore = async (shot?: string) => {
-        await phone
-          .locator('[data-k2-part="Pane"][data-detail] .k2-ohead-line-end')
-          .getByRole("button", { name: "Weitere Aktionen" })
-          .click();
+        await phone.locator('[data-k2-part="Pane"][data-detail] .k2-ohead-end').getByRole("button", { name: "Weitere Aktionen" }).click();
         await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor();
         const count = {
           archive: await phone.getByRole("menuitem", { name: "Archivieren", exact: true }).count(),
@@ -2156,7 +2150,7 @@ describe("Mail on the v2", () => {
       const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&sameConversation=1`, 1440, 480);
       try {
         await settled(page);
-        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        if (view === "chat") await openChat(page);
         // Scrolls without an event the page could hear first, as a wheel over a mail's own frame does.
         const scrolled = (by: number) =>
           page.locator('[data-letter="DemoMsg1"]').evaluate((node, by) => {
@@ -2245,7 +2239,7 @@ describe("Mail on the v2", () => {
         .first()
         .waitFor({ state: "attached" });
       await settled(page);
-      await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+      await openChat(page);
       await settled(page);
       expect(await own.getAttribute("data-mine")).toBe("");
       expect(await other.getAttribute("data-mine")).toBeNull();

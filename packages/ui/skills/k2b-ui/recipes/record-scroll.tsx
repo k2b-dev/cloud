@@ -1,12 +1,11 @@
-// Recipe: a record whose head scrolls away (`Pane headScrolls`). The tinted head with its facts stands first in the
-// column and scrolls with it; once it has gone, its line stays over the pane's top: the sign, the name, the facts that
-// fit and the same deeds, and the tabs stick under it; the problem stays in the head. Nothing jumps: the head never
-// changes its height. On the phone the head scrolls away whole and no line comes: the way back stays and carries the
-// head's deeds at its end, room for two and "…". A deed or a fact the phone does without is not there
-// (`Button wideOnly`, `Menu wideOnly`, `RecordFact.wideOnly`), and the app keeps it in its "…" or its foot.
+// Recipe: a record with facts, a problem and views over a long column. The head is one row with a second one for the
+// views and stays while the column scrolls. The facts stand beside the name where all of them fit, otherwise in the white
+// row under the head; the problem always stands in that row, which scrolls away with the content. On the phone the views
+// and the way back stay. A deed or a fact the phone does without is not there (`Button wideOnly`, `Menu wideOnly`,
+// `RecordFact.wideOnly`), and the app keeps it in its "…" or its foot.
 // `paged`: opened from a filtered list of 17, the head pages through it (`RecordHead pager`): "‹ 3 of 17 ›" before the
-// deeds, "3 of 17" back to the list, ← and → as well; the line of the head that scrolled away carries it too.
-// `way`: the service request's progress under its facts (`RecordHead steps`), across on a wide screen and down on the phone.
+// deeds, "3 of 17" back to the list, ← and → as well.
+// `way`: the service request's progress in the white row (`RecordHead steps`), across on a wide screen and down on the phone.
 import { Button, Facts, Menu, Nav, Pane, RecordHead, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
 const lists = { done: "#4f46e5" };
@@ -38,7 +37,6 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
     >
       <Pane
         detail
-        headScrolls
         label="Service request SR-2611-00038"
         back={{ label: "Service requests", href: "/service-requests" }}
         head={
@@ -83,7 +81,6 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
                   }
                 : undefined
             }
-            // in place, not a made element: the line draws its own copy of the deeds
             actions={
               <>
                 <Button icon="printer">Service plan</Button>
