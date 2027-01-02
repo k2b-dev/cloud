@@ -712,8 +712,7 @@ export const replaceApiKey = async (params: {
       metadata: {
         kind: "api_token",
         replacedCredentialId: credentialId,
-        ...(serviceAccountId ? { serviceAccountId } : {}),
-        ...ownerMetadata(owner),
+        ...(serviceAccountId ? { serviceAccountId, ...ownerMetadata(owner) } : {}),
       },
       requestId: params.requestId,
     },
