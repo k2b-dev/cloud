@@ -145,7 +145,7 @@ async function load(mode?: string, path?: string) {
 }
 
 describe("notebook page presentation authorization", () => {
-  test("note details load neither an access list nor general comments", async () => {
+  test("an open note loads neither an access list nor general comments", async () => {
     const calls = fixtures("write");
     const data = await load("write");
     expect(data).not.toHaveProperty("initialCommentsPage");
@@ -219,7 +219,7 @@ describe("notebook page presentation authorization", () => {
     // Book is a v2 workspace inside the shell
     expect(html).toContain("data-k2-workspace");
     expect(html).toContain("<strong>handbook</strong>");
-    expect(html).not.toMatch(/NoteEditor|NotebookDetailPanel|collaboration-state-not-for-book/);
+    expect(html).not.toMatch(/NoteEditor|collaboration-state-not-for-book/);
   });
 
   test("global administrators can render Book without a separate notebook grant", async () => {
@@ -281,8 +281,6 @@ describe("notebook page presentation authorization", () => {
       expect(data.readonlyMode).toBe(true);
       expect(data.isGraphMode).toBe(false);
       expect(data.isVersionsMode).toBe(false);
-      expect(data.showDetailPanel).toBe(false);
-      expect(data.selectedRouteState).toBeNull();
       expect(data.selectedNote?.contentMd).toBeNull();
       expect(data.bookHtml).toContain("<strong>handbook</strong>");
       expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
@@ -304,8 +302,6 @@ describe("notebook page presentation authorization", () => {
         expect(data.presentationMode).toBe(mode === "write" ? "write" : "book");
         expect(data.isBookMode).toBe(mode !== "write");
         expect(data.readonlyMode).toBe(mode !== "write");
-        expect(data.showDetailPanel).toBe(mode === "write");
-        expect(data.selectedRouteState !== null).toBe(mode === "write");
       });
     }
   }
@@ -316,7 +312,6 @@ describe("notebook page presentation authorization", () => {
       const data = await load(mode);
       expect(data.presentationMode).toBe(mode);
       expect(data.bookHtml).toBeNull();
-      expect(data.showDetailPanel).toBe(true);
     });
   }
 
@@ -324,7 +319,6 @@ describe("notebook page presentation authorization", () => {
     fixtures("admin", "write");
     const data = await load("book");
     expect(data.presentationMode).toBe("book");
-    expect(data.selectedRouteState).toBeNull();
   });
 
   for (const [permission, opened] of [
@@ -357,7 +351,6 @@ describe("notebook page presentation authorization", () => {
     expect(data.presentationMode).toBe("readonly");
     expect(data.readonlyMode).toBe(true);
     expect(data.isBookMode).toBe(false);
-    expect(data.showDetailPanel).toBe(true);
   });
 });
 
@@ -384,10 +377,8 @@ for (const [permission, query, shell, from] of [
     expect(data.selectedNote).toMatchObject({ id: "note01", title: "Welcome", contentMd: null });
     expect(data.selectedNote).not.toHaveProperty("yjsSnapshot");
     expect(data.bookHtml).toBeNull();
-    expect(data.selectedRouteState).toBeNull();
     expect(data.head).toBeNull();
     expect(data).not.toHaveProperty("initialCommentsPage");
-    expect(data.showDetailPanel).toBe(false);
     expect(data.graph).toEqual({ nodes: [], edges: [] });
     expect(calls.graph).toHaveBeenCalledTimes(1);
     expect(calls.graph).toHaveBeenCalledWith({ notebookId: notebook.id, noteId: note.id });

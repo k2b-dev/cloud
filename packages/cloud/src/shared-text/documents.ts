@@ -7,6 +7,7 @@ import { validateChanges } from "./changes";
 import { compareStreamCursor, maxStreamCursor } from "./cursor";
 import { createSharedTextEventCache } from "./event-cache";
 import { applySharedTextEvent, SHARED_TEXT_NAME, sharedTextNodeId, toBase64 } from "./events";
+import { type CrossedHistory, followMoves } from "./late-input";
 import type { SharedTextUpdateSource } from "./source";
 import {
   createStructuralIngressValidation,
@@ -383,7 +384,7 @@ export const bindDocuments = <Saved, Context>(
         /** Validate application-owned fields in the fully merged encoded state. */
         validateState?: (state: Uint8Array) => boolean | Promise<boolean>;
         /** Advance a transport-owned accepted base without waiting for live fan-out. */
-        applied?: (snapshot: SharedTextStoredState, previousCursor: string | null) => void;
+        applied?: (snapshot: SharedTextStoredState, previousCursor: string | null, update: Uint8Array) => void;
         /** Server-observed broker head; a newer head still requires an exact retained lookup. */
         observedHead?: { cursor: string; data: SharedTextSyncEvent };
       },
@@ -429,6 +430,8 @@ export const bindDocuments = <Saved, Context>(
             for await (const event of historyCache!.events(docId, stored.cursor, target, options.signal))
               applySharedTextEvent(doc, event, docId, stored.restoreRevision);
           const validation = createStructuralIngressValidation(doc, options.update);
+          const crossed: CrossedHistory[] = [];
+          let fits = true;
           try {
             if (target && (!options.baseCursor || compareStreamCursor(options.baseCursor, target) < 0)) {
               try {
@@ -451,7 +454,8 @@ export const bindDocuments = <Saved, Context>(
                       if (original.data.restoreRevision === options.restoreRevision) inverseSource = original.data.history;
                     }
                   }
-                  if (!validation.check(history, inverseSource)) return { status: "recoveryRequired" };
+                  if (history.patches.length || history.ingressBarrier) crossed.push({ history, inverseSource });
+                  fits = fits && validation.check(history, inverseSource);
                 }
               } catch {
                 options.signal?.throwIfAborted();
@@ -464,8 +468,14 @@ export const bindDocuments = <Saved, Context>(
           // A retained echo confirms input, not a promise that missing causal
           // predecessors might arrive later. Never strand confirmed bytes behind
           // a predecessor which was rejected for requiring recovery.
+          // A row or column moved meanwhile: the input goes to where its cell stands now, in the same step. Input that fits
+          // can still stand beside characters that were gone before the move, or change an address in a formula that stayed.
+          const moved = !fits || crossed.some(({ history }) => history.patches.some((patch) => patch.inserted));
+          const followed = moved ? followMoves(doc, options.update, crossed) : null;
+          if (!fits && !followed) return { status: "recoveryRequired" };
+          const update = followed?.update ?? options.update;
           const finishHistory = prepareIngressHistory(doc.getText(SHARED_TEXT_NAME));
-          Y.applyUpdate(doc, options.update, "ingress-probe");
+          Y.applyUpdate(doc, update, "ingress-probe");
           if (doc.store.pendingStructs || doc.store.pendingDs) return { status: "recoveryRequired", reason: "dependencies" };
           if (options.maxLength !== undefined && doc.getText(SHARED_TEXT_NAME).length > options.maxLength)
             return { status: "recoveryRequired" };
@@ -476,17 +486,27 @@ export const bindDocuments = <Saved, Context>(
           options.signal?.throwIfAborted();
           const event: SharedTextSyncEvent = {
             kind: "sync",
-            payload: toBase64(options.update),
-            history: finishHistory(),
+            payload: toBase64(update),
+            history: followed?.history ?? finishHistory(),
             actor: options.actor,
             restoreRevision: options.restoreRevision,
             originNodeId: options.originNodeId,
             originPeerId: options.originPeerId,
             ...(options.source ? { source: options.source } : {}),
           };
-          const published = await handle.publish({ tenantId: docId, expectedAfter: target, data: event });
+          // Led input is there twice, and its receipt as well. What is too large for the log needs the person, as a deleted cell does.
+          if (followed && maxPayloadBytes !== undefined && new TextEncoder().encode(JSON.stringify(event)).length > maxPayloadBytes)
+            return { status: "recoveryRequired" };
+          let published = await handle.publish({ tenantId: docId, expectedAfter: target, data: event });
           await confirm?.();
           historyCache!.remember(docId, target, { cursor: published.cursor, data: event });
+          if (update !== options.update) {
+            // The sender knows its input by the exact bytes. They bring nothing new any more, so a retry is safe as well.
+            const echo = { ...event, payload: toBase64(options.update), history: { patches: [], tables: [] } };
+            const after = published.cursor;
+            published = await handle.publish({ tenantId: docId, expectedAfter: after, data: echo });
+            historyCache!.remember(docId, after, { cursor: published.cursor, data: echo });
+          }
           const snapshot = {
             state: encoded ?? Y.encodeStateAsUpdate(doc),
             text: doc.getText(SHARED_TEXT_NAME).toString(),
@@ -494,7 +514,7 @@ export const bindDocuments = <Saved, Context>(
             restoreRevision: stored.restoreRevision,
           };
           acceptedBase = { docId, snapshot };
-          if (!caller?.aborted) options.applied?.(snapshot, target);
+          if (!caller?.aborted) options.applied?.(snapshot, target, update);
           return { status: "accepted", cursor: published.cursor };
         } catch (error) {
           if (error instanceof ConflictError) {
