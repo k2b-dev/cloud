@@ -211,11 +211,12 @@ rights of its own cannot create bases.
 A personal API key that acts with all rights of a person reaches what this person
 reaches. Every other service account sees the public bases and those that were
 shared with it, with two exceptions. The key of a source sends data to its source
-and reads nothing. The account with which an app signs in only reads public bases,
+and reads nothing. The account with which an app signs in reaches only public bases,
 and nothing can be shared with it.
 
-If a base is public with Edit, an account of the organization can change its sources
-and alert rules without an entry of its own. Code, the account of an object, and an
+If a base is public with Edit, an account of the organization and the account with
+which an app signs in can change its sources and alert rules without an entry of their
+own, as far as the scopes of their sign-in allow. Code, the account of an object, and an
 account of a person with rights of its own only read it. They need an entry of their
 own to change something.
 
@@ -227,8 +228,7 @@ own to change something.
   cld pulse access grant Ops001 --service-account "Backup script" --permission write
   ```
 
-  Use the ID instead of the name if several accounts have this name, or if you are a
-  guest and the account is not your own.
+  Use the ID instead of the name if several accounts have this name.
 
 Only you can add your own service account. Other people who manage the base can change or
 remove its entry, and `cld pulse access list` shows them that the account is yours.

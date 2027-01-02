@@ -31,8 +31,9 @@ or `--base <id-or-exact-name>`. Omit it after `use` selects a default.
 Each base has its own access, retention, and ClickHouse database. By default,
 people and service accounts with write or admin credential scope can create bases and
 receive `admin` access. A personal API key creates for its person. Cloud
-administrators can restrict this policy. Source-bound credentials cannot create
-bases. Managing source tokens remains limited to people.
+administrators can restrict this policy. Code, the service account of an object or an
+app, and a service account of a person with rights of its own cannot create bases.
+Managing source tokens remains limited to people.
 
 `get` includes the base icon, color, and IANA timezone. A base admin can use
 `update --icon <icon> --color <color> --timezone Europe/Berlin`. Icons use the
