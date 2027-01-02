@@ -21,8 +21,9 @@ export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as Re
 export { ServiceAccounts, type ServiceAccountsProps } from "./service-accounts/ServiceAccounts";
 
 /**
- * Opens the access dialog for a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`); resolves `true` when changes
- * were saved. The same props, draft, rules and saving as `openAccessDialog` of `@k2b/cloud/access/ui`; the dialog is
+ * Opens the access dialog for a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`); resolves `true` when it
+ * saved anything, also if the person then dropped the rest. The same props, draft, rules and saving as
+ * `openAccessDialog` of `@k2b/cloud/access/ui`; the dialog is
  * a v2 `Dialog` in a v2 scope of its own, so it works from any island. A separate entry, so v1 pages load no v2.
  */
 export const openAccessDialog = (props: AccessDialogProps): Promise<boolean> =>

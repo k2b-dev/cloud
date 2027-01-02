@@ -222,13 +222,14 @@ own to change something.
 
 - Add an account of the organization, Code, or a service account of your own under
   **Members → Edit access**. Your accounts stand there when you select the add field, and
-  **New service account** creates one.
+  **New service account** creates one. An account that is marked **Everything you may do** on your
+  page **Service accounts** (`/me/service-accounts`) is not offered: it reaches what you reach.
 - For a program that works only in this base, create a service account of the base under
   **Members → Service accounts**. View reads, Edit also sends data and changes sources and alert
   rules, and Manage also changes the base and its access. Everyone with access of their own sees
   its name and level. Only people with Manage see its key.
 - Add the account of another object with the CLI. **Members** does not find it. The command
-  also takes your own account:
+  also takes your own account, unless it may do everything that you may do:
 
   ```bash
   cld pulse access grant Ops001 --service-account "Backup script" --permission write

@@ -293,7 +293,8 @@ suite("Service accounts of a base and of an HTTP source", () => {
           const deadline = performance.now() + 10_000;
           for (;;) {
             const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval
+              AND (${seconds}::float8 = 0 OR wait_event <> 'advisory')`;
             if (row?.count === asked.length) return;
             if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the base`);
             await Bun.sleep(10);
@@ -301,22 +302,30 @@ suite("Service accounts of a base and of an HTTP source", () => {
         };
         const holder = await sql.reserve();
         try {
+          // The change of the account has asked its first question and stops here, before it holds the account.
+          await holder`SELECT pg_advisory_lock(hashtextextended('auth.service_accounts.change:' || lower(${id}), 0))`;
+          asked.push(anna.api(`${accountsAt("base", base.shortId)}/${id}`, "PATCH", { level: "write" }));
+          await allWait(0);
           await holder`BEGIN`;
           await holder`SELECT 1 FROM pulse.bases WHERE id = ${base.id}::uuid FOR UPDATE`;
           for (const [verb, to, sent] of [
             ["DELETE", `/bases/${base.shortId}`, undefined],
             [method, `/bases/${base.shortId}${path}`, body],
-            ["PATCH", `${accountsAt("base", base.shortId)}/${id}`, { level: "write" }],
           ] as const) {
             asked.push(anna.api(to, verb, sent));
             await allWait(0);
           }
+          // It goes on, holds the account and waits for the base behind the other two.
+          await holder`SELECT pg_advisory_unlock_all()`;
           await allWait(1.2);
         } finally {
           await holder`ROLLBACK`;
+          await holder`SELECT pg_advisory_unlock_all()`;
           holder.release();
         }
-        for (const { status } of await Promise.all(asked)) expect([200, 201, 404, 409]).toContain(status);
+        const answers = (await Promise.all(asked)).map(({ status }) => status);
+        for (const status of answers) expect([200, 201, 404, 409]).toContain(status);
+        expect(answers).toContain(409);
         // Nothing was saved for a request that was refused, so a second try works.
         expect((await anna.api(`/bases/${base.shortId}`, "DELETE")).status).toBe(200);
         expect(await accountsLeft([id])).toEqual([]);

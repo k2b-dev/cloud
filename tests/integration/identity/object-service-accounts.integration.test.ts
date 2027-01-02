@@ -63,15 +63,21 @@ const shelfAccess = async (tx: TransactionSQL | typeof sql, id: string) =>
   (await tx<{ access_id: string }[]>`SELECT access_id FROM shelf_access WHERE shelf_id = ${id}`).map((row) => row.access_id);
 
 /** Runs inside `authorize`, after the lock on the object. A test holds a request there with it. */
-let whileLocked: (() => Promise<unknown>) | undefined;
+let whileLocked: ((tx: TransactionSQL) => Promise<unknown>) | undefined;
+/** Runs first inside `authorize`, before the lock on the object. */
+let beforeLock: ((tx: TransactionSQL, id: string) => Promise<unknown>) | undefined;
+/** A change of an account asks for the object twice. The second time it is in the transaction that makes the change. */
+const makesTheChange = async (tx: TransactionSQL) =>
+  (await tx`SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'auth.groups'::regclass AND mode = 'ShareLock'`).length > 0;
 
 const shelfAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["read", "write", "admin"],
   authorize: async (tx, { id }, { authority }) => {
+    await beforeLock?.(tx, id);
     const [shelf] = await tx<{ id: string }[]>`SELECT id FROM shelves WHERE id = ${id} FOR UPDATE`;
     if (!shelf) return ok(null);
     const level = await getEffectivePermission({ accessIds: await shelfAccess(tx, id), subject: authority.accessSubject }, tx);
-    await whileLocked?.();
+    await whileLocked?.(tx);
     return ok({ id: shelf.id, level });
   },
   grants: {
@@ -254,6 +260,7 @@ suiteFor(
   };
   afterEach(() => {
     whileLocked = undefined;
+    beforeLock = undefined;
     for (const open of gates) open();
     gates.clear();
   });
@@ -691,6 +698,193 @@ suiteFor(
     });
   });
 
+  describe("a change to an account of an object first checks that the account belongs to this object", () => {
+    type Target = { account: string; key: string };
+    /** Every change of an account that exists, with its action in the audit log. */
+    const changes: Record<string, { method: string; rest: (keyId: string) => string; body?: unknown; action: string }> = {
+      "its name": { method: "PATCH", rest: () => "", body: { name: "Renamed" }, action: "service_account.update" },
+      "its level": { method: "PATCH", rest: () => "", body: { level: "read" }, action: "service_account.update" },
+      "its picture": { method: "PUT", rest: () => "/avatar", body: { use: "built" }, action: "service_account.avatar.update" },
+      "its photo": { method: "DELETE", rest: () => "/avatar", action: "service_account.avatar.clear" },
+      "a new key": { method: "POST", rest: () => "/key", body: {}, action: "service_account_credential.create" },
+      "another key": {
+        method: "POST",
+        rest: (key) => `/key/${key}/replace`,
+        body: {},
+        action: "service_account_credential.replace",
+      },
+      "no key any more": { method: "DELETE", rest: (key) => `/key/${key}`, action: "service_account_credential.revoke" },
+      "its deletion": { method: "DELETE", rest: () => "", action: "service_account.delete" },
+    };
+    const NOT_FOUND = { status: 404, body: { code: "NOT_FOUND", message: "Service account not found" } };
+    const HIDDEN = { status: 404, body: { code: "NOT_FOUND", message: "Object not found" } };
+    const NOT_MANAGING = {
+      status: 403,
+      body: { code: "FORBIDDEN", message: "Only a person who manages this object can use its service accounts." },
+    };
+    const NAME = "Night report";
+    let id: string;
+    let owner: string;
+    /** The account of another person, the one of another object, and an ID that nobody has. */
+    let elsewhere: Target[];
+    let here: Target;
+    const unknown: Target = { account: crypto.randomUUID(), key: crypto.randomUUID() };
+
+    beforeAll(async () => {
+      id = await shelf();
+      owner = await person();
+      const made = await serviceAccounts.createOwnOfPerson({ name: NAME, userId: owner, createdBy: owner });
+      if (!made.ok) throw new Error(made.error.message);
+      const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: made.data.id, name: NAME, scopes: null });
+      if (!key.ok) throw new Error(key.error.message);
+      const atOther = await createWithKey(`${SHELF_ROUTES}/${await shelf()}`);
+      await sql`UPDATE auth.service_accounts SET name = ${NAME} WHERE id = ${atOther.account.id}::uuid`;
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      elsewhere = [{ account: made.data.id, key: key.data.credential.id }, { account: atOther.account.id, key: atOther.key.id }, unknown];
+      here = { account: own.account.id, key: own.key.id };
+    });
+
+    const withChange = async <T>(account: string, run: () => Promise<T>): Promise<T> => {
+      const changed = Promise.withResolvers<void>();
+      const go = gate();
+      const other = sql.begin(async (tx) => {
+        await tx`UPDATE auth.service_accounts SET created_at = created_at WHERE id = ${account}::uuid`;
+        changed.resolve();
+        await go.promise;
+      });
+      await Promise.race([changed.promise, other]);
+      try {
+        return await run();
+      } finally {
+        go.resolve();
+        await other;
+      }
+    };
+    type Change = (typeof changes)[string];
+    /** The answer, and what the audit log has of this request. */
+    const answerOf = async (credential: Credential, { method, rest, body }: Change, target: Target, changed: boolean) => {
+      const [last] = await sql<{ id: string }[]>`SELECT COALESCE(max(id), 0)::text AS id FROM audit.events`;
+      const ask = () => send(credential, method, `${SHELF_ROUTES}/${id}/${target.account}${rest(target.key)}`, body);
+      const response = await (changed ? withChange(target.account, ask) : ask());
+      const logged = await sql`SELECT action, outcome, actor_user_id, target_type, target_id, target_label, error_code, reason, metadata
+        FROM audit.events WHERE id > ${last!.id}::bigint AND action <> 'service_account_credential.authenticate' ORDER BY id`;
+      return { answer: { status: response.status, body: await response.json() }, logged: [...logged] };
+    };
+    const entryOf = ({ action }: Change, target: Target, actor: string, { status, body }: typeof NOT_FOUND) => {
+      const key = action === "service_account_credential.create" || action === "service_account_credential.replace";
+      return {
+        action,
+        outcome: status === 403 ? "denied" : "failed",
+        actor_user_id: actor,
+        target_type: key ? "service_account_credential" : "service_account",
+        target_id: key ? null : target.account,
+        target_label: null,
+        error_code: body.code,
+        reason: body.message,
+        metadata: {
+          appId: SHELVES,
+          resourceType: "shelf",
+          resourceId: id,
+          ...(key ? { kind: "api_token", serviceAccountId: target.account } : {}),
+          ...(action === "service_account_credential.create" ? { access: "full" } : {}),
+          ...(action === "service_account_credential.replace" ? { replacedCredentialId: target.key } : {}),
+        },
+      };
+    };
+    const callers = {
+      "a person who manages the object": () => ({ id: manager, session: managerSession, elsewhere: NOT_FOUND, here: null }),
+      "a person who may only change the object": () => ({
+        id: editor,
+        session: editorSession,
+        elsewhere: NOT_MANAGING,
+        here: NOT_MANAGING,
+      }),
+      "a person without access to the object": () => ({ id: stranger, session: strangerSession, elsewhere: HIDDEN, here: HIDDEN }),
+    };
+    const cases = Object.keys(changes).flatMap((change) =>
+      (Object.keys(callers) as (keyof typeof callers)[]).map((caller) => [change, caller] as const),
+    );
+
+    test.each(cases)("%s, for %s", async (name, who) => {
+      const change = changes[name]!;
+      const caller = callers[who]();
+      const before = await sql`SELECT * FROM auth.service_accounts ORDER BY id`;
+      const keys = await sql`SELECT id, status FROM auth.service_account_credentials ORDER BY id`;
+      for (const changed of [false, true]) {
+        for (const target of elsewhere) {
+          const seen = await answerOf(caller.session, change, target, changed);
+          expect(seen).toEqual({ answer: caller.elsewhere, logged: [entryOf(change, target, caller.id, caller.elsewhere)] });
+          expect(JSON.stringify(seen)).not.toContain(NAME);
+          expect(JSON.stringify(seen)).not.toContain(owner);
+        }
+        if (caller.here)
+          expect(await answerOf(caller.session, change, here, changed)).toEqual({
+            answer: caller.here,
+            logged: [entryOf(change, here, caller.id, caller.here)],
+          });
+      }
+      expect(await sql`SELECT * FROM auth.service_accounts ORDER BY id`).toEqual(before);
+      expect(await sql`SELECT id, status FROM auth.service_account_credentials ORDER BY id`).toEqual(keys);
+      if (caller.here) return;
+      // At the account of this object every answer is as before.
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const target = { account: own.account.id, key: own.key.id };
+      if (name === "a new key") await send(managerSession, "DELETE", `${SHELF_ROUTES}/${id}/${target.account}/key/${target.key}`);
+      const busy = await answerOf(caller.session, change, target, true);
+      expect(busy.answer).toEqual({
+        status: 409,
+        body: { code: "CONFLICT", message: "Access permissions are being updated. Try again.", retryable: true },
+      });
+      const done = await answerOf(caller.session, change, target, false);
+      expect(done.answer.status).toBe(change.method === "POST" ? 201 : 200);
+      expect(done.logged).toMatchObject([{ action: change.action, outcome: "allowed", actor_user_id: caller.id }]);
+    });
+
+    test("a change that the sign-in does not allow is in the audit log too", async () => {
+      for (const change of Object.values(changes)) {
+        const { account, key } = await createWithKey(`${SHELF_ROUTES}/${id}`, "admin");
+        const target = { account: account.id, key: key.id };
+        const seen = await answerOf({ bearer: key.token }, change, target, false);
+        expect(seen.answer).toEqual(NOT_MANAGING);
+        expect(seen.logged).toMatchObject([{ ...entryOf(change, target, manager, NOT_MANAGING), actor_user_id: null }]);
+      }
+    });
+
+    test("a key that was replaced before is refused, and the audit log says so", async () => {
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const target = { account: own.account.id, key: own.key.id };
+      const replace = changes["another key"]!;
+      expect((await answerOf(managerSession, replace, target, false)).answer.status).toBe(201);
+      const gone = { status: 409, body: { code: "CONFLICT", message: "This API key was already replaced or revoked" } };
+      expect(await answerOf(managerSession, replace, target, false)).toEqual({
+        answer: gone,
+        logged: [entryOf(replace, target, manager, gone)],
+      });
+    });
+
+    test("the key of a disabled account is not replaced, and the audit log says so", async () => {
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const target = { account: own.account.id, key: own.key.id };
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${target.account}::uuid`;
+      const disabled = { status: 400, body: { code: "SERVICE_ACCOUNT_NOT_ACTIVE", message: "Service account is disabled" } };
+      const replace = changes["another key"]!;
+      expect(await answerOf(managerSession, replace, target, false)).toEqual({
+        answer: disabled,
+        logged: [entryOf(replace, target, manager, disabled)],
+      });
+    });
+
+    test("of two new keys for one account one is refused, and the audit log has both", async () => {
+      const { account } = await create(`${SHELF_ROUTES}/${id}`, "write", managerSession, null);
+      const add = () => send(managerSession, "POST", `${SHELF_ROUTES}/${id}/${account.id}/key`, {});
+      const answers = await Promise.all([add(), add()]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+      const logged = await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events
+        WHERE action = 'service_account_credential.create' AND metadata->>'serviceAccountId' = ${account.id} ORDER BY outcome`;
+      expect(logged.map(({ outcome }) => outcome)).toEqual(["allowed", "failed"]);
+    });
+  });
+
   test("a new key enters every application for all signed-in people and finds only what is shared with its account", async () => {
     const id = await shelf();
     const { account, key } = await createWithKey(`${SENSOR_ROUTES}/${await sensor()}`);
@@ -753,7 +947,7 @@ suiteFor(
       return Promise.all([one, two]);
     };
 
-    // Both changes wait for an object that somebody else holds, each with every lock that it takes before. Whoever takes
+    // Both changes wait before the object, which somebody else holds, each with every lock that it takes before. Whoever takes
     // less than it needs there asks for the rest later, and the two then block each other.
     describe("a deletion and another change of accounts, in both orders", () => {
       let colleague: string;
@@ -775,7 +969,13 @@ suiteFor(
           send(credential, "DELETE", `${path}/${account}`);
       const answersInOrder = async (objects: Shared[], changes: (() => Promise<Response>)[]) => {
         const ids = objects.map(({ id }) => id);
-        const answers = await inLockOrder((holder) => holder`SELECT 1 FROM shelves WHERE id IN ${sql(ids)} FOR UPDATE`, changes);
+        const take = (id: string) => sql`SELECT pg_advisory_xact_lock(hashtextextended('shelf:' || ${id}, 0))`;
+        beforeLock = async (tx, id) => {
+          if (await makesTheChange(tx)) await tx`${take(id)}`;
+        };
+        const answers = await inLockOrder(async (holder) => {
+          for (const id of ids) await holder`${take(id)}`;
+        }, changes);
         return Promise.all(answers.map(async (answer) => ({ status: answer.status, body: await answer.json() })));
       };
       const done = { status: 200, body: { deleted: true } };
@@ -918,6 +1118,16 @@ suiteFor(
       const id = await shelf();
       const path = `${SHELF_ROUTES}/${id}`;
       const { account } = await create(path, "write", managerSession, null);
+      const holdsAccount = Promise.withResolvers<void>();
+      const goOn = gate();
+      beforeLock = async (tx) => {
+        if (!(await makesTheChange(tx))) return;
+        beforeLock = undefined;
+        holdsAccount.resolve();
+        await goOn.promise;
+      };
+      const changed = send(managerSession, "PATCH", `${path}/${account.id}`, { level: "read" });
+      await Promise.race([holdsAccount.promise, changed.then(async (outcome) => Promise.reject(await tooEarly(outcome)))]);
       const reached = Promise.withResolvers<void>();
       const go = gate();
       const ended = as(SHELVES, () =>
@@ -934,7 +1144,7 @@ suiteFor(
       await reached.promise;
       const read = send(managerSession, method, rest ? `${path}/${account.id}${rest}` : path, body);
       await untilItWaits(read);
-      const changed = send(managerSession, "PATCH", `${path}/${account.id}`, { level: "read" });
+      goOn.resolve();
       await untilItWaits(changed, 2);
       go.resolve();
       // Which of the two changes goes through is up to Postgres. If the object ended, the read finds nothing.
@@ -951,17 +1161,17 @@ suiteFor(
       const bare = (await create(path, "write", managerSession, null)).account;
       const one = `${path}/${account.id}`;
       const routes = [
-        ["GET", path, undefined, true],
-        ["GET", `${one}/avatar`, undefined, true],
-        ["POST", `${path}/${bare.id}/key`, {}, true],
-        ["POST", `${one}/key/${key.id}/replace`, {}, true],
-        ["POST", path, { name: "Late", level: "write", key: {} }, false],
-        ["POST", path, { name: "Late", level: "write" }, false],
-        ["PATCH", one, { name: "Late" }, false],
-        ["PUT", `${one}/avatar`, { use: "built" }, false],
-        ["DELETE", `${one}/avatar`, undefined, false],
-        ["DELETE", `${one}/key/${key.id}`, undefined, false],
-        ["DELETE", one, undefined, false],
+        ["GET", path, undefined],
+        ["GET", `${one}/avatar`, undefined],
+        ["POST", `${path}/${bare.id}/key`, {}],
+        ["POST", `${one}/key/${key.id}/replace`, {}],
+        ["POST", path, { name: "Late", level: "write", key: {} }],
+        ["POST", path, { name: "Late", level: "write" }],
+        ["PATCH", one, { name: "Late" }],
+        ["PUT", `${one}/avatar`, { use: "built" }],
+        ["DELETE", `${one}/avatar`, undefined],
+        ["DELETE", `${one}/key/${key.id}`, undefined],
+        ["DELETE", one, undefined],
       ] as const;
       let tries = 0;
       const conflict = (state: string) => () => {
@@ -970,21 +1180,27 @@ suiteFor(
       };
       const before = await listOf(path);
       try {
-        // A deadlock, a lock that took too long, and a transaction that could not be put in an order.
+        // A deadlock, a lock that took too long, and a transaction that could not be put in an order. What only reads runs
+        // again, also the question before a change. The change itself does not.
         for (const state of ["40P01", "55P03", "40001"])
-          for (const [method, route, body, reads] of routes) {
-            tries = 0;
-            whileLocked = conflict(state);
-            const response = await send(managerSession, method, route, body);
-            expect({ method, route, state, tries, ...(await refusedWith(response)) }).toEqual({
-              method,
-              route,
-              state,
-              tries: reads ? 3 : 1,
-              status: 409,
-              code: "CONFLICT",
-            });
-          }
+          for (const onlyInTheChange of [false, true])
+            for (const [method, route, body] of routes) {
+              if (onlyInTheChange && method === "GET") continue;
+              tries = 0;
+              const inTheWay = conflict(state);
+              whileLocked = async (tx) => {
+                if (!onlyInTheChange || (await makesTheChange(tx))) await inTheWay();
+              };
+              const response = await send(managerSession, method, route, body);
+              expect({ method, route, state, tries, ...(await refusedWith(response)) }).toEqual({
+                method,
+                route,
+                state,
+                tries: onlyInTheChange || (method === "POST" && route === path) ? 1 : 3,
+                status: 409,
+                code: "CONFLICT",
+              });
+            }
         // Once in the way: a read runs again and answers as always.
         whileLocked = () => {
           whileLocked = undefined;

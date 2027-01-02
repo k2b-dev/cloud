@@ -106,7 +106,7 @@ export type AccessDialogProps = {
   signal?: AbortSignal;
 };
 
-/** Opens the access dialog. Resolves `true` when changes were saved. */
+/** Opens the access dialog. Resolves `true` when it saved anything, also if the person then dropped the rest. */
 export const openAccessDialog = async (props: AccessDialogProps): Promise<boolean> =>
   (await dialogCore.open<boolean>(
     (close, context) => (

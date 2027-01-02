@@ -199,7 +199,9 @@ const ownAccounts = async (query: URLSearchParams) => {
       (!ids || ids.includes(id)) && !without.includes(id) && name.toLowerCase().includes(query.get("search")?.toLowerCase() ?? ""),
   );
   return Response.json({
-    items: found.slice(0, Number(query.get("per_page"))).map((serviceAccount) => ({ kind: "service_account", serviceAccount })),
+    items: found
+      .slice(0, Number(query.get("per_page")))
+      .map((account) => ({ kind: "service_account", serviceAccount: { ...account, status: "active" } })),
     pagination: { total: found.length },
   });
 };

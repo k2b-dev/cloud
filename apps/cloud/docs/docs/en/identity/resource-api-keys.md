@@ -116,8 +116,10 @@ The source of this example is
 | `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
 | `grants.remove` | With `grants` | Removes the grant of the account |
 
-All functions run in one transaction. Use only the `tx` they receive, and call no
-other application and no network there, because Cloud holds locks meanwhile.
+All functions of a change run in one transaction. Before Cloud changes an existing
+account, `authorize` and `grants.read` also run once in a transaction of their own. Use
+only the `tx` they receive, and call no other application and no network there, because
+Cloud holds locks meanwhile.
 Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 [**Manage**](#manage-only-at-the-own-object).
 
@@ -204,8 +206,12 @@ Every route can answer `409` if someone else changes the same object at that mom
 The person can try again. Deletions of accounts do not get in each other's way. If two
 people delete the same account, the second one gets `404`.
 
+A change to an account of an object first checks that the account belongs to this object.
+
 An account keeps working after the person who created it is gone. Each change
-writes one entry to the audit log, with the person who made it.
+writes one entry to the audit log, with the person who made it. If Cloud refuses a change
+to an account, for example because the account does not belong to this object, the entry
+has the reason and names the account only by its ID.
 
 To find these routes from the type alone, ask Core with
 `GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before
@@ -237,7 +243,7 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 | `type` | Yes | The full type with the ID of your application |
 | `id` | Yes | The ID of the object |
 | `onChange()` | No | Runs after somebody created or deleted an account here, or changed its name or its level. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new picture and a new or deleted key do not run it |
-| `onRead()` | No | Runs each time the section has read accounts: when the section opens, for each further page of the list, when somebody opens an account, after a change, and after a new `revision`. While the dialog of an account is open, it also runs when the person comes back to the browser tab. The list alone does not read again then. Use `onRead` if `accessNote` needs data of your own, and read that data again here. Return the promise, so that both change together. The promise has to end, because the section shows the accounts only then. If it fails, the section shows the accounts anyway |
+| `onRead()` | No | Runs each time the section has read accounts: when the section opens, for each further page of the list, when somebody opens an account, after a change, and after a new `revision`. While the dialog of an existing account is open, it also runs when the person comes back to the browser tab, unless a change is still being saved. The list alone does not read again then. Use `onRead` if `accessNote` needs data of your own, and read that data again here. Return the promise, so that both change together. The promise has to end, because the section shows the accounts only then. If it fails, the section shows the accounts anyway |
 | `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
 | `levelDescriptions` | No | A sentence of your own for a level. See below |
 

@@ -39,6 +39,8 @@ export const accessDialogMessages = i18n.define({
       undo: "Undo",
       addAgain: "Add again",
       notSaved: "This change was not saved.",
+      heldBack: "Still open: access is taken away only once the refused new access is saved.",
+      ownHeldBack: "Still open: your own service account gets access only once the changes that take access away are saved.",
       markRenewed: "Added again",
       renewed: ({ level }: { level: string }) => ` counts again with ${level}`,
       ownAccounts: "Your service accounts",
@@ -47,6 +49,8 @@ export const accessDialogMessages = i18n.define({
       newOwnAccount: "New service account",
       newOwnAccountFailed: "The form could not be loaded",
       createdWithoutAccess: ({ name }: { name: string }) => `“${name}” is one of your service accounts now, but it has no access here.`,
+      createdAccessUnknown: ({ name }: { name: string }) =>
+        `“${name}” is one of your service accounts now. It is not certain whether it has access here. Reload the page and look in this list.`,
       noOwnAccounts: "You have no service account that you could add here.",
       ownAccountsFailed: "Your service accounts could not be loaded.",
       moreOwnAccounts: ({ count }: { count: number }) =>
@@ -97,7 +101,7 @@ export const accessDialogMessages = i18n.define({
           one: "Your other change applies too. With “Back”, everything stays in the editor as it was.",
           other: `Your ${count} other changes apply too. With “Back”, everything stays in the editor as it was.`,
         }),
-      accessChanged: "Access changed elsewhere. Discard these changes to load the current permissions and review them again.",
+      accessChanged: "Access has changed since you opened it. Discard these changes to load the current permissions and review them again.",
       confirmAlone: "With “Back”, everything stays in the editor as it was.",
       confirmBack: "Back",
       confirmRemove: "Remove access",
@@ -191,6 +195,9 @@ export const accessDialogMessages = i18n.define({
       undo: "Rückgängig",
       addAgain: "Erneut hinzufügen",
       notSaved: "Diese Änderung wurde nicht gespeichert.",
+      heldBack: "Noch offen: Zugriff wird erst entzogen, wenn der abgelehnte neue Zugriff gespeichert ist.",
+      ownHeldBack:
+        "Noch offen: Dein eigenes Dienstkonto bekommt erst Zugriff, wenn alle Änderungen gespeichert sind, die Zugriff entziehen.",
       markRenewed: "Erneut hinzugefügt",
       renewed: ({ level }) => ` gilt wieder mit ${level}`,
       ownAccounts: "Deine Dienstkonten",
@@ -199,6 +206,8 @@ export const accessDialogMessages = i18n.define({
       newOwnAccount: "Neues Dienstkonto",
       newOwnAccountFailed: "Das Formular konnte nicht geladen werden",
       createdWithoutAccess: ({ name }) => `„${name}“ gehört jetzt zu deinen Dienstkonten, hat hier aber keinen Zugriff.`,
+      createdAccessUnknown: ({ name }) =>
+        `„${name}“ gehört jetzt zu deinen Dienstkonten. Ob es hier Zugriff hat, ist nicht sicher. Lade die Seite neu und sieh in dieser Liste nach.`,
       noOwnAccounts: "Du hast kein Dienstkonto, das du hier hinzufügen könntest.",
       ownAccountsFailed: "Deine Dienstkonten konnten nicht geladen werden.",
       moreOwnAccounts: ({ count }) =>
@@ -254,7 +263,7 @@ export const accessDialogMessages = i18n.define({
           other: `Die ${count} anderen Änderungen gelten ebenfalls. Mit „Zurück“ bleibt alles im Editor, wie es war.`,
         }),
       accessChanged:
-        "Der Zugriff wurde anderswo geändert. Verwirf die Änderungen, um die aktuellen Berechtigungen zu laden und erneut zu prüfen.",
+        "Der Zugriff hat sich seit dem Öffnen geändert. Verwirf die Änderungen, um die aktuellen Berechtigungen zu laden und erneut zu prüfen.",
       confirmAlone: "Mit „Zurück“ bleibt alles im Editor, wie es war.",
       confirmBack: "Zurück",
       confirmRemove: "Zugriff entziehen",
