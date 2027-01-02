@@ -106,10 +106,13 @@ test("the editor, Book, every other Markdown view and the PDF draw the same noti
   expect(drawn).toBeGreaterThan(150);
 });
 
-/** What a person reads, without the signs of quotes and code: the editor shows those inside a notice as they are written. */
+/**
+ * What a person reads of the note, without the signs of quotes and code: the editor shows those inside a notice as they are
+ * written. The line above a table in the editor is not part of the note.
+ */
 const words = (html: string) =>
   html
-    .replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/<style[\s\S]*?<\/style>|<div class="k2b-ste-line"[\s\S]*?<\/div>/g, "")
     .replace(/<[^>]*>|&gt;|```/g, " ")
     .replace(/\s+/g, " ")
     .trim();

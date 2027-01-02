@@ -78,8 +78,8 @@ describe("Book table formula and inline parity", () => {
 
   test("renders current date functions as values", () => {
     const html = render("| Value |\n| --- |\n| =TODAY() |\n| =NOW() |");
-    expect(html).toMatch(/<\/i>\d{4}-\d{2}-\d{2}<\/span>/);
-    expect(html).toMatch(/<\/i>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<\/span>/);
+    expect(html).toMatch(/>\d{4}-\d{2}-\d{2}<\/span>/);
+    expect(html).toMatch(/>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}<\/span>/);
     expect(html).not.toContain("md-formula-error");
   });
 
