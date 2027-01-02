@@ -279,7 +279,7 @@ stable and never translated; clients word it in their reader's language:
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
 | `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
 | `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key, the OAuth client or the account of the program has ended | no |
-| `not_allowed` | The chat may no longer use its model, apps, or background mandate, the person who wrote may no longer use the chat, AI settings offer no usable model, or the background AI budget stopped the run | no |
+| `not_allowed` | The chat may no longer use its model, apps, or background mandate, the person for whom the answer runs may no longer use the chat, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `skill_unavailable` | The person can no longer use a Skill they selected for the message; `skills` holds its name when the message shows one | no |
 | `failed` | Any other cause | yes |
 
