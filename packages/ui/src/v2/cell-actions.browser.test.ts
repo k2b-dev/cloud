@@ -413,6 +413,19 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
     expect(await boxes(page)).toEqual(before);
   }));
 
+test("an action says its words in a hint only while they do not fit on it", () =>
+  within({ scene: "work" }, async (page) => {
+    const actions = row(page, "Oak shelf").locator("td[data-actions]").first().locator(".k2-act");
+    await actions.nth(1).evaluate((part) => {
+      part.style.width = "60px";
+    });
+    await actions.nth(1).hover();
+    await page.locator(".k2-tip:visible").getByText("Reject", { exact: true }).waitFor();
+    // beside an open hint the next one opens at once, so a hint for the words in full would stand here now
+    await actions.first().hover();
+    await page.locator(".k2-tip").waitFor({ state: "hidden" });
+  }));
+
 // The room that no column asks for goes to a column of text, also when all of those are fixed: actions keep their width.
 for (const [fixed, wanted] of [
   ["first", { Decision: 260, Tools: 133, menu: 44 }],

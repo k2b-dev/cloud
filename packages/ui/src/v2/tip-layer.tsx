@@ -20,14 +20,17 @@ const nameOf = (element: HTMLElement | undefined) => element?.getAttribute("aria
 /** The words of a control's tip: its own, else its name. */
 const wordsOf = (element: HTMLElement | undefined) => element?.dataset.k2Tip || nameOf(element);
 
-/** The words stand on the screen in full, such as on a button that folds to its symbol only where it is narrow. */
+/**
+ * The words stand on the screen in full, such as on a button that folds to its symbol only where it is narrow. They
+ * stand in a span, or directly in a control that holds nothing else, such as an action in a table row.
+ */
 const shows = (element: HTMLElement, words: string) =>
-  [...element.querySelectorAll("span")].some(
-    (span) =>
-      span.textContent?.trim() === words &&
-      span.clientWidth > 1 &&
-      span.scrollWidth <= span.clientWidth + 1 &&
-      span.scrollHeight <= span.clientHeight + 1,
+  (element.childElementCount ? [...element.querySelectorAll("span")] : [element]).some(
+    (holder) =>
+      holder.textContent?.trim() === words &&
+      holder.clientWidth > 1 &&
+      holder.scrollWidth <= holder.clientWidth + 1 &&
+      holder.scrollHeight <= holder.clientHeight + 1,
   );
 
 const Tip = (props: { ready: (layer: Layer) => void }) => {
