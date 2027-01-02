@@ -1110,10 +1110,10 @@ describe("chat dialogs and info", () => {
     });
     test(`the summary says that a paused account gets access again beside a new person in ${locale}`, async () => {
       await mount(locale, () =>
-        createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0, renewed: 1 } }),
+        createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0 }, renewed: ["Stock"] }),
       );
       expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
-      expect(dom.root.textContent).toContain(t.pausedCountsAgain({ count: 1 }));
+      expect(dom.root.textContent).toContain(t.pausedCountsAgain({ names: ["Stock"] }));
     });
     for (const managers of [1, 2]) {
       test(`leaving with ${managers} managers ${managers === 1 ? "requires a successor" : "needs no successor"} in ${locale}`, async () => {

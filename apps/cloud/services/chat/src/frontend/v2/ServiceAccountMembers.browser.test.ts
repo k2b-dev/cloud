@@ -120,6 +120,10 @@ for (const width of sizes) {
       await openSearch(page, dialog);
       await options.nth(9).waitFor();
       expect(await options.count()).toBe(10);
+      // Own accounts never take every place, so the account of the organization stays among the ten.
+      await searchOf(page).fill("report");
+      await options.filter({ hasText: "Shared report" }).waitFor();
+      expect(await options.count()).toBe(10);
       await searchOf(page).fill("Report 12");
       await options.filter({ hasText: "Report 12" }).click();
       await closeSearch(page);
@@ -212,19 +216,21 @@ for (const width of sizes) {
   }, 60_000);
 }
 
-test("Add people says that a paused account gets access again beside a new person", async () => {
+test("Add people names the paused account that gets access again beside a new person and a new account", async () => {
   const chat = harness.addChat({ members: [viewer, nora], name: "Planning", count: 1, end: harness.now() });
   harness.addServiceAccount(own(1, "Report"));
+  harness.addServiceAccount(own(2, "Stock"));
   harness.addPausedAccount(chat, accountId(1));
   const { page, openDialog, errors, close } = await openInfo(chat, 390);
   try {
     const dialog = await openDialog();
-    await pick(page, dialog, [tobias.name, "Report"]);
-    await dialog.getByText("1 person joins and can read the whole chat history.").waitFor();
-    await dialog.getByText("Your paused service account gets access again.", { exact: true }).waitFor();
+    await pick(page, dialog, [tobias.name, "Report", "Stock"]);
+    await dialog.getByText("2 people join and can read the whole chat history.").waitFor();
+    await dialog.getByText("Report is paused and gets access again.", { exact: true }).waitFor();
     await saves(dialog).click();
     await dialog.waitFor({ state: "hidden" });
-    expect(harness.members(chat).find((member) => member.displayName === "Report")?.atRest).toBeUndefined();
+    const members = harness.members(chat).map((member) => [member.displayName, member.atRest ?? false] as const);
+    for (const name of [tobias.name, "Report", "Stock"]) expect(members.filter(([member]) => member === name)).toEqual([[name, false]]);
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -256,7 +262,7 @@ test("the member list follows the level that the viewer has now", async () => {
     await info.getByText("The members could not be loaded.").waitFor();
     expect(await row.innerText()).not.toContain(nora.name);
     failing = false;
-    await info.getByRole("button", { name: "Try again", exact: true }).click();
+    await info.getByRole("button", { name: "Retry", exact: true }).click();
     await info.getByText("The members could not be loaded.").waitFor({ state: "hidden" });
     await row.getByText("Service account of a person · Paused: this entry gives no access now.", { exact: true }).waitFor();
   } finally {

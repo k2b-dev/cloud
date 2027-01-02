@@ -1651,7 +1651,7 @@ export const startChatHarness = async (
                 joining,
                 throughGroups,
                 memberCount: chat.conversation.memberCount + joining,
-                renewed: renewed.length || undefined,
+                renewed: renewed.length ? renewed.map((entry) => principalId(entry.principal)) : undefined,
               }),
             );
           // Adding a paused account again keeps its entry, and nobody reads that somebody joined.

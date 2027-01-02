@@ -795,7 +795,7 @@ suite("service accounts in Chat", () => {
           { type: "service_account", serviceAccountId: hers.id },
         ],
       });
-      expect(await preview.json()).toMatchObject({ joining: 1, renewed: 1 });
+      expect(await preview.json()).toMatchObject({ joining: 1, renewed: [hers.id] });
       const woken = await add(anna, chat, hers);
       expect(woken.status).toBe(200);
       expect(await woken.json()).toEqual({ added: 1 });

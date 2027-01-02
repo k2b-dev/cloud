@@ -478,8 +478,8 @@ export const MemberPreviewSchema = z.object({
   joining: z.number().int().nonnegative(),
   throughGroups: z.number().int().nonnegative(),
   memberCount: z.number().int().nonnegative(),
-  /** How many paused members get access again. They are in the chat already, so `joining` leaves them out. */
-  renewed: z.number().int().positive().optional(),
+  /** The accounts of paused members that get access again. They are in the chat already, so `joining` leaves them out. */
+  renewed: z.array(z.uuid()).min(1).optional(),
 });
 export const ChangeSchema = z.object({ added: z.number().int() });
 export const MemberRemovalSchema = z.object({ success: z.literal(true), keptThroughGroup: z.boolean() });

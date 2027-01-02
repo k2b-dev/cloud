@@ -997,7 +997,7 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
       joining: joining.size + newServices,
       throughGroups: [...joining].filter((id) => !direct.has(id)).length,
       memberCount,
-      ...(paused.length ? { renewed: paused.length } : {}),
+      ...(paused.length ? { renewed: paused.map((entry) => entry.service_account_id) } : {}),
     });
   });
 };
