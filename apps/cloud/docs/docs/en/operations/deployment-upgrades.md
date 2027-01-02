@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Coordinate deployment upgrades
@@ -35,6 +35,22 @@ is described for the people who use them. For you, four things matter:
   operations has started. An OAuth client that signs in as the account of an object is
   refused as well, until the application takes this account over or you link the client to
   another one.
+
+### If you skip releases
+
+This page describes only what is new in this release. If you come from an older release, do
+what the releases in between ask for, too:
+
+- **Export first, while your old release still runs.** The update deletes the entries of the
+  [FAQ application](/en/docs/operations/deployment-requirements#remove-the-faq-application-when-upgrading)
+  and the databases of the old Studio apps. It also [stops the old Mail rules and
+  routines](/en/docs/operations/upgrade-to-code#2-export-on-the-old-release) and switches off the
+  [old Grids](/en/docs/operations/grids-cutover#export-before-you-upgrade) without carrying
+  over its data.
+- **Start Core first, then Mail, and the rest only when Mail is ready.** Mail does not start as
+  long as old messages are still waiting to be sent. Up to that point, nothing of Studio is lost.
+  Assistant deletes the databases of the old Studio apps for good as soon as it starts, so it must
+  not start before Mail. [Step 5 of the update](#update) has the command.
 
 ### Find the keys that end
 
@@ -281,7 +297,14 @@ end.
 
 4. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).
-5. Start the other applications of the same release:
+5. If you [skip releases](#if-you-skip-releases), start Mail on its own and go on only after this
+   command succeeds:
+
+   ```bash
+   docker compose -f compose.prod.yml up -d --wait app-mail
+   ```
+
+   Then start the other applications of the same release:
 
    ```bash
    docker compose -f compose.prod.yml up -d
