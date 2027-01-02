@@ -104,6 +104,7 @@ databaseSuite()("the access to a shared agent", () => {
       at: string;
       allowed: boolean;
       says?: string;
+      status?: number;
     }[] = [
       ...[TEAM, PRIVATE].flatMap((at) =>
         (["read", "admin"] as const).flatMap((level) => [
@@ -146,7 +147,8 @@ databaseSuite()("the access to a shared agent", () => {
         level: "read" as const,
         at,
         allowed: false,
-        says: at === TEAM ? "share with the person instead" : "only people can use it",
+        // Nobody else learns that the account exists and whose it is.
+        ...(at === TEAM ? { says: "This service account cannot be added here.", status: 403 } : { says: "only people can use it" }),
       })),
     ];
     const insertEntry = (db: SQL, principal: Principal, level: string) => db<{ id: string }[]>`
@@ -155,7 +157,7 @@ databaseSuite()("the access to a shared agent", () => {
         ${principal.type === "service_account" ? principal.serviceAccountId : null}::uuid, ${principal.type === "authenticated"}, ${level})
       RETURNING id`;
 
-    for (const { who, principal, level, at, allowed, says } of rows)
+    for (const { who, principal, level, at, allowed, says, status = 400 } of rows)
       test(`${who} with ${level === "read" ? "Use" : "Manage"} at an agent with ${at}: ${allowed ? "yes" : "no"}`, async () => {
         const anna = await agents.addPerson();
         const grants = [manage(person(anna))];
@@ -189,7 +191,7 @@ databaseSuite()("the access to a shared agent", () => {
         if (allowed && byFunction.type !== "authenticated") expect(granted).toMatchObject({ ok: true, data: { permission: level } });
         // The same recipient as in the entry above.
         else if (allowed) expect(said(granted)).toBe("409 CONFLICT");
-        else expect(granted).toMatchObject({ ok: false, error: { status: 400, message: expect.stringContaining(says!) } });
+        else expect(granted).toMatchObject({ ok: false, error: { status, message: expect.stringContaining(says!) } });
       });
 
     /** What `auth.access` holds for a recipient, as SQL. The recipients are ids that the test made itself. */
@@ -641,10 +643,57 @@ databaseSuite()("the access to a shared agent", () => {
       expect(said(await revokeAgentAccess({ shortId, id: ofAnna.id }, asBen))).toBe("ok");
       expect(await resting()).toEqual([]);
       expect(await levelOf()).toBe("none");
+      // Anna manages the agent again, and only she can add her account again.
       expect(said(await grantAgentAccess({ shortId, principal: person(anna), permission: "admin" }, asBen))).toBe("ok");
-      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, asBen))).toBe("ok");
+      const byAnna = { authority: await inBrowser(anna) };
+      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, asBen))).toBe("403 ACCOUNT_NOT_AVAILABLE");
+      expect(await resting()).toEqual([]);
+      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, byAnna))).toBe("ok");
       expect(await resting()).toEqual([false]);
       expect(await levelOf()).toBe("use");
+
+      // Anna manages the agent through a group now. Her account rests until she adds it again, and Ben cannot do that either.
+      const team = await grantAgentAccess({ shortId, principal: group(await addGroup(anna)), permission: "admin" }, asBen);
+      expect(said(team)).toBe("ok");
+      const after = await listAgentGrants({ shortId }, asBen);
+      if (!after.ok) throw new Error(after.error.message);
+      const herself = after.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === anna)!;
+      expect(said(await updateAgentAccess({ shortId, id: herself.id, permission: "read" }, asBen))).toBe("ok");
+      expect([await resting(), await levelOf()]).toEqual([[true], "none"]);
+      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, asBen))).toBe("403 ACCOUNT_NOT_AVAILABLE");
+      expect([await resting(), await levelOf()]).toEqual([[true], "none"]);
+      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, byAnna))).toBe("ok");
+      expect([await resting(), await levelOf()]).toEqual([[false], "use"]);
+      // More than "Use" is for people and groups, also when Anna asks for her own account.
+      const raised = (await listAgentGrants({ shortId }, byAnna)) as Extract<Awaited<ReturnType<typeof listAgentGrants>>, { ok: true }>;
+      const entry = raised.data.find((item) => item.principal.type === "service_account")!;
+      expect(said(await updateAgentAccess({ shortId, id: entry.id, permission: "admin" }, byAnna))).toBe("400 BAD_INPUT");
+      expect(await levelOf()).toBe("use");
+    });
+
+    test("whoever manages an agent learns nothing about the accounts of somebody else", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const { shortId } = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben))] });
+      const made = async (created: ReturnType<typeof serviceAccounts.createUserDelegated>) => {
+        const account = await created;
+        if (!account.ok) throw new Error(account.error.message);
+        return account.data.id;
+      };
+      const own = await made(serviceAccounts.createOwnOfPerson({ name: "Example program", userId: anna, createdBy: anna }));
+      const key = await made(serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: anna }));
+      const stopped = await addAccount();
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${stopped}::uuid`;
+      const add = async (serviceAccountId: string, who: string) =>
+        grantAgentAccess(
+          { shortId, principal: { type: "service_account", serviceAccountId }, permission: "read" },
+          { authority: await inBrowser(who) },
+        );
+      const unknown = await add(crypto.randomUUID(), ben);
+      expect(said(unknown)).toBe("403 ACCOUNT_NOT_AVAILABLE");
+      for (const id of [own, key, stopped]) expect(await add(id, ben)).toEqual(unknown);
+      // Anna hears why her key needs no access of its own, and her program gets it.
+      expect(said(await add(key, anna))).toBe("403 ACCOUNT_USES_RIGHTS_OF_ITS_PERSON");
+      expect(said(await add(own, anna))).toBe("ok");
     });
 
     test("only a person who manages the agent changes it, and nobody for them", async () => {

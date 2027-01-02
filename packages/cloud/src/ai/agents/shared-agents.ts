@@ -40,7 +40,7 @@ export const createSharedAgent = async (
       options.createShortId,
     );
     if (!agent) return fail(err.internal("Failed to create the agent"));
-    await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" });
+    await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" }, null);
     return ok({ ...agent });
   });
 
