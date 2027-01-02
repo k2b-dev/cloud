@@ -1851,6 +1851,36 @@ suiteFor(
     expect(await received(fixture)).toHaveLength(1);
   });
 
+  test.each(["Junk", "Trash"] as const)(
+    "a message in All Mail keeps its event when Mail finds its copy in %s, unless it recognizes that copy at once",
+    async (place) => {
+      for (const how of ["with text", "without text", "read for the first time", "that catches up"] as const) {
+        for (const isRecognized of [false, true]) {
+          const fixture = await createFixture(`kept-${crypto.randomUUID().slice(0, 6)}`);
+          const { folders } = fixture;
+          const same = mail("kept", isRecognized ? {} : identities.merged);
+          answer = async () => undefined;
+          await arrive(folders.All, same);
+          await loadAll(fixture);
+          if (how === "with text") answer = null;
+          await (how === "with text" || how === "without text"
+            ? arrive(folders[place], at(same, 1))
+            : imports[how](folders[place], at(same, 1)));
+          await loadAll(fixture);
+          answer = null;
+          expect(await stored(fixture)).toHaveLength(1);
+          expect(await received(fixture)).toEqual([]);
+          await arrive(folders.INBOX, same);
+          expect({ how, isRecognized, events: (await expectSound(fixture)).length }).toEqual({
+            how,
+            isRecognized,
+            events: isRecognized ? 0 : 1,
+          });
+        }
+      }
+    },
+  );
+
   test("an answer reopens the finished conversation in the step that shows it with its text", async () => {
     const fixture = await createFixture("answer");
     await arrive(fixture.folders.INBOX, mail("question"));
