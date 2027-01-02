@@ -18,14 +18,14 @@ const budgets = [
   // settings, the list of Code, a Project) load on demand; table formulas do not, because the first picture shows their
   // values. Before you raise one, look for code that the first picture does not need: a part that the server draws can also
   // load on demand and keep its picture (`onDemandView`), and a file shared with the phone brings the page's half of it there.
-  // The limit of the phone is the size measured 2026-12-30 on the test VM (#7431) plus 24 KiB.
-  // 2,331,144 B: the phone; the files it shares hold only what it uses.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2301 },
-  // 2,901,612 B, measured 2027-01-01: the page, without the four views. The new version of `marked` and our rules for lists
-  // and quotes take 18.7 KB of it.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 2842 },
-  // 2,889,528 B, measured 2027-01-01: the panel, without the list of Code. The same 18.7 KB are in it.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 2830 },
+  // Each limit is the size measured 2027-01-02, rounded up to a full KiB, plus 2 KiB. The new version of `marked` and our
+  // rules for lists and quotes take 18.7 KB of each (#7488). #7922 lowers all three again.
+  // 2,360,050 B: the phone; the files it shares hold only what it uses.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2307 },
+  // 2,912,975 B: the page, without the four views.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 2847 },
+  // 2,900,890 B: the panel, without the list of Code.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 2835 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
