@@ -279,16 +279,18 @@ const strength: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, 
  * levels, removals last, so a handover of Manage gives the new manager Manage before the old one steps down and the
  * resource never passes through no manager.
  */
-export const saveOrder = (changes: readonly DraftChange[]): DraftChange[] => {
-  const rank = (change: DraftChange) =>
-    change.kind === "add" || change.kind === "renew"
-      ? 0
-      : change.kind === "remove"
-        ? change.from.permission === "none"
-          ? 1
-          : 3
-        : strength[change.to.permission] > strength[change.from.permission]
-          ? 1
-          : 2;
-  return [...changes].sort((a, b) => rank(a) - rank(b));
-};
+export const saveOrder = (changes: readonly DraftChange[]): DraftChange[] => [...changes].sort((a, b) => saveRank(a) - saveRank(b));
+
+const saveRank = (change: DraftChange) =>
+  change.kind === "add" || change.kind === "renew"
+    ? 0
+    : change.kind === "remove"
+      ? change.from.permission === "none"
+        ? 1
+        : 3
+      : strength[change.to.permission] > strength[change.from.permission]
+        ? 1
+        : 2;
+
+/** Whether a change may take access away: every one that does not widen it, such as another scope at the same level. */
+export const takesAccess = (change: DraftChange): boolean => saveRank(change) > 1;

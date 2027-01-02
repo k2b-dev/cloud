@@ -100,7 +100,10 @@ type ServiceAccountFormProps = {
 };
 
 /** What a dialog shows of the form at the moment. A dialog with a task of its own can show it in its own window. */
-export type ServiceAccountForm = Omit<DialogProps, "open" | "mark" | "stage">;
+export type ServiceAccountForm = Omit<DialogProps, "open" | "mark" | "stage"> & {
+  /** Whether the form asks before the page is left, because it holds something of its own. */
+  losing: () => boolean;
+};
 
 /** One dialog for the whole life of an account. */
 export const ServiceAccountDialog = (props: ServiceAccountFormProps) => <Dialog open {...createServiceAccountForm(props)} />;
@@ -982,6 +985,7 @@ export const createServiceAccountForm = (props: ServiceAccountFormProps): Servic
       if (!open) void leave();
     },
     firstFocus: () => (account() ? undefined : nameInput),
+    losing,
     get status() {
       return status();
     },
