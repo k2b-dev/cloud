@@ -379,13 +379,16 @@ test("a press in a drawing whose code could not load tries again", async () => {
 
 test("the notice about a view's code goes when the page loads it again by itself", async () => {
   let cut = true;
+  const asked: string[] = [];
   const parts = gate();
-  const h = await open(wide, CODE, { served: served({ parts: parts.held, cut: (file) => cut && file === viewCode.codeProject }) });
+  const h = await open(wide, SETTINGS, { served: served({ asked, parts: parts.held, cut: (file) => cut && file === viewCode.prefs }) });
   try {
     await h.page.getByRole("button", { name: "Neu laden" }).waitFor();
+    // The page's own load waits at the code of a project, which comes first, and has not asked for this view yet.
+    expect(asked.filter((file) => file === viewCode.prefs)).toHaveLength(1);
     cut = false;
     parts.release();
-    await drawing(h.page, "assistant-code-project").waitFor({ state: "detached" });
+    await drawing(h.page, "assistant-prefs").waitFor({ state: "detached" });
     await h.page.getByRole("button", { name: "Neu laden" }).waitFor({ state: "detached" });
   } finally {
     parts.release();
