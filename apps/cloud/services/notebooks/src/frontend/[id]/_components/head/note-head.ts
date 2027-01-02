@@ -2,8 +2,11 @@ import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import type { TaskProgress } from "../../../../lib/note-insights";
+import type { PresentationMode } from "../../../../lib/presentation-mode";
+import { tagTone } from "../../../../lib/tag-tone";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { dayAndTime } from "../../../lib/short-when";
+import { buildTagPageUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 
 /** Who changed the note last and when, as far as it is known. */
@@ -33,6 +36,7 @@ export type NoteHeadState = {
   links: number;
   files: number;
   tasks: TaskProgress;
+  tags: string[];
   headings: HeadHeading[];
   /** The text has contents of its own (`:::toc`), so the note needs no second ones. */
   ownContents: boolean;
@@ -119,6 +123,7 @@ export const headState = (data: NoteHeadData): NoteHeadState => ({
   links: data.backlinksTotal + data.outgoing.length,
   files: data.attachments.length,
   tasks: { done: data.tasks.filter((task) => task.done).length, total: data.tasks.length },
+  tags: data.tags,
   headings: headHeadings(data.tocItems, data.yesterday),
   ownContents: data.ownContents,
   compare: data.yesterday === "failed" ? "failed" : "ready",
@@ -143,7 +148,16 @@ const partHtml = (part: HeadPart, lead: string, text: string) =>
   `<button type="button" class="nb-part" data-nb-part="${part}" aria-haspopup="dialog">${lead}<span>${highlight.escape(text)}</span></button>`;
 const icon = (name: string) => `<i class="${name}" aria-hidden="true"></i>`;
 
-type HeadOptions = { now: string; timeZone: string; locale: string };
+type HeadOptions = {
+  now: string;
+  timeZone: string;
+  locale: string;
+  notebookId: string;
+  /** How the notes behind a tag open; without one, as their notebook does. */
+  presentationMode?: PresentationMode;
+  /** The person writes here, so the tags end with a button that starts another one. */
+  addsTags?: boolean;
+};
 
 /** Who changed the note last and when, in the words of the line. */
 const changeHtml = (change: LastChange, options: HeadOptions): string => {
@@ -209,9 +223,23 @@ const contentsHtml = (state: NoteHeadState, locale: string): string => {
   }</nav>`;
 };
 
+/** The note's tags as its one property, left of the contents. A note without any has no row: "+" in the bar starts the first. */
+const tagsHtml = (tags: readonly string[], options: HeadOptions): string => {
+  if (tags.length === 0) return "";
+  const t = notebookWorkspaceMessages.resolve([options.locale]).t;
+  const chips = tags.map(
+    (tag) =>
+      `<span data-nb-key="${highlight.escape(tag)}"><a class="nb-tag" data-tone="${tagTone(tag)}" href="${highlight.escape(buildTagPageUrl(options.notebookId, tag, options.presentationMode))}">#${highlight.escape(tag)}</a></span>`,
+  );
+  const add = options.addsTags
+    ? `<button type="button" class="nb-tag nb-tag-add" data-nb-add-tag="">${icon("ti ti-plus")}${highlight.escape(t.inlineTag)}</button>`
+    : "";
+  return `<div class="nb-props"><div class="nb-prop" role="group" aria-label="${highlight.escape(t.tags)}"><span class="nb-prop-name" aria-hidden="true">${icon("ti ti-tag")}${highlight.escape(t.tags)}</span><span class="nb-prop-value">${chips.join("")}${add}</span></div></div>`;
+};
+
 /**
- * What stands under a note's title: the line of who changed it last, its links, files and tasks, and the contents
- * below it. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
+ * What stands under a note's title: the line of who changed it last, its links, files and tasks, and below it the tags
+ * with the contents to their right. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
  * moves when the browser takes over. Every name and word in it is escaped here.
  */
 export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string => {
@@ -222,8 +250,7 @@ export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string
     state.files > 0 ? partHtml("files", icon("ti ti-paperclip"), t.fileCount({ count: state.files })) : "",
     state.tasks.total > 0 ? partHtml("tasks", icon("ti ti-checklist"), t.tasksDone(state.tasks)) : "",
   ].join("");
-  // The row leaves its right side to the note's properties.
-  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${contentsHtml(state, options.locale)}</div></div>`;
+  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${tagsHtml(state.tags, options)}${contentsHtml(state, options.locale)}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */

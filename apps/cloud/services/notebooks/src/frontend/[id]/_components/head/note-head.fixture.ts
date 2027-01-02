@@ -1,6 +1,7 @@
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import { countWords, extractHeadingLines, hasOwnContents, isTitled, outlineSections } from "../../../../lib/note-insights";
 import type { NoteHeadData } from "../../../../service/note-head";
+import { extractTags } from "../../../lib/tag-extract";
 
 /** What stands under the title of a note with this text, as the server reads it, for a person who may write. */
 export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): NoteHeadData => {
@@ -15,7 +16,9 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
     titled: isTitled(text),
     ownContents: hasOwnContents(text),
     tasks,
+    tags: extractTags(text),
     words: countWords(text),
+    textBytes: new TextEncoder().encode(text).length,
     fileIds: files,
     attachments: [],
     backlinks: [],
