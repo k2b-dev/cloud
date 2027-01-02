@@ -2,7 +2,13 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import type { StoredServiceAccount, StoredServiceAccountKind } from "../_internal/stored-service-account";
-import { isAccountOfObject, isCodeAccount, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import {
+  isAccountOfObject,
+  isCodeAccount,
+  isOrganizationAccount,
+  isOwnAccountOfPerson,
+  serviceAccountOwnerWord,
+} from "../access/service-account-facts";
 import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKind } from "../contracts/admin-service-accounts";
 import { AI_INFERENCE_SCOPE, type ApiKeyState, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -813,6 +819,7 @@ export const createResourceApiToken = async (params: {
       metadata: {
         serviceAccountId: serviceAccount.id,
         kind: "api_token",
+        serviceAccountOwner: serviceAccountOwnerWord(serviceAccount),
         appId: serviceAccount.appId,
         resourceType: serviceAccount.resourceType,
         resourceId: serviceAccount.resourceId,
@@ -1277,6 +1284,8 @@ const recordSuccessfulAuthentication = async (params: {
         target: { type: "service_account_credential", id: params.row.id, label: params.row.name },
         metadata: {
           serviceAccountId: params.row.service_account_id,
+          serviceAccountOwner: serviceAccountOwnerWord(params.serviceAccount),
+          serviceAccountAccess: params.serviceAccount.access,
         },
       },
       tx,

@@ -1,40 +1,18 @@
-import type { AccessEntry, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
+import type { AccessEntry, ServiceAccountAccess, ServiceAccountOwnerWord } from "../contracts/shared";
 import type { accessMessages } from "./messages";
 
 type Words = ReturnType<typeof accessMessages.resolve>["t"];
 
-/** Whose account it is, as an entry says it. An app that was built before `serviceAccountOwner` sends only the kind. */
-export type AccountOwner = { serviceAccountOwner?: ServiceAccountOwnerWord; serviceAccountKind?: ServiceAccountKind | null };
+/** Whose account it is, as an entry says it. An app that was built before these fields sends neither. */
+export type AccountOwner = { serviceAccountOwner?: ServiceAccountOwnerWord; serviceAccountAccess?: ServiceAccountAccess };
 /** An account as a list knows it. `permission`: what its stored entry gives it now. */
 export type AccountFacts = AccountOwner & Partial<Pick<AccessEntry, "serviceAccountOwnerName" | "permission">>;
-
-const OWNER_OF_KIND: Record<ServiceAccountKind, ServiceAccountOwnerWord> = {
-  standalone: "organization",
-  agent: "organization",
-  user_delegated: "person",
-  resource_bound: "object",
-  code: "code",
-};
-
-/** Only an account of a person with rights of its own has no kind, which its entry says with `null`. */
-const ownerOfKind = (kind: ServiceAccountKind | null | undefined): ServiceAccountOwnerWord | undefined =>
-  kind === null ? "person" : kind && OWNER_OF_KIND[kind];
-
-/** The one place that reads both: the older kind counts only where `serviceAccountOwner` is missing. */
-export const ownerWordOf = (account: AccountOwner): ServiceAccountOwnerWord | undefined =>
-  account.serviceAccountOwner ?? ownerOfKind(account.serviceAccountKind);
-
-/** An account as the directory finds it. A Core from before `serviceAccountOwner` sends only the kind. */
-export const ownerOfFound = (found: { kind: ServiceAccountKind | null; serviceAccountOwner?: ServiceAccountOwnerWord }): AccountOwner => ({
-  serviceAccountOwner: found.serviceAccountOwner,
-  serviceAccountKind: found.kind,
-});
 
 /**
  * The service accounts that Code of an object or an app runs as. They never reach the search by name, only by their
  * handle.
  */
-export const isCodeEntry = (account: AccountOwner): boolean => ownerWordOf(account) === "code";
+export const isCodeEntry = (account: AccountOwner): boolean => account.serviceAccountOwner === "code";
 
 /**
  * Accounts that get at most Edit. Whoever edits a Code would act with its right to manage, and the account of a person
@@ -46,7 +24,7 @@ export const cannotManage = (account: AccountFacts): boolean =>
   isCodeEntry(account) ||
   account.serviceAccountOwner === "person" ||
   account.serviceAccountOwnerName !== undefined ||
-  (ownerWordOf(account) === "object" && account.permission !== "admin");
+  (account.serviceAccountOwner === "object" && account.permission !== "admin");
 
 /**
  * Whose account it is, and, for an entry that gives no access now, what makes it count again. Empty for every other entry.
@@ -73,14 +51,11 @@ export const ownerAndPauseLine = (
  * falls back to the key icon without a label instead of breaking the list.
  */
 export const serviceAccountKindDisplay = (account: AccountOwner, t: Words): { icon: string; label?: string } => {
-  switch (ownerWordOf(account)) {
+  switch (account.serviceAccountOwner) {
     case "organization":
       return { icon: "ti-robot", label: t.organizationServiceAccount };
     case "person":
-      // Only the older kind tells the account with all rights of its person. Without it, whose it is says enough.
-      return account.serviceAccountKind === "user_delegated"
-        ? { icon: "ti-user-key", label: t.userBoundServiceAccount }
-        : { icon: "ti-robot" };
+      return account.serviceAccountAccess === "owner" ? { icon: "ti-user-key", label: t.userBoundServiceAccount } : { icon: "ti-robot" };
     case "object":
       return { icon: "ti-robot", label: t.resourceBoundServiceAccount };
     case "code":

@@ -632,7 +632,7 @@ describe("Service accounts in Grids", () => {
   );
 
   accountTest(
-    "the list of access says whose account each one is, beside the older kind, and a history draws only Code apart",
+    "the list of access says whose account each one is and whose rights it uses, and a history draws only Code apart",
     async () => {
       const open = await fixture("Listed");
       const appAccount = serviceAccounts.getOrCreateResourceBound({
@@ -644,13 +644,13 @@ describe("Service accounts in Grids", () => {
       const before = await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}` }));
       await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${before.id}::uuid`;
       const listed = {
-        own: [await sorts.own(), "person", undefined],
-        base: [await sorts.base(open), "object", "resource_bound"],
-        "other base": [await sorts["other base"](), "object", "resource_bound"],
-        organization: [await sorts.organization(), "organization", "agent"],
-        "stored before": [before, "organization", "standalone"],
-        code: [await sorts.code(open), "code", "code"],
-        app: [await newAccount(appAccount), "object", "resource_bound"],
+        own: [await sorts.own(), "person"],
+        base: [await sorts.base(open), "object"],
+        "other base": [await sorts["other base"](), "object"],
+        organization: [await sorts.organization(), "organization"],
+        "stored before": [before, "organization"],
+        code: [await sorts.code(open), "code"],
+        app: [await newAccount(appAccount), "object"],
       } as const;
       const seen: Record<string, unknown[]> = {};
       for (const [sort, [account]] of Object.entries(listed)) {
@@ -664,11 +664,11 @@ describe("Service accounts in Grids", () => {
       const entries = await listBaseAccess(open.id);
       for (const [sort, [account]] of Object.entries(listed)) {
         const entry = entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === account.id)!;
-        seen[sort] = [entry.serviceAccountOwner, entry.serviceAccountKind];
+        seen[sort] = [entry.serviceAccountOwner, entry.serviceAccountAccess];
       }
-      expect(seen).toEqual(Object.fromEntries(Object.entries(listed).map(([sort, [, owner, kind]]) => [sort, [owner, kind]])));
+      expect(seen).toEqual(Object.fromEntries(Object.entries(listed).map(([sort, [, owner]]) => [sort, [owner, "own"]])));
       const person = entries.find(({ principal }) => principal.type === "user")!;
-      expect([person.serviceAccountOwner, person.serviceAccountKind]).toEqual([undefined, undefined]);
+      expect([person.serviceAccountOwner, person.serviceAccountAccess]).toEqual([undefined, undefined]);
 
       const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
       const accounts = { ...Object.fromEntries(Object.entries(listed).map(([sort, [account]]) => [sort, account])), program };

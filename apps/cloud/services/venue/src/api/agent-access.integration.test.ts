@@ -428,7 +428,7 @@ sharingSuite("venue named machine grants at the REST boundary", () => {
         });
         expect(response.status).toBe(201);
         const entry = await response.json();
-        expect(entry).toMatchObject({ displayName: `Research helper ${suffix}`, serviceAccountKind: kind });
+        expect(entry).toMatchObject({ displayName: `Research helper ${suffix}`, serviceAccountOwner: "organization" });
         expect((await machine(`${resourcePath}/dashboard`)).status).toBe(200);
         const change = { method: "PATCH", body: { name: "Updated by helper", slug: `parity-${suffix}`, publicEnabled: false } };
         expect((await machine(resourcePath, change)).status).toBe(200);

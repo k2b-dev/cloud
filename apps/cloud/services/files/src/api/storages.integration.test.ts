@@ -181,9 +181,9 @@ suite("Storages", () => {
         status: 409,
         body: { code: "LAST_MANAGER" },
       });
-    // What decides about managers stays inside: the list shows the kind as before, and nothing about the owner.
+    // What decides about managers stays inside: the list says whose account it is, and not who owns it.
     const shown = (await send(program, "GET", `/storages/${id}/access`)).body.find((entry: { id: string }) => entry.id === own);
-    expect(shown.serviceAccountKind).toBe("standalone");
+    expect(shown.serviceAccountOwner).toBe("organization");
     expect(shown).not.toHaveProperty("serviceAccountFacts");
   });
 

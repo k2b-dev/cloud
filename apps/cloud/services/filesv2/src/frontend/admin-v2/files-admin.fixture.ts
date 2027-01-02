@@ -689,7 +689,7 @@ export const machineStates: Record<string, () => FilesAdminData> = {
             permission: "write",
             path: "",
             displayName: "Rechnungs-Agent",
-            serviceAccountKind: "agent",
+            serviceAccountOwner: "organization",
           },
           {
             id: crypto.randomUUID(),

@@ -332,7 +332,7 @@ function RightRow(props: {
       target: props.right.pageTarget.ref,
       operation: props.right.operation,
       kind: props.right.kind,
-      account: { principal: account.principal, display },
+      account: { principal: account.principal, display: { ...display, serviceAccountAccess: "own" as const } },
     };
   };
   const handle = () => (props.right.refused && !personal(props.data) ? (props.state.code.serviceAccountHandle ?? null) : null);

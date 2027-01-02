@@ -8,7 +8,7 @@ import type {} from "../../test/v2-facts-copy.client";
 
 // The copy button beside a value (Facts). A page without https has no clipboard and a browser may refuse it: a press
 // then says "Not copied", in the page's toaster or in one of its own, also from inside a dialog, and it is in sight
-// there. A copy that works stays silent.
+// there. A copy that works shows nothing, and a screen reader hears it.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -29,9 +29,9 @@ const clipboards = {
   working: "{ writeText: (text) => ((window.__copied = text), Promise.resolve()) }",
 };
 
-for (const [width, locale, words, copy] of [
-  [1440, "de", "Nicht kopiert", "Kopieren"],
-  [390, "en", "Not copied", "Copy"],
+for (const [width, locale, words, copy, copied] of [
+  [1440, "de", "Nicht kopiert", "Kopieren", "Kopiert"],
+  [390, "en", "Not copied", "Copy", "Copied"],
 ] as const)
   for (const toaster of [true, false])
     for (const clipboard of ["missing", "refusing", "working"] as const)
@@ -65,6 +65,7 @@ for (const [width, locale, words, copy] of [
           await page.getByRole("button", { name: `${copy}: IBAN` }).press("Enter");
           if (clipboard === "working") {
             await page.waitForFunction(() => Reflect.get(window, "__copied") === "DE00 0000");
+            await page.locator('[role="status"]').getByText(`${copied}: IBAN`).waitFor({ state: "attached" });
             expect(await page.getByText(words).count()).toBe(0);
           } else await said();
           await page.getByRole("button", { name: "Mehr" }).click();
@@ -74,6 +75,7 @@ for (const [width, locale, words, copy] of [
             .press("Enter");
           if (clipboard === "working") {
             await page.waitForFunction(() => Reflect.get(window, "__copied") === "XXXXDEXX");
+            await page.locator('[role="status"]').getByText(`${copied}: BIC`).waitFor({ state: "attached" });
             expect(await page.getByText(words).count()).toBe(0);
           } else await said();
           expect(errors).toEqual([]);

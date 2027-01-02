@@ -13,25 +13,21 @@ test("only an account that uses the rights of its owner acts for a person", () =
   expect(actsForPersonId({ owner: { kind: "organization" }, access: "own" })).toBeNull();
 });
 
-test("a list reads the new word first, and an entry of an app from before keeps its look", () => {
+test("the look of an account follows its owner, and one with all rights of its person stands out", () => {
   const { t } = accessMessages.resolve(["en"]);
   const look = (account: AccountOwner) => serviceAccountKindDisplay(account, t);
-  const before = [
-    ["standalone", "organization", { icon: "ti-robot", label: "Service account" }],
-    ["agent", "organization", { icon: "ti-robot", label: "Service account" }],
-    ["resource_bound", "object", { icon: "ti-robot", label: "Service account" }],
-    ["user_delegated", "person", { icon: "ti-user-key", label: "Personal" }],
-    ["code", "code", { icon: "ti-code", label: "Service account" }],
-  ] as const;
-  for (const [serviceAccountKind, serviceAccountOwner, expected] of before) {
-    expect(look({ serviceAccountKind })).toEqual(expected);
-    expect(look({ serviceAccountKind, serviceAccountOwner })).toEqual(expected);
+  for (const [serviceAccountOwner, expected] of [
+    ["organization", { icon: "ti-robot", label: "Service account" }],
+    ["object", { icon: "ti-robot", label: "Service account" }],
+    ["person", { icon: "ti-robot" }],
+    ["code", { icon: "ti-code", label: "Service account" }],
+  ] as const) {
+    expect(look({ serviceAccountOwner })).toEqual(expected);
+    expect(look({ serviceAccountOwner, serviceAccountAccess: "own" })).toEqual(expected);
   }
+  expect(look({ serviceAccountOwner: "person", serviceAccountAccess: "owner" })).toEqual({ icon: "ti-user-key", label: "Personal" });
+  // An app from before says nothing about its entry, which must not break the list.
   expect(look({})).toEqual({ icon: "ti-key" });
-  // The word alone is enough, and it counts where the two differ.
-  expect(look({ serviceAccountOwner: "organization" })).toEqual({ icon: "ti-robot", label: "Service account" });
-  expect(look({ serviceAccountOwner: "person" })).toEqual({ icon: "ti-robot" });
-  expect(look({ serviceAccountOwner: "code", serviceAccountKind: "agent" })).toEqual({ icon: "ti-code", label: "Service account" });
 });
 
 test("only an account of the organization is offered Manage", () => {
@@ -39,11 +35,9 @@ test("only an account of the organization is offered Manage", () => {
     cannotManage({ serviceAccountOwner }),
   );
   expect(limited).toEqual(["person", "object", "code"]);
-  expect(
-    (["standalone", "agent", "user_delegated", "resource_bound", "code"] as const).filter((kind) =>
-      cannotManage({ serviceAccountKind: kind }),
-    ),
-  ).toEqual(["resource_bound", "code"]);
+  // Neither does an account of a person, whichever rights it uses.
+  for (const serviceAccountAccess of ["own", "owner"] as const)
+    expect(cannotManage({ serviceAccountOwner: "person", serviceAccountAccess })).toBe(true);
   // The account of an object keeps the Manage that its stored entry has.
   expect(cannotManage({ serviceAccountOwner: "object", permission: "admin" })).toBe(false);
 });

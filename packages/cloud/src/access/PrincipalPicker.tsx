@@ -1,7 +1,7 @@
 import { Combobox, type ComboboxOption, useLocale } from "@k2b/ui";
 import { createSignal, type JSX } from "solid-js";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import type { Principal, ServiceAccountKind, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
+import type { Principal, ServiceAccountAccess, ServiceAccountOwnerWord, ServiceAccountStatus } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalKey } from "./principal-key";
 import { type PrincipalSearchEntry, RESULTS, searchPrincipals } from "./principal-search";
@@ -16,9 +16,8 @@ type Entity =
       serviceAccount: {
         id: string;
         name: string;
-        kind: ServiceAccountKind;
-        /** Whose account it is. A Core from before this field leaves it out. */
-        serviceAccountOwner?: ServiceAccountOwnerWord;
+        serviceAccountOwner: ServiceAccountOwnerWord;
+        serviceAccountAccess: ServiceAccountAccess;
         appId: string | null;
         resourceType: string | null;
         resourceId: string | null;
@@ -33,7 +32,7 @@ export type FoundServiceAccount = {
     groupLabel?: string;
     avatarHash?: string | null;
     serviceAccountOwner?: ServiceAccountOwnerWord;
-    serviceAccountKind?: ServiceAccountKind;
+    serviceAccountAccess?: ServiceAccountAccess;
   };
   /** The server's line under the name, such as "Service account of a mailbox". */
   description?: string;
@@ -51,11 +50,14 @@ export default function PrincipalPicker(props: {
   allowServiceAccounts?: boolean;
   /** Directory kinds on offer, such as only groups for a group rule; defaults to people and groups. */
   kinds?: readonly ("user" | "group")[];
-  /** Optional directory filters for the resource's accepted credential kinds. */
-  serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
   /** A filter: finds only service accounts of the organization. Whose account a result is says `display.serviceAccountOwner`. */
   serviceAccountOwner?: "organization";
+  /**
+   * For an administrator: also finds the accounts that act with all rights of their person, such as that of a personal API
+   * key, and leaves out the administrator's own accounts with rights of their own. Nobody else gets an account of a person.
+   */
+  personalAccountAccess?: "owner";
   /**
    * Also finds the signed-in person's own service accounts, and offers them before anything is typed. Only for a resource
    * whose server passes `resourceAccess` and `requestedBy` to `createAccess()`.
@@ -82,7 +84,7 @@ export default function PrincipalPicker(props: {
    * accounts; the hit carries the "Service account" badge.
    */
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
-  /** `serviceAccountOwner` and the older `serviceAccountKind` are set for service accounts, so a new row shows the same as the result. */
+  /** `serviceAccountOwner` and `serviceAccountAccess` are set for service accounts, so a new row shows the same as the result. */
   onSelect: (
     principal: Principal,
     display: {
@@ -90,7 +92,7 @@ export default function PrincipalPicker(props: {
       groupLabel?: string;
       avatarHash?: string | null;
       serviceAccountOwner?: ServiceAccountOwnerWord;
-      serviceAccountKind?: ServiceAccountKind;
+      serviceAccountAccess?: ServiceAccountAccess;
     },
   ) => void;
 }) {
@@ -152,7 +154,7 @@ export default function PrincipalPicker(props: {
             groupLabel: entry.groupLabel,
             avatarHash: entry.avatarHash,
             serviceAccountOwner: entry.serviceAccountOwner,
-            serviceAccountKind: entry.serviceAccountKind,
+            serviceAccountAccess: entry.serviceAccountAccess,
           });
       }}
     />

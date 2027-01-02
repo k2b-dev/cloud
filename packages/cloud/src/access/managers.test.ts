@@ -1,20 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind } from "../contracts/shared";
+import type { StoredSort } from "../../../../scripts/fixtures/service-account-facts";
+import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountOwnerWord } from "../contracts/shared";
 import { ensureManagerRemains } from "../server/services/access";
 import { canBecomeFirstManager, isManagerEntry, type ManagerCandidate, removesLastManager } from "./managers";
 import { serviceAccountOwnerWord } from "./service-account-facts";
 
-const entry = (principal: Principal, permission: PermissionLevel = "admin", serviceAccountKind?: ServiceAccountKind) => ({
+const entry = (principal: Principal, permission: PermissionLevel = "admin", serviceAccountOwner?: ServiceAccountOwnerWord) => ({
   principal,
   permission,
-  serviceAccountKind,
+  serviceAccountOwner,
 });
 const person = (userId: string, permission: PermissionLevel = "admin") => entry({ type: "user", userId }, permission);
 
 type Facts = Required<Pick<ServiceAccount, "owner" | "access" | "managedBy">>;
 const organization = { kind: "organization" } as const;
-/** Every kind of account that exists today, with its facts and whether it may manage something or create it at the top. */
-const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean }][] = [
+/** Every sort of account that exists today, with its facts and whether it may manage something or create it at the top. */
+const accounts: [StoredSort, Facts, { manages: boolean; creates: boolean }][] = [
   ["standalone", { owner: organization, access: "own", managedBy: null }, { manages: true, creates: true }],
   ["agent", { owner: organization, access: "own", managedBy: null }, { manages: true, creates: true }],
   ["user_delegated", { owner: { kind: "person", userId: "qdt" }, access: "owner", managedBy: null }, { manages: false, creates: true }],
@@ -39,15 +40,19 @@ const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean
   ],
 ];
 
-describe("the facts of an account and what a list says about it give the same answer", () => {
-  test.each(accounts)("%s %j", (kind, facts, expected) => {
+describe("the facts of an account and the word for its owner give the same answer", () => {
+  test.each(accounts)("%s %j", (_sort, facts, expected) => {
     const principal = { type: "service_account", serviceAccountId: "key" } as const;
     const { access: _access, ...managerFacts } = facts;
     const candidates: ManagerCandidate[] = [
-      { principal, permission: "admin", serviceAccountKind: kind },
       { principal, permission: "admin", serviceAccountOwner: serviceAccountOwnerWord(facts) },
       { principal, permission: "admin", serviceAccountFacts: managerFacts },
-      { principal, permission: "admin", serviceAccountKind: kind, serviceAccountFacts: managerFacts },
+      {
+        principal,
+        permission: "admin",
+        serviceAccountOwner: serviceAccountOwnerWord(facts),
+        serviceAccountFacts: managerFacts,
+      },
     ];
     expect(candidates.map(isManagerEntry)).toEqual(candidates.map(() => expected.manages));
     const serviceAccount: ServiceAccount = {
@@ -83,14 +88,14 @@ describe("the facts of an account and what a list says about it give the same an
     expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "program" }))).toBe(false);
   });
 
-  test("an account whose Code is gone long ago counts as one of the organization by its facts alone, and never manages once the entry says it was Code", () => {
+  test("an account whose Code is gone long ago counts as one of the organization by its facts alone, and only the word tells them apart", () => {
     const gone = {
       ...entry({ type: "service_account", serviceAccountId: "gone" }),
       serviceAccountFacts: { owner: organization, managedBy: null },
     };
     expect(isManagerEntry(gone)).toBe(true);
     expect(isManagerEntry({ ...gone, serviceAccountOwner: "code" })).toBe(false);
-    expect(isManagerEntry({ ...gone, serviceAccountKind: "code" })).toBe(false);
+    expect(isManagerEntry({ ...gone, serviceAccountOwner: "organization" })).toBe(true);
   });
 
   test("a person can always become the first manager", () => {
@@ -99,19 +104,17 @@ describe("the facts of an account and what a list says about it give the same an
 });
 
 describe("isManagerEntry", () => {
-  test("counts Manage for people, groups, all signed-in users, and standalone or agent accounts", () => {
+  test("counts Manage for people, groups, all signed-in users, and accounts of the organization", () => {
     expect(isManagerEntry(person("qdt"))).toBe(true);
     expect(isManagerEntry(entry({ type: "group", groupId: "staff" }))).toBe(true);
     expect(isManagerEntry(entry({ type: "authenticated" }))).toBe(true);
-    for (const kind of ["standalone", "agent"] as const) {
-      expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: kind }, "admin", kind))).toBe(true);
-    }
+    expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "bot" }, "admin", "organization"))).toBe(true);
   });
 
   test("never counts public access, keys that vanish with their resource or user, or lower levels", () => {
     expect(isManagerEntry(entry({ type: "public" }))).toBe(false);
-    for (const kind of ["resource_bound", "user_delegated", "code", undefined] as const) {
-      expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "key" }, "admin", kind))).toBe(false);
+    for (const owner of ["object", "person", "code", undefined] as const) {
+      expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "key" }, "admin", owner))).toBe(false);
     }
     for (const level of ["none", "read", "write"] as const) expect(isManagerEntry(person("qdt", level))).toBe(false);
   });
@@ -127,7 +130,7 @@ describe("removesLastManager", () => {
   });
 
   test("a resource-bound key does not stand in for the last person", () => {
-    const key = entry({ type: "service_account", serviceAccountId: "key" }, "admin", "resource_bound");
+    const key = entry({ type: "service_account", serviceAccountId: "key" }, "admin", "object");
     expect(removesLastManager([person("qdt"), key], [person("qdt", "read"), key])).toBe(true);
   });
 });

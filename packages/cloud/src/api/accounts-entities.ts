@@ -12,7 +12,6 @@ import {
   PaginationQuerySchema,
   PaginationResponseSchema,
   parsePagination,
-  ServiceAccountKindSchema,
   ServiceAccountStatusSchema,
   UserProfileSchema,
   UserProviderSchema,
@@ -47,12 +46,17 @@ const QuerySchema = z
     user_ids: z.string().optional(),
     group_ids: z.string().optional(),
     service_account_ids: z.string().optional(),
-    service_account_kinds: z.string().optional(),
     service_account_owner: z
       .enum(["organization", "me"])
       .optional()
       .describe(
         "`organization`: only service accounts that the organization owns; only these can be in groups. `me`: only the caller's own service accounts that have just the access they were given.",
+      ),
+    personal_account_access: z
+      .literal("owner")
+      .optional()
+      .describe(
+        "Of the service accounts of people, only those that act with all rights of their person, such as the account of a personal API key. Only administrators get them; anybody else gets no account of a person.",
       ),
     sign_in_accounts_of_apps: z
       .literal("true")
@@ -101,14 +105,6 @@ const parseKinds = (value?: string) => {
   return { ok: false as const, message: "Invalid kinds query parameter." };
 };
 
-const parseServiceAccountKinds = (value?: string) => {
-  const kinds = parseCsv(value);
-  if (kinds.length === 0) return { ok: true as const, value: undefined };
-  const parsed = z.array(ServiceAccountKindSchema).safeParse([...new Set(kinds)]);
-  if (parsed.success) return { ok: true as const, value: parsed.data };
-  return { ok: false as const, message: "Invalid service_account_kinds query parameter." };
-};
-
 const parseUuidList = (value: string | undefined, label: string) => {
   const ids = parseCsv(value);
   if (ids.length === 0) return { ok: true as const, value: undefined };
@@ -143,7 +139,7 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
       tags: ["Accounts"],
       summary: "List visible directory entries",
       description:
-        "List visible users and groups with SQL-backed filtering and pagination. Accounts of personal API keys appear only for an administrator who asks for the kind user_delegated, and accounts with which apps sign in only for one who sends sign_in_accounts_of_apps. Guest accounts see only themselves and their effective groups; relation filters require a full user account. Service accounts of the organization see only explicitly shared directory entries and cannot query relationships. Personal Linux groups are excluded, including exact group IDs and relation filters. Inspect the owning user's Linux identity for diagnostic attributes.",
+        "List visible users and groups with SQL-backed filtering and pagination. Accounts of personal API keys appear only for an administrator who sends personal_account_access=owner, and accounts with which apps sign in only for one who sends sign_in_accounts_of_apps. Guest accounts see only themselves and their effective groups; relation filters require a full user account. Service accounts of the organization see only explicitly shared directory entries and cannot query relationships. Personal Linux groups are excluded, including exact group IDs and relation filters. Inspect the owning user's Linux identity for diagnostic attributes.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(EntitiesListResponseSchema, "Paginated mixed entity list"),
@@ -170,8 +166,6 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
       const params = parsePagination(query);
       const kinds = parseKinds(query.kinds);
       if (!kinds.ok) return respond(c, fail(err.badInput(kinds.message)));
-      const serviceAccountKinds = parseServiceAccountKinds(query.service_account_kinds);
-      if (!serviceAccountKinds.ok) return respond(c, fail(err.badInput(serviceAccountKinds.message)));
       const excludeUserIds = parseUuidList(query.exclude_user_ids, "exclude_user_ids");
       if (!excludeUserIds.ok) return respond(c, fail(err.badInput(excludeUserIds.message)));
       const excludeGroupIds = parseUuidList(query.exclude_group_ids, "exclude_group_ids");
@@ -196,8 +190,8 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
         userIds: userIds.value,
         groupIds: groupIds.value,
         serviceAccountIds: serviceAccountIds.value,
-        serviceAccountKinds: serviceAccountKinds.value,
         serviceAccountOwner: query.service_account_owner,
+        personalAccountAccess: query.personal_account_access,
         signInAccountsOfApps: query.sign_in_accounts_of_apps === "true",
         serviceAccountStatus: query.service_account_status,
         excludeUserIds: excludeUserIds.value,

@@ -48,43 +48,37 @@ describe("accounts entity routes", () => {
     });
   });
 
-  test("validates and forwards the optional filters for service accounts: kind, owner and status", async () => {
+  test("validates and forwards the optional filters for service accounts: owner, personal accounts and status", async () => {
     const seen: unknown[] = [];
     const routes = createAccountsEntitiesRoutes({
       authenticate: authenticateAs("user"),
       listEntities: async (input) => {
-        seen.push({ kinds: input.serviceAccountKinds, owner: input.serviceAccountOwner, status: input.serviceAccountStatus });
+        seen.push({ personal: input.personalAccountAccess, owner: input.serviceAccountOwner, status: input.serviceAccountStatus });
         return { items: [], page: 1, perPage: 10, total: 0, hasNext: false };
       },
     });
 
     expect((await routes.request("/entities")).status).toBe(200);
-    expect((await routes.request("/entities?service_account_kinds=standalone,agent,standalone&service_account_status=active")).status).toBe(
-      200,
-    );
-    expect(
-      (await routes.request("/entities?service_account_kinds=user_delegated,resource_bound&service_account_status=disabled")).status,
-    ).toBe(200);
-    expect((await routes.request("/entities?service_account_kinds=%20,%20")).status).toBe(200);
+    expect((await routes.request("/entities?service_account_status=active")).status).toBe(200);
+    expect((await routes.request("/entities?personal_account_access=owner&service_account_status=disabled")).status).toBe(200);
     expect((await routes.request("/entities?service_account_owner=organization")).status).toBe(200);
     expect((await routes.request("/entities?service_account_owner=me")).status).toBe(200);
     expect(seen).toEqual([
-      { kinds: undefined, status: undefined },
-      { kinds: ["standalone", "agent"], status: "active" },
-      { kinds: ["user_delegated", "resource_bound"], status: "disabled" },
-      { kinds: undefined, status: undefined },
-      { kinds: undefined, owner: "organization", status: undefined },
-      { kinds: undefined, owner: "me", status: undefined },
+      { personal: undefined, status: undefined },
+      { personal: undefined, status: "active" },
+      { personal: "owner", status: "disabled" },
+      { personal: undefined, owner: "organization", status: undefined },
+      { personal: undefined, owner: "me", status: undefined },
     ]);
     for (const query of [
-      "service_account_kinds=agent,unknown",
+      "personal_account_access=own",
       "service_account_owner=person",
       "service_account_status=enabled",
       "service_account_status=active,disabled",
     ]) {
       expect((await routes.request(`/entities?${query}`)).status).toBe(400);
     }
-    expect(seen).toHaveLength(6);
+    expect(seen).toHaveLength(5);
   });
 
   test("asks for the accounts with which apps sign in only when the request names them", async () => {
@@ -96,7 +90,7 @@ describe("accounts entity routes", () => {
         return { items: [], page: 1, perPage: 10, total: 0, hasNext: false };
       },
     });
-    for (const query of ["", "?service_account_kinds=resource_bound", "?sign_in_accounts_of_apps=true"])
+    for (const query of ["", "?personal_account_access=owner", "?sign_in_accounts_of_apps=true"])
       expect((await routes.request(`/entities${query}`)).status).toBe(200);
     expect(seen).toEqual([false, false, true]);
     expect((await routes.request("/entities?sign_in_accounts_of_apps=yes")).status).toBe(400);
@@ -260,10 +254,10 @@ describe("Code principal lookup with a target", () => {
                   serviceAccount: {
                     id: USER_ID,
                     name: "Code von Vertraulich",
-                    kind: "code",
+                    serviceAccountOwner: "code",
+                    serviceAccountAccess: "own",
                     handle,
                     status: "active",
-                    delegatedUserId: null,
                     appId: null,
                     resourceType: null,
                     resourceId: null,
@@ -284,6 +278,10 @@ describe("Code principal lookup with a target", () => {
       const body = await response.text();
       expect(body.includes("Code von Vertraulich")).toBe(manages);
       expect(body.includes(handle)).toBe(manages);
+      if (!manages) return;
+      const [item] = (JSON.parse(body) as { items: { serviceAccount: Record<string, unknown> }[] }).items;
+      expect(item?.serviceAccount).toMatchObject({ serviceAccountOwner: "code", serviceAccountAccess: "own" });
+      for (const gone of ["kind", "delegatedUserId"]) expect(item?.serviceAccount).not.toHaveProperty(gone);
     });
   }
   test("consumes the user-wide Valkey budget before target or account lookup", async () => {

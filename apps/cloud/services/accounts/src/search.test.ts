@@ -40,8 +40,8 @@ test("account projection preserves admin-only targets and the Core actor", async
       async (request) => {
         expect(request.actor).toMatchObject({ userId: user.id, roles });
         expect(request.kinds).toEqual(roles.includes("admin") ? ["user", "group", "service_account"] : ["group"]);
-        // Without a choice of kinds the directory leaves out the accounts of personal keys, for an administrator too.
-        expect(request.serviceAccountKinds).toBeUndefined();
+        // Unless the search asks for them, the directory leaves out the accounts of personal keys, for an administrator too.
+        expect(request.personalAccountAccess).toBeUndefined();
         // The directory itself gives these accounts only to an administrator.
         expect(request.signInAccountsOfApps).toBe(true);
         expect(request.pagination).toEqual({ page: 1, perPage: 7 });
@@ -126,9 +126,9 @@ test("a found service account opens where it lives now: its record, or the perso
     serviceAccount: {
       id,
       name: id,
-      kind: null,
+      serviceAccountOwner: id === own ? "person" : id === ofObject ? "object" : "organization",
+      serviceAccountAccess: "own",
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

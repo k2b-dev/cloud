@@ -365,7 +365,7 @@ suite("Template administration security audit", () => {
       VALUES(${accountId}::uuid,'code:demo.item:template-recipient','code','Template recipient',${handle},'active',${stamp}::timestamptz)`;
     try {
       const grant = await service.grant(call, templateId, { type: "service_account", serviceAccountId: accountId });
-      expect(grant).toMatchObject({ permission: "read", serviceAccountKind: "code", serviceAccountHandle: handle });
+      expect(grant).toMatchObject({ permission: "read", serviceAccountOwner: "code", serviceAccountHandle: handle });
       expect(await service.grants(call, templateId)).toEqual([grant]);
       await service.revoke(call, templateId, grant.id);
       expect(await service.grants(call, templateId)).toEqual([]);

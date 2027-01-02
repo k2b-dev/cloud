@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal, ServiceAccountAccess } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessPrincipalColumns,
@@ -55,6 +55,7 @@ type DbSpaceAccess = AccountOwner & {
   service_account_handle: string | null;
   service_account_status: string | null;
   service_account_owner_name: string | null;
+  service_account_access: ServiceAccountAccess | null;
   at_rest: boolean;
 };
 
@@ -136,7 +137,7 @@ export const listSpaceAccess = async (
       account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
-      ${accountOwnerSql(sql`account`)},
+      ${accountOwnerSql(sql`account`)}, account.account_access AS service_account_access,
       ${accessAtRest()} AS at_rest
     FROM spaces.space_access sa
     JOIN spaces.spaces space ON space.id = sa.space_id
@@ -173,6 +174,7 @@ export const listSpaceAccess = async (
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: row.created_at.toISOString(),
     ...accountOwner(row),
+    ...(row.service_account_access ? { serviceAccountAccess: row.service_account_access } : {}),
     displayName: row.user_id
       ? row.user_display_name || row.user_uid || undefined
       : row.group_id

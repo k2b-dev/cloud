@@ -302,6 +302,8 @@ const CALENDAR_PAGES = {
  * below the small month, and the cells of the other days draw what the new rows have room for: worst month 17,567 B less,
  * worst calendar month 39,606 B more.
  * The Cloud calendar has no row with the next entry any more, and so no `today` (#7546): 33 B less.
+ * The entry of a person, in the list of access and among the people to assign, no longer names an empty kind of a service
+ * account: 35 B less for each. The settings carry no API keys any more: 38 B (usual) and 39 B (worst) less.
  * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
@@ -309,18 +311,18 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 11_438,
     "home today": 10_588,
     "home upcoming": 16_306,
-    list: 31_611,
-    table: 31_036,
-    kanban: 28_043,
-    "kanban filtered": 20_676,
+    list: 31_576,
+    table: 31_001,
+    kanban: 28_008,
+    "kanban filtered": 20_641,
     "kanban one column": 7_025,
     "kanban one column filtered": 6_003,
-    month: 22_475,
-    week: 13_191,
-    day: 11_908,
-    "list with item": 39_373,
-    settings: 7_523,
-    "settings integrations": 9_450,
+    month: 22_440,
+    week: 13_156,
+    day: 11_873,
+    "list with item": 39_338,
+    settings: 7_345,
+    "settings integrations": 9_272,
     calendar: 9_780,
     "calendar month": 16_314,
     admin: 7_134,
@@ -329,19 +331,19 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 60_794,
     "home today": 26_706,
     "home upcoming": 27_023,
-    list: 50_714,
-    table: 50_601,
-    kanban: 48_038,
-    "kanban filtered": 41_524,
+    list: 50_679,
+    table: 50_566,
+    kanban: 48_003,
+    "kanban filtered": 41_489,
     "kanban one column": 10_824,
     "kanban one column filtered": 9_499,
-    month: 171_205,
-    week: 106_658,
-    day: 37_058,
-    "list with item": 92_840,
-    settings: 31_731,
+    month: 171_170,
+    week: 106_623,
+    day: 37_023,
+    "list with item": 92_805,
+    settings: 30_257,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
-    "settings integrations": 40_304,
+    "settings integrations": 38_830,
     calendar: 179_160,
     "calendar month": 178_529,
     admin: 74_247,
@@ -431,6 +433,17 @@ const measure = async (fixture: Fixture, admin: string) => {
           })
           .transform(html);
         expect(tails.sort()).toEqual(["desktop", "phone"]);
+      }
+      // The service accounts of a Space read themselves in the browser, so their section comes with one loading state.
+      if (target.name === "settings integrations") {
+        new HTMLRewriter()
+          .on('#service-accounts [data-k2-part="Loading"]', {
+            element() {
+              tails.push("service accounts");
+            },
+          })
+          .transform(html);
+        expect(tails).toEqual(["service accounts"]);
       }
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1 - tails.length;
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made

@@ -1,7 +1,7 @@
 import { Chip, Inline, Lookup, Popover, Text, useLocale } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { Principal, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
+import type { Principal, ServiceAccountAccess, ServiceAccountOwnerWord } from "../contracts/shared";
 import { accessMessages } from "./messages";
 import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
@@ -15,7 +15,7 @@ export type PickedPrincipal = {
     groupLabel?: string;
     avatarHash?: string | null;
     serviceAccountOwner?: ServiceAccountOwnerWord;
-    serviceAccountKind?: ServiceAccountKind;
+    serviceAccountAccess?: ServiceAccountAccess;
   };
 };
 
@@ -87,7 +87,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
           serviceAccountOwner: entry.serviceAccountOwner,
-          serviceAccountKind: entry.serviceAccountKind,
+          serviceAccountAccess: entry.serviceAccountAccess,
         },
       });
       if (!existing.has(key)) items.push({ ...itemOf(entry), own: entry.own });

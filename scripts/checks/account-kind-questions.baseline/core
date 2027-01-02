@@ -3,7 +3,6 @@
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/core/scripts/count-service-accounts.ts | 5
 apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 2
-apps/cloud/services/core/src/code/owner-account.ts | 1
 apps/cloud/services/core/src/migrate/core/app-bootstrap.ts | 1
 apps/cloud/services/core/src/migrate/core/auth.ts | 19
 apps/cloud/services/core/src/migrate/core/code-account-handles.ts | 2

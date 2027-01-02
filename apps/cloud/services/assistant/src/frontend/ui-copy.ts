@@ -601,25 +601,26 @@ const germanText: Record<string, string> = {
     "Lege fest, wie Gustav eine wiederkehrende Aufgabe erledigt, und füge bei Bedarf Zusatzinformationen hinzu.",
   "Save skill": "Skill speichern",
   "For example, IT support": "Zum Beispiel IT-Support",
-  "API access": "API-Zugang",
-  "Use your Gustav models in other apps through an OpenAI-compatible API.":
-    "Nutze die Modelle von Gustav in anderen Apps über eine OpenAI-kompatible API.",
+  "AI gateway": "KI-Gateway",
   Connection: "Verbindung",
-  "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. At this address they get the models only: no chats, files, or personalization.":
-    "Apps mit einem OpenAI-kompatiblen Anbieter, etwa eine Diktier-App, brauchen diese Adresse, einen API-Schlüssel und eine Modell-ID. Unter dieser Adresse bekommen sie nur die Modelle: keine Chats, keine Dateien und keine Personalisierung.",
-  "Base URL": "Base-URL",
-  "Copy base URL": "Base-URL kopieren",
-  "API key": "API-Schlüssel",
-  "From one of your service accounts": "Von einem deiner Dienstkonten",
-  "The access “Everything you may do” works at once, but this key opens more than the models. Any other service account first needs permission to use your AI models.":
-    "Der Zugriff „Alles, was du darfst“ funktioniert sofort, aber dieser Schlüssel öffnet mehr als die Modelle. Jedes andere Dienstkonto braucht erst die Erlaubnis, deine KI-Modelle zu nutzen.",
-  Models: "Modelle",
-  "Use one of these model IDs. Requests count toward your Gustav usage limits.":
-    "Nutze eine dieser Modell-IDs. Anfragen zählen zu deinen Nutzungslimits bei Gustav.",
+  "Other programs use your AI models here, for example a dictation app.":
+    "Andere Programme nutzen hier deine KI-Modelle, zum Beispiel eine Diktier-App.",
+  Address: "Adresse",
+  "These service accounts use your models. The costs count toward your limit.":
+    "Diese Dienstkonten nutzen deine Modelle. Die Kosten zählen zu deinem Limit.",
+  "A key that may do everything you may do can use the address too.":
+    "Ein Schlüssel, der alles darf, was du darfst, kann die Adresse auch nutzen.",
+  "your AI models": "deine KI-Modelle",
+  "Discard changes?": "Änderungen verwerfen?",
+  "Unsaved changes will be lost.": "Ungespeicherte Änderungen gehen verloren.",
+  "The AI gateway is switched off.": "Das KI-Gateway ist ausgeschaltet.",
+  "Check again": "Erneut prüfen",
+  "The AI gateway could not be read.": "Das KI-Gateway konnte nicht gelesen werden.",
+  "The service account could not be added.": "Das Dienstkonto konnte nicht hinzugefügt werden.",
+  "The service account could not be removed.": "Das Dienstkonto konnte nicht entfernt werden.",
   "An administrator has to give you access to an AI model first.": "Die Administration muss dir erst Zugriff auf ein KI-Modell geben.",
   Hosted: "Gehostet",
   Private: "Privat",
-  "Copy model ID": "Modell-ID kopieren",
 };
 
 export const missingAssistantGermanText = (values: Iterable<string>): string[] =>

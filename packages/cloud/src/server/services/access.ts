@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import type { CloudResourceRef } from "../../contracts/resource-reference";
-import type { ServiceAccountKind, ServiceAccountOwnerWord } from "../../contracts/shared";
+import type { ServiceAccountAccess, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import {
   ACCESS_BASIS_INHERITED_ROWS_SETTING,
@@ -118,7 +118,8 @@ export type AccessEntry = {
   groupLabel?: string;
   avatarHash?: string | null;
   serviceAccountOwner?: ServiceAccountOwnerWord;
-  serviceAccountKind?: ServiceAccountKind;
+  /** `owner`: the account acts with all rights of its person. */
+  serviceAccountAccess?: ServiceAccountAccess;
   serviceAccountHandle?: string;
   serviceAccountDescription?: string;
   serviceAccountHref?: string;
@@ -691,7 +692,7 @@ const retainAuthority = async (
  * see each other. A manager is an `admin` entry for a user, a group, all
  * signed-in people, or an account of the organization that was created by hand;
  * service-account entries need their `serviceAccountFacts` or their
- * `serviceAccountKind`. Only a change from at least one
+ * `serviceAccountOwner`. Only a change from at least one
  * manager to none fails, with status 409 and code `LAST_MANAGER`. An app whose
  * own precedence lets another entry shadow `admin` drops the shadowed entries
  * from both lists first. An app whose permission editor names `admin`

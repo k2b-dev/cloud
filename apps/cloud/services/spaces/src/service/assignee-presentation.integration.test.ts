@@ -4,7 +4,6 @@ import type { ServiceAccountOwnerWord } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { ACCESS_BASIS_ROWS_SETTING } from "@k2b/cloud/services/access-basis";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
-import type { StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { listSpaceAccess } from "./access";
@@ -48,7 +47,6 @@ suite("Space assignee presentation", () => {
             id: account.id,
             kind: "service_account",
             serviceAccountOwner: "organization",
-            serviceAccountKind: account.kind,
             displayName: account.name,
           }),
         );
@@ -75,7 +73,6 @@ suite("Space assignee presentation", () => {
               id: account.id,
               kind: "service_account",
               serviceAccountOwner: "organization",
-              serviceAccountKind: account.kind,
               displayName: account.name,
             }),
           );
@@ -121,58 +118,52 @@ suite("Space assignee presentation", () => {
         });
       return id;
     };
-    const sorts: { sort: string; id: string; offered: boolean; owner: ServiceAccountOwnerWord; kind?: StoredSort }[] = [
-      { sort: "standalone", id: await account("standalone"), offered: true, owner: "organization", kind: "standalone" },
-      { sort: "agent", id: await account("agent"), offered: true, owner: "organization", kind: "agent" },
+    const sorts: { sort: string; id: string; offered: boolean; owner: ServiceAccountOwnerWord; ownOfAnna?: true }[] = [
+      { sort: "standalone", id: await account("standalone"), offered: true, owner: "organization" },
+      { sort: "agent", id: await account("agent"), offered: true, owner: "organization" },
       {
         sort: "of the Space",
         id: await account("resource_bound", { type: "space", id: shortId }),
         offered: true,
         owner: "object",
-        kind: "resource_bound",
       },
       {
         sort: "of another Space",
         id: await account("resource_bound", { type: "space", id: elsewhere }),
         offered: false,
         owner: "object",
-        kind: "resource_bound",
       },
       {
         sort: "an app signs in with it",
         id: await account("resource_bound", { type: "cloud.app", id: "spaces" }),
         offered: false,
         owner: "object",
-        kind: "resource_bound",
       },
       {
         sort: "with all rights of a person",
         id: await account("user_delegated", { person: anna!.id }),
         offered: false,
         owner: "person",
-        kind: "user_delegated",
       },
-      // No older kind describes it.
-      { sort: "of a person, with rights of its own", id: await ownOfAnna(), offered: false, owner: "person" },
-      { sort: "of a Code", id: await code(), offered: false, owner: "code", kind: "code" },
-      { sort: "of a Code of the Space that is gone", id: await code({ gone: true }), offered: false, owner: "code", kind: "code" },
+      { sort: "of a person, with rights of its own", id: await ownOfAnna(), offered: false, owner: "person", ownOfAnna: true },
+      { sort: "of a Code", id: await code(), offered: false, owner: "code" },
+      { sort: "of a Code of the Space that is gone", id: await code({ gone: true }), offered: false, owner: "code" },
       {
         sort: "of a Code that is gone, without an owner",
         id: await code({ gone: true, withoutOwner: true }),
         offered: false,
         owner: "code",
-        kind: "code",
       },
     ];
     // Anna manages the Space, and only through that can her own account get access to it.
     const [ofAnna] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
       VALUES (${anna!.id}::uuid, 'admin') RETURNING id`;
     await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${ofAnna!.id}::uuid)`;
-    for (const { id, kind } of sorts) {
+    for (const { id, ownOfAnna: isOwn } of sorts) {
       const [grant] = await sql.begin(async (tx) => {
         await tx`SELECT set_config(${ACCESS_BASIS_ROWS_SETTING}, ${toPgUuidArray([ofAnna!.id])}, true)`;
         return tx<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission, basis_id)
-          VALUES (${id}::uuid, 'read', ${kind ? null : ofAnna!.id}::uuid) RETURNING id`;
+          VALUES (${id}::uuid, 'read', ${isOwn ? ofAnna!.id : null}::uuid) RETURNING id`;
       });
       await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${grant!.id}::uuid)`;
       await sql`INSERT INTO spaces.item_assignees (item_id, service_account_id) VALUES (${item!.id}::uuid, ${id}::uuid)`;
@@ -181,7 +172,7 @@ suite("Space assignee presentation", () => {
     const assigned = (await items.get({ id: item!.id }))?.assignees;
     const shown = (await items.list({ spaceId: space!.id }))[0]?.assignees;
     const entries = await listSpaceAccess(space!.id);
-    for (const { sort, id, owner, kind, ...row } of sorts) {
+    for (const { sort, id, owner, ownOfAnna: _isOwn, ...row } of sorts) {
       const found = offered.find((entry) => entry.id === id);
       expect({ sort, offered: found !== undefined }).toEqual({ sort, offered: row.offered });
       const inAccess = entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === id);
@@ -191,7 +182,7 @@ suite("Space assignee presentation", () => {
         shown?.find((one) => one.id === id),
         inAccess,
       ])
-        expect({ sort, owner: entry?.serviceAccountOwner, kind: entry?.serviceAccountKind }).toEqual({ sort, owner, kind });
+        expect({ sort, owner: entry?.serviceAccountOwner }).toEqual({ sort, owner });
     }
   });
 });

@@ -904,7 +904,7 @@ describe("Code page loader", () => {
     status: "active" as const,
     display: {
       displayName: "Code von info@",
-      serviceAccountKind: "code" as const,
+      serviceAccountOwner: "code" as const,
       serviceAccountDescription: "Dienstkonto eines Postfachs",
     },
   };

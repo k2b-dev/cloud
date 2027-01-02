@@ -16,7 +16,6 @@ export type MachineGrant = {
   permission: string;
   path: string;
   displayName?: string;
-  serviceAccountKind?: string;
 };
 
 export type MachinesData = {

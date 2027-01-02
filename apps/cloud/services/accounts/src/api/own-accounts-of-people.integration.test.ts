@@ -16,7 +16,7 @@ const Answer = z.object({
 });
 
 type KeyFilters = NonNullable<NonNullable<Parameters<typeof serviceAccountCredentials.listOverview>[0]>["filter"]>;
-type NeverFinding = "serviceAccountKind" | "appId" | "resourceType" | "resourceId";
+type NeverFinding = "appId" | "resourceType" | "resourceId";
 
 const suite = suiteFor("database", "nats", "valkey");
 suite("the accounts of people with rights of their own", () => {
@@ -67,9 +67,8 @@ suite("the accounts of people with rights of their own", () => {
         userId: [{ userId: mia }],
         serviceAccountId: [{ serviceAccountId: accountId }],
       };
-      // Such an account has none of the stored kinds and no app or object, so these never show it, also with the option.
+      // Such an account has no app and no object, so these never show it, also with the option.
       const neverFinding: Record<NeverFinding, KeyFilters[]> = {
-        serviceAccountKind: [{ serviceAccountKind: ["user_delegated", "resource_bound", "standalone", "agent", "code"] }],
         appId: [{ appId: "accounts" }],
         resourceType: [{ resourceType: "space" }],
         resourceId: [{ resourceId: accountId }],

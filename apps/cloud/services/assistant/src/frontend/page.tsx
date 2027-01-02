@@ -12,7 +12,7 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { loadPlaceAssistant } from "@k2b/cloud/ai/server";
+import { loadAiGatewayAccess, loadPlaceAssistant } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
 import { auth, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
@@ -156,6 +156,7 @@ export default ssr<AuthContext>(async (c) => {
       automations,
       placeState,
       prefsRead,
+      gatewayAccounts,
       prefsSkills,
       prefsSkillRead,
     ],
@@ -192,6 +193,8 @@ export default ssr<AuthContext>(async (c) => {
       // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
+      // The service accounts of the AI gateway, for its tab. Null: unreadable now, the tab reads them and says so.
+      prefsTab === "api-access" ? loadAiGatewayAccess(c).catch(() => null) : null,
       // Every settings tab shows the Skills count. The list and the head share this first read.
       prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
       // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
@@ -201,7 +204,10 @@ export default ssr<AuthContext>(async (c) => {
   const initialPrefs = prefsRead
     ? {
         prefs: prefsRead[0],
-        access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
+        access: prefsRead[1]
+          ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, classes: settings.classes, options: settings.options }
+          : null,
+        ...(gatewayAccounts ? { gatewayAccounts } : {}),
         ...(prefsSkills ? { skills: prefsSkills } : {}),
         ...(prefsSkillRead ? { skillEditor: prefsSkillRead } : {}),
       }

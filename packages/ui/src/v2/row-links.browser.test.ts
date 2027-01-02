@@ -43,13 +43,10 @@ for (const theme of ["light", "dark"])
         const quiet = await line(title);
         const tableQuiet = await line(first);
         const textQuiet = await line(sender);
-        for (const cue of [quiet, textQuiet]) {
-          expect(cue.line).toBe("underline");
-          expect(cue.color).not.toBe(cue.ink);
-        }
-        // a table's name stands without a line until the pointer is where a press opens the row
-        expect(tableQuiet.line).toBe("none");
-        expect((await line(page.getByText("Preview", { exact: true }))).line).toBe("underline");
+        // a title stands without a line until the pointer is where a press opens the row, in a list as in a table; so does a
+        // link alone in its line (link-line.browser.test.ts)
+        for (const cue of [quiet, textQuiet, tableQuiet]) expect(cue.line).toBe("none");
+        expect((await line(page.getByText("Preview", { exact: true }))).line).toBe("none");
         expect((await line(page.getByText("Filed", { exact: true }))).line).toContain("line-through");
         for (const words of ["Yesterday", "PDF", "No attachment", "Sender", "Draft"]) {
           expect((await line(page.getByText(words, { exact: true }).first())).line).toBe("none");
@@ -59,7 +56,8 @@ for (const theme of ["light", "dark"])
         const idle = await fill(edit);
         await hoverInPlace(row);
         await settled(page);
-        expect((await line(title)).color).toBe(quiet.ink);
+        const over = { line: "underline", ink: quiet.ink, color: quiet.ink };
+        expect(await line(title)).toEqual(over);
         await hoverInPlace(edit);
         await settled(page);
         expect(await line(title)).toEqual(quiet);
@@ -67,7 +65,7 @@ for (const theme of ["light", "dark"])
         expect(await fill(row)).toBe(tint);
         await hoverInPlace(sender);
         await settled(page);
-        expect((await line(sender)).color).toBe(textQuiet.ink);
+        expect(await line(sender)).toEqual({ line: "underline", ink: textQuiet.ink, color: textQuiet.ink });
         await hoverInPlace(width === 390 ? invoice : page.getByRole("cell", { name: "Draft" }).first());
         await settled(page);
         expect(await line(first)).toEqual({ line: "underline", ink: tableQuiet.ink, color: tableQuiet.ink });
@@ -104,7 +102,7 @@ for (const theme of ["light", "dark"])
         await page.mouse.move(0, 790);
         await page.keyboard.press("Tab");
         await settled(page);
-        expect((await line(title)).color).toBe(quiet.ink);
+        expect(await line(title)).toEqual(over);
         await page.keyboard.press("Tab");
         expect(await edit.evaluate((node) => node.matches(":focus-visible"))).toBe(true);
         await settled(page);
@@ -112,7 +110,7 @@ for (const theme of ["light", "dark"])
         expect(await row.boundingBox()).toEqual(box);
         await sender.focus();
         await settled(page);
-        expect((await line(sender)).color).toBe(textQuiet.ink);
+        expect((await line(sender)).line).toBe("underline");
         expect(await sender.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
         // in a table the focus is the ring alone
         await invoice.focus();

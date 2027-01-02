@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { AiStoredMessage } from "@k2b/cloud/ai";
 import type { AiInvalidation } from "@k2b/cloud/ai/live-events";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
@@ -324,6 +325,8 @@ type Scene = {
   results?: boolean;
   /** The open chat has an alarm set and one it missed. */
   alarms?: boolean;
+  /** The open chat's messages, in place of the usual two questions. */
+  messages?: AiStoredMessage[];
   /** How the person left the side panel (its cookie, read on the server). */
   panel?: { width: number; collapsed: boolean };
   /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
@@ -363,7 +366,7 @@ const messagesOf = (scene: Scene) =>
               meta: { ...entry.meta, turnError: { code: "interrupted" as const } },
             },
       )
-    : FIXTURE_MESSAGES;
+    : (scene.messages ?? FIXTURE_MESSAGES);
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
 const FIXTURE_TODO_PLAN = {
@@ -693,7 +696,7 @@ const propsOf = (scene: Scene, url: URL) => {
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
       !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
-        ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
+        ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, classes: PEOPLE_MODELS.classes, options: MODELS } }
         : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
     approvals:
@@ -930,9 +933,12 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
       return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
     }
-    // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
+    // The AI gateway is on, so the settings show its tab. No service account is in it, and the person has none.
     if (url.pathname === "/api/ai/status" && method === "GET")
-      return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
+      return route.fulfill({ json: { ...PEOPLE_MODELS, openaiApi: { enabled: true } } });
+    if (url.pathname === "/api/ai/gateway/access" && method === "GET") return route.fulfill({ json: { access: [] } });
+    if (url.pathname === "/api/accounts/entities" && url.searchParams.get("service_account_owner") === "me")
+      return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
       // The worst Project's 500 chats, 20 to a page after the server's first one: each page its own chats.
@@ -1015,6 +1021,8 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
         return route.fulfill({ status: 201, json: { turn: { id: "turn9", status: "completed" }, message: FIXTURE_MESSAGES[0] } });
       }
       if (suffix === "/archive" && method === "POST") return route.fulfill({ status: 204 });
+      if (/^\/messages\/\w+\/retry$/.test(suffix) && method === "POST")
+        return route.fulfill({ status: 201, json: { turn: { id: "turn9", status: "completed" }, message: FIXTURE_MESSAGES[0] } });
       if (suffix === "" && method === "GET" && openChat) {
         // After a message went out, the chat holds it and Gustav's finished answer: the stream has ended.
         const answered = sent.length > 0;

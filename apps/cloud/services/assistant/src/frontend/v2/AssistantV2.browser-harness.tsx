@@ -1,3 +1,4 @@
+import { attachTestCommandShortcuts } from "@k2b/cloud/browser/testing";
 import { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import LayoutHeader from "@k2b/cloud/ssr/LayoutHeader";
 import LayoutRail from "@k2b/cloud/ssr/LayoutRail";
@@ -54,6 +55,8 @@ window.addEventListener("cloud.search.open", (event) => {
   request.accepted = true;
   window.assistantV2Searches.push(request.options);
 });
+// The keys of the page's commands, which ShellRuntime listens to in the real shell.
+attachTestCommandShortcuts();
 // The side panel's page (`/app/assistant/panel`) is a document of its own without the shell, as PanelLayout ui="v2" draws it.
 const Panel = () => (
   <LocaleProvider locale={window.assistantV2Harness.locale}>

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
-import { storedKindOf } from "../_internal/stored-service-account";
+import { serviceAccountOwnerWord, usesOwnerRights } from "../access/service-account-facts";
 import { ErrorResponseSchema, type RequestIdentity, RequestIdentitySchema } from "../contracts/shared";
 import { type AuthContext, auth, jsonResponse, requiresAuth } from "../server";
 
@@ -12,7 +12,8 @@ export const identityRoutes = new Hono<AuthContext>().get(
   describeRoute({
     tags: ["Identity"],
     summary: "Read the authenticated request identity",
-    description: "Returns only the current actor's kind, ID, name and, for a service account, its account kind.",
+    description:
+      "Returns only the current actor's kind, ID and name. For a service account it also says whose account it is, and whether it acts with all rights of its person.",
     ...requiresAuth,
     responses: {
       200: jsonResponse(RequestIdentitySchema, "Current request identity"),
@@ -29,7 +30,8 @@ export const identityRoutes = new Hono<AuthContext>().get(
             kind: "service_account",
             id: actor.serviceAccount.id,
             name: actor.serviceAccount.name,
-            serviceAccountKind: storedKindOf(actor.serviceAccount),
+            serviceAccountOwner: serviceAccountOwnerWord(actor.serviceAccount),
+            serviceAccountAccess: usesOwnerRights(actor.serviceAccount) ? "owner" : "own",
           };
     return c.json(identity, 200, { "cache-control": "private, no-store" });
   },

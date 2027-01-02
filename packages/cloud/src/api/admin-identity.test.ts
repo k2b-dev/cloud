@@ -559,12 +559,12 @@ test("lists app credentials across apps with bounded pagination and admin access
   const response = await routes.request("/workloads/credentials?page=2&perPage=20");
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store, no-transform");
-  expect(received).toEqual({ pagination: { page: 2, perPage: 20 }, filter: { owner: "object", resourceType: "cloud.app" } });
+  expect(received).toEqual({ pagination: { page: 2, perPage: 20 }, filter: { resourceType: "cloud.app" } });
   const ofOneApp = await routes.request("/workloads/inventory/credentials?page=1&perPage=10");
   expect(ofOneApp.status).toBe(200);
   expect(received).toEqual({
     pagination: { page: 1, perPage: 10 },
-    filter: { owner: "object", appId: "inventory", resourceType: "cloud.app", resourceId: "inventory" },
+    filter: { appId: "inventory", resourceType: "cloud.app", resourceId: "inventory" },
   });
   expect((await routes.request("/workloads/credentials?perPage=501")).status).toBe(400);
 });

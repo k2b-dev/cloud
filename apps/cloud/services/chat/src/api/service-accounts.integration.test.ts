@@ -652,8 +652,20 @@ suite("service accounts in Chat", () => {
       if (!listed.ok || !opened.ok) throw new Error("The chat is missing");
       expect(listed.data.items.find((item) => item.id === chat.shortId)?.title).toBe(expected);
       expect(opened.data.title).toBe(expected);
-      const found = await search({ ...context, query: { q: "Code" } });
-      expect(found.ok && found.data.items.some((hit) => hit.kind === "chat" && hit.conversation.id === chat.shortId)).toBeTrue();
+      // Both searches find it by any part of the title that the list shows, and show the same one.
+      const found: unknown[] = [];
+      for (const q of [expected, expected.split(" ").at(-1)!]) {
+        const inChat = await search({ ...context, query: { q } });
+        const inCloud = await searchConversations({ ...context, q, limit: 10 });
+        if (!inChat.ok || !inCloud.ok) throw new Error("The search failed");
+        const hits = inChat.data.items.flatMap((hit) => (hit.kind === "chat" ? [[hit.conversation.id, hit.conversation.title]] : []));
+        expect(hits, q).toContainEqual([chat.shortId, expected]);
+        expect(
+          inCloud.data.map((match) => [match.conversation, match.title, match.name]),
+          q,
+        ).toContainEqual([chat.shortId, expected, expected]);
+        found.push(inChat, inCloud);
+      }
       // Neither a search for the title nor the one for the technical name says that they are right.
       for (const q of [title, item]) {
         for (const result of [await search({ ...context, query: { q } }), await searchConversations({ ...context, q, limit: 10 })])
@@ -672,6 +684,8 @@ suite("service accounts in Chat", () => {
     const before = await named("en");
     await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
     await check(anna, "en", alone, before);
+    await check(anna, "de", alone, "Code eines Objekts");
+    await check(reader, "en", group, "Anna, Code");
   });
 
   describe("a paused member", () => {

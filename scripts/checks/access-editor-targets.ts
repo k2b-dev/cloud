@@ -41,6 +41,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
       }
     }
   };
+  /** A text is the same with either quotes, in braces or without them. */
+  const written = (value: ts.Node) => (ts.isStringLiteralLike(value) ? JSON.stringify(value.text) : value.getText(tree));
   // Last write wins: an opaque later spread may erase even an explicit target.
   type Fields = { values: Map<string, string>; unknown: boolean };
   const fields = (expression: ts.Expression | undefined, seen = new Set<ts.Node>()): Fields => {
@@ -69,7 +71,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
         for (const [key, value] of spread.values) result.set(key, value);
       } else if (prop.name) {
         const name = prop.name.getText(tree).replaceAll(/['"]/g, "");
-        const value = ts.isPropertyAssignment(prop) ? prop.initializer.getText(tree) : name;
+        const value = ts.isPropertyAssignment(prop) ? written(prop.initializer) : name;
         result.set(name, value);
       }
     }
@@ -78,18 +80,6 @@ export const checkSource = (file: string, source: string): Finding[] => {
   const validTarget = (props: Map<string, string>) => {
     const target = props.get("target");
     return target !== undefined && !["undefined", "null", "false", "void 0"].includes(target);
-  };
-  const excludesCode = (value: string | undefined): boolean => {
-    if (!value) return false;
-    const source = ts.createSourceFile("kinds.ts", `(${value})`, ts.ScriptTarget.Latest, true);
-    const statement = source.statements[0];
-    if (!statement || !ts.isExpressionStatement(statement) || !ts.isParenthesizedExpression(statement.expression)) return false;
-    const array = statement.expression.expression;
-    return (
-      ts.isArrayLiteralExpression(array) &&
-      array.elements.length > 0 &&
-      array.elements.every((item) => ts.isStringLiteral(item) && item.text !== "code")
-    );
   };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.getText(tree) === "openAccessDialog" && !sharedEditor) {
@@ -109,11 +99,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
             if (spread.unknown) props.clear();
             for (const [key, value] of spread.values) props.set(key, value);
           } else {
-            const value = prop.initializer;
-            props.set(
-              prop.name.getText(tree),
-              value && ts.isJsxExpression(value) ? (value.expression?.getText(tree) ?? "true") : (value?.getText(tree) ?? "true"),
-            );
+            const value = prop.initializer && ts.isJsxExpression(prop.initializer) ? prop.initializer.expression : prop.initializer;
+            props.set(prop.name.getText(tree), value ? written(value) : "true");
           }
         }
         const disabled =
@@ -124,7 +111,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
           tag === "PrincipalPicker" &&
           (identityPickers.some((suffix) => file.endsWith(suffix)) ||
             (!props.has("findServiceAccount") &&
-              (excludesCode(props.get("serviceAccountKinds")) || props.get("serviceAccountOwner") === '"organization"')));
+              (props.get("serviceAccountOwner") === '"organization"' || props.get("personalAccountAccess") === '"owner"')));
         if (!disabled && !identityOnly && !validTarget(props)) report(node);
       }
     }

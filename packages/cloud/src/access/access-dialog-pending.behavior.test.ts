@@ -16,7 +16,7 @@ const manager: AccessEntry = {
 const pending: PendingAccessEntry = {
   principal: { type: "service_account", serviceAccountId: "30000000-0000-4000-8000-000000000001" },
   permission: "write",
-  display: { displayName: "Code of Inventory", serviceAccountKind: "code", serviceAccountDescription: "Service account of an item" },
+  display: { displayName: "Code of Inventory", serviceAccountOwner: "code", serviceAccountDescription: "Service account of an item" },
 };
 const stored = (id: string, proposal = pending): AccessEntry => ({
   id,
