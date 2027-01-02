@@ -3,8 +3,9 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
+import { errorReason, type FailedRequest, printLogsAround, type RequestFailure, recordFailure } from "./gateway-load-failures";
 import { IMAGE_WAIT_MS, mainBuild, waitForImage } from "./gateway-load-images";
-import { compare, PHASES, type Phase, type Round, type Sample, summarize } from "./gateway-load-metrics";
+import { compare, type Metrics, PHASES, type Phase, type Round, type Sample, summarize } from "./gateway-load-metrics";
 import { productPackage, releaseUnits } from "./workspace";
 
 // Reuse the measured #5660 profile: one arrival per 50 ms and a two-second client deadline.
@@ -45,6 +46,67 @@ export const imageTags = (version: unknown, sha: string | undefined) => {
   return { release: `v${version}`, candidate: `sha-${sha.slice(0, 12)}` };
 };
 
+export type LoadAnswer = { status: number; reason?: string };
+
+/** The load of one phase: one request per interval, none sent a second time. */
+export const sendLoad = async (options: {
+  requests: number;
+  path: string;
+  send: () => Promise<LoadAnswer>;
+  /** Stops the older replica while the load runs. */
+  swap?: () => Promise<void>;
+  signal?: AbortSignal;
+  onFailure: (failure: RequestFailure) => void;
+}): Promise<Metrics> => {
+  const samples: Sample[] = [];
+  const pending = new Set<Promise<void>>();
+  const began = performance.now();
+  // Start stop only once the load is active; requests are never retried by the generator.
+  let stopped: Promise<void> | undefined;
+  let stopBegan: number | undefined;
+  const failed = (at: number, ms: number, reason: string) =>
+    options.onFailure({
+      path: options.path,
+      reason,
+      at: new Date(performance.timeOrigin + at).toISOString(),
+      ms,
+      msAfterStop: stopBegan === undefined ? null : at - stopBegan,
+    });
+  for (let index = 0; index < options.requests; index++) {
+    options.signal?.throwIfAborted();
+    const scheduled = began + index * PROFILE.intervalMs;
+    await Bun.sleep(Math.max(0, scheduled - performance.now()));
+    const at = performance.now();
+    if (pending.size >= MAX_PENDING) {
+      samples.push({ ms: PROFILE.deadlineMs, status: 0, lagMs: Math.max(0, at - scheduled) });
+      failed(at, 0, `not sent: ${pending.size} requests were still waiting`);
+    } else {
+      const task = (async () => {
+        let answer: LoadAnswer;
+        try {
+          answer = await options.send();
+        } catch (error) {
+          // Network errors and timeouts are measured failures.
+          answer = { status: 0, reason: errorReason(error) };
+        }
+        const ms = performance.now() - at;
+        samples.push({ ms, status: answer.status, lagMs: Math.max(0, at - scheduled) });
+        if (answer.status !== 200) failed(at, ms, answer.reason ?? `status ${answer.status}`);
+      })();
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+    }
+    if (index === 0 && options.swap) {
+      stopBegan = performance.now();
+      stopped = options.swap();
+      void stopped.catch(() => {}); // Awaited below; avoid a transient unhandled rejection while probing.
+    }
+  }
+  await Promise.all(pending);
+  await stopped;
+  return summarize(samples);
+};
+
 export const runComparison = async () => {
   const began = performance.now();
   check(loadavg()[0]! < 32, "Load is at least 32; no load experiment started");
@@ -66,10 +128,11 @@ export const runComparison = async () => {
     images: Record<string, string>;
     release: Round[];
     candidate: Round[];
+    failedRequests: FailedRequest[];
     timing: { totalMs: number; rounds: { label: "release" | "candidate"; round: number; ms: number }[] };
     comparison?: ReturnType<typeof compare>;
     failure?: string;
-  } = { profile: PROFILE, tags, images: {}, release: [], candidate: [], timing: { totalMs: 0, rounds: [] } };
+  } = { profile: PROFILE, tags, images: {}, release: [], candidate: [], failedRequests: [], timing: { totalMs: 0, rounds: [] } };
   const save = () => {
     report.timing.totalMs = performance.now() - began;
     return writeFile(REPORT, `${JSON.stringify(report, null, 2)}\n`);
@@ -233,8 +296,9 @@ export const runComparison = async () => {
     await ready(gateway, "/health");
     const published = await docker(["port", gateway, "3000/tcp"]);
     check(/^127\.0\.0\.1:\d+$/.test(published), "Gateway must publish only on loopback");
-    const url = `http://${published}/auth/login`;
-    const request = async () => {
+    const path = "/auth/login";
+    const url = `http://${published}${path}`;
+    const request = async (): Promise<LoadAnswer> => {
       const response = await fetch(url, {
         headers: { host: HOST },
         redirect: "manual",
@@ -242,11 +306,10 @@ export const runComparison = async () => {
       });
       const body = await response.text();
       // A gateway health page, redirect or routing fallback must never count as a successful app request.
-      return response.status === 200 && body.includes("<html") && response.headers.get("content-type")?.includes("text/html")
-        ? 200
-        : response.status === 200
-          ? 0
-          : response.status;
+      if (response.status !== 200) return { status: response.status };
+      return body.includes("<html") && response.headers.get("content-type")?.includes("text/html")
+        ? { status: 200 }
+        : { status: 0, reason: "status 200, but not the sign-in page" };
     };
     const warmup = async () => {
       const deadline = performance.now() + 60_000;
@@ -254,7 +317,7 @@ export const runComparison = async () => {
       while (consecutive < 20 && performance.now() < deadline) {
         controller.signal.throwIfAborted();
         try {
-          consecutive = (await request()) === 200 ? consecutive + 1 : 0;
+          consecutive = (await request()).status === 200 ? consecutive + 1 : 0;
         } catch {
           consecutive = 0;
         }
@@ -263,53 +326,45 @@ export const runComparison = async () => {
       check(consecutive === 20, "Core login must route through gateway before measurement");
     };
 
-    const measure = async (phase: Phase, swap?: () => Promise<void>) => {
-      const samples: Sample[] = [];
-      const pending = new Set<Promise<void>>();
-      const began = performance.now();
-      // Start stop only once the load is active; requests are never retried by the generator.
-      let stopped: Promise<void> | undefined;
-      for (let index = 0; index < PROFILE.requestsPerPhase[phase]; index++) {
-        controller.signal.throwIfAborted();
-        const scheduled = began + index * PROFILE.intervalMs;
-        await Bun.sleep(Math.max(0, scheduled - performance.now()));
-        const at = performance.now();
-        if (pending.size >= MAX_PENDING) {
-          samples.push({ ms: PROFILE.deadlineMs, status: 0, lagMs: Math.max(0, at - scheduled) });
-        } else {
-          const task = (async () => {
-            let status = 0;
-            try {
-              status = await request();
-            } catch {
-              /* Network errors and timeouts are measured failures. */
-            }
-            samples.push({ ms: performance.now() - at, status, lagMs: Math.max(0, at - scheduled) });
-          })();
-          pending.add(task);
-          void task.finally(() => pending.delete(task));
-        }
-        if (index === 0 && swap) {
-          stopped = swap();
-          void stopped.catch(() => {}); // Awaited below; avoid a transient unhandled rejection while probing.
-        }
-      }
-      await Promise.all(pending);
-      await stopped;
-      return summarize(samples);
-    };
     return {
-      async round(): Promise<Round> {
+      async round(number: number): Promise<Round> {
+        const failures: FailedRequest[] = [];
+        // The older replica goes only after its log is read.
+        const containers = [{ title: "gateway", name: gateway }];
+        const measure = (phase: Phase, swap?: () => Promise<void>) =>
+          sendLoad({
+            requests: PROFILE.requestsPerPhase[phase],
+            path,
+            send: request,
+            swap,
+            signal: controller.signal,
+            onFailure: (failure) => {
+              const failed = { label, round: number, phase, ...failure };
+              failures.push(failed);
+              recordFailure(report.failedRequests, failed, console.log);
+            },
+          });
         // A previous swap's cache recovery is not part of the next steady-state control.
         await warmup();
-        const single = await measure("single");
-        const next = await core();
-        const dual = await measure("dual");
         const old = active;
-        const swap = await measure("swap", () => docker(["stop", "--time", "35", old], 45_000).then(() => {}));
-        await remove(old);
-        active = next;
-        return { single, dual, swap };
+        containers.push({ title: "older core", name: old });
+        try {
+          const single = await measure("single");
+          const next = await core();
+          containers.push({ title: "newer core", name: next });
+          const dual = await measure("dual");
+          const swap = await measure("swap", () => docker(["stop", "--time", "35", old], 45_000).then(() => {}));
+          active = next;
+          return { single, dual, swap };
+        } finally {
+          await printLogsAround(failures, containers, {
+            logs: (name, since, until) => docker(["logs", "--timestamps", "--since", since, "--until", until, name]),
+            sleep: Bun.sleep,
+            now: Date.now,
+            print: console.log,
+          });
+          if (active !== old) await remove(old);
+        }
       },
     };
   };
@@ -343,7 +398,7 @@ export const runComparison = async () => {
       // Reverse order on alternate pairs to expose drift instead of always favoring the second stack.
       for (const label of index % 2 === 0 ? (["release", "candidate"] as const) : (["candidate", "release"] as const)) {
         const roundBegan = performance.now();
-        const round = await (label === "release" ? release : candidate).round();
+        const round = await (label === "release" ? release : candidate).round(index + 1);
         const ms = performance.now() - roundBegan;
         report.timing.rounds.push({ label, round: index + 1, ms });
         report[label].push(round);

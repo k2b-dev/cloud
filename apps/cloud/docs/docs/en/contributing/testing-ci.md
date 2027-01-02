@@ -998,6 +998,14 @@ retry requests. An arrival that exceeds its concurrency budget counts as a
 failure. The report retains p50, p95, failed request counts and scheduling lag
 for every phase and round, including failed requests in latency measurements.
 
+Each failed request is named in the output and under `failedRequests` in the
+report: release or main, round, phase, requested path, status or kind of error,
+the time it was due, how long it took, and how many milliseconds after the stop
+of the older replica began. At the end of that round the output also holds the
+lines that the gateway and both Core replicas logged in the five seconds around
+it. Neither holds a response body or a header. The client cannot tell which
+replica a request was sent to.
+
 Each phase derives its latency limit from the five release controls:
 `maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
 within those limits. The same formula defines the failed-request limit,
