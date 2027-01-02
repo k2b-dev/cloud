@@ -186,7 +186,8 @@ databaseSuite()("the access to a shared agent", () => {
           { shortId: agent.shortId, principal: byFunction, permission: level },
           { authority: await inBrowser(anna) },
         );
-        if (allowed && byFunction.type !== "authenticated") expect(granted).toMatchObject({ ok: true, data: { permission: level } });
+        if (allowed && byFunction.type !== "authenticated")
+          expect(granted).toMatchObject({ ok: true, data: { access: { permission: level } } });
         // The same recipient as in the entry above.
         else if (allowed) expect(said(granted)).toBe("409 CONFLICT");
         else expect(granted).toMatchObject({ ok: false, error: { status: 400, message: expect.stringContaining(says!) } });
@@ -504,7 +505,7 @@ databaseSuite()("the access to a shared agent", () => {
       const listed = await listAgentGrants({ shortId: agent.shortId }, { authority: asAnna });
       if (!listed.ok) throw new Error(listed.error.message);
       const idOf = (userId: string) =>
-        listed.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === userId)!.id;
+        listed.data.access.find((entry) => entry.principal.type === "user" && entry.principal.userId === userId)!.id;
       const revoke = (id: string, authority: typeof asAnna) => () =>
         revokeAgentAccess({ shortId: agent.shortId, id }, { authority, locale: "en" });
       const answers = await inLockOrder(
@@ -588,18 +589,28 @@ databaseSuite()("the access to a shared agent", () => {
       const { shortId } = agent;
       const granted = await grantAgentAccess({ shortId, principal: person(ben), permission: "read" }, caller);
       if (!granted.ok) throw new Error(granted.error.message);
-      expect(granted.data).toMatchObject({ principal: person(ben), permission: "read", displayName: "Ben Example" });
+      expect(granted.data.access).toMatchObject({ principal: person(ben), permission: "read", displayName: "Ben Example" });
       expect(said(await grantAgentAccess({ shortId, principal: person(ben), permission: "admin" }, caller))).toBe("409 CONFLICT");
-      const { id } = granted.data;
+      const { id } = granted.data.access;
       expect(said(await updateAgentAccess({ shortId, id, permission: "admin" }, caller))).toBe("ok");
       const listed = await listAgentGrants({ shortId }, caller);
       if (!listed.ok) throw new Error(listed.error.message);
-      expect(listed.data.map(({ displayName, permission }) => [displayName, permission])).toEqual([
+      expect(listed.data.access.map(({ displayName, permission }) => [displayName, permission])).toEqual([
         ["Anna Example", "admin"],
         ["Ben Example", "admin"],
       ]);
-      const seen = accessRevision(listed.data);
-      expect(said(await updateAgentAccess({ shortId, id, permission: "read", expectedRevision: seen }, caller))).toBe("ok");
+      const seen = listed.data.revision;
+      expect(seen).toBe(accessRevision(listed.data.access));
+      // Each change answers what is there after it, so the same person goes on without reading the list again.
+      const lowered = await updateAgentAccess({ shortId, id, permission: "read", expectedRevision: seen }, caller);
+      if (!lowered.ok) throw new Error(lowered.error.message);
+      const added = await grantAgentAccess(
+        { shortId, principal: { type: "authenticated" }, permission: "read", expectedRevision: lowered.data.revision },
+        caller,
+      );
+      if (!added.ok) throw new Error(added.error.message);
+      const removed = await revokeAgentAccess({ shortId, id: added.data.access.id, expectedRevision: added.data.revision }, caller);
+      expect(removed).toEqual(lowered);
       // What the person saw before is not what is there now.
       for (const late of [
         updateAgentAccess({ shortId, id, permission: "admin", expectedRevision: seen }, caller),
@@ -622,18 +633,18 @@ databaseSuite()("the access to a shared agent", () => {
       const { shortId } = agent;
       const asBen = { authority: await inBrowser(ben) };
       const granted = await grantAgentAccess({ shortId, principal, permission: "read" }, { authority: await inBrowser(anna) });
-      expect(granted).toMatchObject({ ok: true, data: { permission: "read" } });
+      expect(granted).toMatchObject({ ok: true, data: { access: { permission: "read" } } });
       const levelOf = async () => (await agentAccess(await asAccount(own.data.id), agent.id)).level;
       expect(await levelOf()).toBe("use");
       const before = await listAgentGrants({ shortId }, asBen);
       if (!before.ok) throw new Error(before.error.message);
-      const ofAnna = before.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === anna)!;
+      const ofAnna = before.data.access.find((entry) => entry.principal.type === "user" && entry.principal.userId === anna)!;
       expect(said(await updateAgentAccess({ shortId, id: ofAnna.id, permission: "read" }, asBen))).toBe("ok");
       expect(await levelOf()).toBe("none");
       const resting = async () => {
         const listed = await listAgentGrants({ shortId }, asBen);
         return listed.ok
-          ? listed.data.filter((entry) => entry.principal.type === "service_account").map((entry) => entry.atRest ?? false)
+          ? listed.data.access.filter((entry) => entry.principal.type === "service_account").map((entry) => entry.atRest ?? false)
           : [];
       };
       expect(await resting()).toEqual([true]);
@@ -677,15 +688,22 @@ databaseSuite()("the access to a shared agent", () => {
       for (const authority of [browser, phone]) expect((await listAgentGrants({ shortId }, { authority })).ok).toBe(true);
     });
 
-    test("an agent of a person has no entries, also for its owner", async () => {
+    test("an agent of a person answers everybody like an agent that does not exist, its owner and their programs too", async () => {
       const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
-      const { shortId } = await agents.addPersonal(anna);
-      const caller = { authority: await inBrowser(anna) };
-      expect(await grantAgentAccess({ shortId, principal: person(ben), permission: "read" }, caller)).toMatchObject({
-        ok: false,
-        error: { status: 400, message: "The agent of a person cannot be shared" },
-      });
-      expect(await listAgentGrants({ shortId }, caller)).toEqual({ ok: true, data: [] });
+      const own = await agents.addPersonal(anna);
+      const answers = async (shortId: string, authority: Awaited<ReturnType<typeof inBrowser>>) =>
+        Promise.all([
+          listAgentGrants({ shortId }, { authority, locale: "de" }),
+          grantAgentAccess({ shortId, principal: person(ben), permission: "read" }, { authority, locale: "de" }),
+          updateAgentAccess({ shortId, id: "example", permission: "read" }, { authority, locale: "de" }),
+          revokeAgentAccess({ shortId, id: "example" }, { authority, locale: "de" }),
+        ]);
+      for (const [way, authority] of Object.entries({ ...(await inEveryWay(anna, own.accountId)), stranger: await inBrowser(ben) })) {
+        const missing = await answers("zzzzzz", authority);
+        expect(new Set(missing.map(said)), way).toEqual(new Set(["404 NOT_FOUND"]));
+        expect(await answers(own.shortId, authority), way).toEqual(missing);
+      }
+      expect(await entriesAt(own)).toHaveLength(0);
     });
   });
 });

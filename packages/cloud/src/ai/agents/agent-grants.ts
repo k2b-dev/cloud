@@ -6,7 +6,7 @@ import { createAccess, deleteAccess, type Principal, type ResourceAccess, renewA
 import { resolveDisplayNames } from "../../server/services/access-display";
 import { accessRevision } from "../../server/services/access-revision";
 import { type AiAccessEntry, linkAccess, linkedAccessId, listAccessEntries } from "../access-entries";
-import { type AgentCaller, changeAgent, findManagedAgent, lockManagedAgent, orRefuse, refuse } from "./agent-changes";
+import { type AgentCaller, changeAgent, findManagedAgent, lockManagedAgent, noAgent, orRefuse, refuse } from "./agent-changes";
 import { agentWords } from "./agent-messages";
 import type { Agent, AgentAccessLevel } from "./contracts";
 import { AGENT_KINDS, agentKindOf } from "./kinds";
@@ -47,8 +47,15 @@ const refusalFor = async (
   return account && usesOwnerRights({ access: account.access }) ? err.badInput(t.actsAsPerson) : null;
 };
 
-/** An agent of a person has no entries, so nobody can tell it from one that does not exist, its owner neither. */
-const requireShareable = (agent: Agent): Agent => (AGENT_KINDS[agentKindOf(agent)].shareable ? agent : refuse(err.notFound("Agent")));
+/**
+ * An agent of a person has no entries, so it answers everybody like one that does not exist, its owner and their programs
+ * too. The kind of an agent never changes, so this locks nothing.
+ */
+const requireShareable = async (tx: SQL, { locale }: AgentCaller, shortId: string): Promise<void> => {
+  const [agent] = await tx<Pick<Agent, "ownerUserId" | "privateChats">[]>`
+    SELECT owner_user_id AS "ownerUserId", private_chats AS "privateChats" FROM ai.agents WHERE short_id = ${shortId}`;
+  if (!agent || !AGENT_KINDS[agentKindOf(agent)].shareable) refuse(noAgent(locale));
+};
 
 /** The agent for a change of its entries, locked. What the person saw is still there. */
 const lockForChange = async (
@@ -57,7 +64,8 @@ const lockForChange = async (
   { shortId, expectedRevision }: GrantChange,
   touched: Parameters<typeof lockManagedAgent>[3],
 ): Promise<Agent> => {
-  const agent = requireShareable(await lockManagedAgent(tx, caller, shortId, touched));
+  await requireShareable(tx, caller, shortId);
+  const agent = await lockManagedAgent(tx, caller, shortId, touched);
   if (expectedRevision !== undefined && (await revisionOf(agent.id, tx)) !== expectedRevision)
     refuse(err.conflict(agentWords(caller.locale).changedMeanwhile));
   return agent;
@@ -89,10 +97,10 @@ export const listAgentGrants = async (
   params: { shortId: string },
   caller: AgentCaller,
 ): Promise<Result<{ access: AgentGrant[] } & Changed>> => {
-  const entries = await changeAgent(
-    async (tx) => ok(await entriesOf(requireShareable(await findManagedAgent(tx, caller, params.shortId)).id, tx)),
-    caller.locale,
-  );
+  const entries = await changeAgent(async (tx) => {
+    await requireShareable(tx, caller, params.shortId);
+    return ok(await entriesOf((await findManagedAgent(tx, caller, params.shortId)).id, tx));
+  }, caller.locale);
   if (!entries.ok) return entries;
   const access = await resolveDisplayNames(entries.data, { canManageTarget: true, locale: caller.locale });
   return ok({ access, revision: accessRevision(entries.data) });

@@ -664,6 +664,7 @@ export const aiCapabilities = defineCapabilities({
     },
   },
   queries: {
+    ...agentQueries,
     ...generatedFileQueries,
     ...codeReadModelQueries,
     "code.event.catchup.read": {
@@ -710,7 +711,6 @@ export const aiCapabilities = defineCapabilities({
         });
       },
     },
-    ...agentQueries,
     "ai.decide": aiDecisionQuery,
     "ai.generate": aiGenerationQuery,
     "code.secret.list": {
