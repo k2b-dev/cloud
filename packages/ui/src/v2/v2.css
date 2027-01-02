@@ -5697,7 +5697,7 @@
 }
 /* The day over dated entries (`Digest day`, the groups of a virtual timeline): in 600, quiet, with air instead of a ground
    and a line, since the rail starts again under it. */
-.k2-ui :is(.k2-digest, .k2-loading[data-timeline], .k2-virtual[data-timeline] > .k2-virtual-item) > .k2-list-group {
+.k2-ui :is(.k2-digest, .k2-loading[data-history], .k2-virtual[data-timeline] > .k2-virtual-item) > .k2-list-group {
   align-items: baseline;
   height: auto;
   padding-block: 16px 6px;
@@ -7157,7 +7157,7 @@
 }
 @media (forced-colors: none) {
   .k2-ui .k2-group-sum > .k2-skel,
-  .k2-ui .k2-loading:not([data-timeline]) > .k2-list-group > .k2-skel,
+  .k2-ui .k2-loading:not([data-history]) > .k2-list-group > .k2-skel,
   .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-skel {
     --k2-skel-ink: var(--k2-n200);
   }

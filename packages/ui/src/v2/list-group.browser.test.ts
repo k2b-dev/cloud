@@ -121,12 +121,8 @@ for (const theme of ["light", "dark"])
             );
             expect(days).toHaveLength(3);
             for (const day of days) {
-              expect(day).toMatchObject({
-                ground: "rgba(0, 0, 0, 0)",
-                line: "0px 0px",
-                type: expect.stringContaining("13px 600"),
-                top: 16,
-              });
+              expect(day).toMatchObject({ ground: "rgba(0, 0, 0, 0)", line: "0px 0px", top: 16 });
+              expect(day.type).toStartWith("13px 600");
               expect(day.type).not.toContain(head!.type!.slice(9));
             }
             expect((await measureV2Layout(page)).problems).toEqual([]);

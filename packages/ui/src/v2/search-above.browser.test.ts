@@ -7,6 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { SearchAboveScene } from "../../test/v2-search-above.fixture";
 import { foldScript } from "./fold-prepaint";
+import { heights } from "./tokens";
 
 // The search of a list stands right above its table and scrolls away with the tiles while it is empty. With a word or a
 // filter in it, or while somebody uses it, it stays in view. No row moves when it begins or ends to stay, and it never
@@ -304,7 +305,7 @@ for (const width of [1440, 390]) {
         return [...document.querySelectorAll("[data-group]")].map((head) => Math.round(head.getBoundingClientRect().top - view));
       });
       expect(group).toContain(seen.bar.bottom);
-      expectRowsUnderHeads(seen, 44);
+      expectRowsUnderHeads(seen, heights.columns);
       expect(await page.evaluate(() => window.__searchAbove.reveal("A-0150"))).toBe(true);
       await settled(page);
       expect((await look(page)).rows.map((row) => row.name)).toContain("A-0150");
@@ -364,7 +365,7 @@ for (const width of [1440, 390]) {
               expect(await page.evaluate((row) => window.__searchAbove.reveal(row), number)).toBe(true);
               await settled(page);
               const seen = await stand(number);
-              expect(seen.row ?? "no row", `${number}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(44);
+              expect(seen.row ?? "no row", `${number}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(heights.columns);
             }
             for (const key of ["ArrowUp", "Shift+Tab"]) {
               // The list draws six rows ahead. The Tab key goes to what is drawn, so the list follows before it runs out of them;
@@ -375,7 +376,7 @@ for (const width of [1440, 390]) {
               }
               await settled(page);
               const seen = await stand(key);
-              expect(seen.row ?? "no row", `${key}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(44);
+              expect(seen.row ?? "no row", `${key}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(heights.columns);
             }
             // the search begins and ends to stay, and the headings take another height
             await page.keyboard.press("/");
