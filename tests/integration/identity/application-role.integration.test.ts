@@ -490,12 +490,12 @@ databaseSuite()("an application with a database role of its own", () => {
         .map((logged) => logged.join(" "))
         .filter((logged) => logged.includes("may not read mandates"));
       expect(more).toEqual([]);
-      await sql.unsafe(/GRANT .*?;/.exec(line!)![0].replace("application_role", role)).simple();
+      const command = /GRANT .*?;/.exec(line!)![0].replace("application_role", role);
+      expect(grants).toContain(command);
+      await sql.unsafe(command).simple();
       expect(await refusedCalls()).toEqual([]);
     } finally {
       warnings.mockRestore();
-      // The rights that the role had on it, for the tests below.
-      await sql.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON auth.mandates TO ${role}`).simple();
     }
 
     /** Runs when the account has been read and the mandate not yet. */
@@ -517,46 +517,57 @@ databaseSuite()("an application with a database role of its own", () => {
     ).toBeNull();
   });
 
-  test("it checks who may see an object and takes the call of an agent with exactly the columns of a mandate that the notes name", async () => {
+  test("without that right only agents count as stopped, and with exactly the columns that the notes name they work", async () => {
     const agents = prepareAgents();
     const [needed, ...more] = grants.filter((grant) => grant.includes("auth.mandates"));
     expect(more).toEqual([]);
     const columns = /^GRANT SELECT \((.+)\) ON auth\.mandates TO /.exec(needed!)![1]!.split(", ");
+    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       const userId = await agents.addPerson();
+      const robot = valueOf(await serviceAccounts.createStandalone({ name: "Example robot" }));
       const [personal, shared] = [await agents.addPersonal(userId), await agents.addTeam()];
       const person = { type: "user", userId } as const;
-      const [ofPerson, ofTeam] = [personal, shared].map(({ accountId }) => ({
-        type: "service_account" as const,
-        serviceAccountId: accountId,
-      }));
-      const mandate = (await mandateOf(shared.accountId))!;
-      const call = {
-        ...mandate,
-        sub: shared.accountId,
+      const ofAccount = (serviceAccountId: string) => ({ type: "service_account", serviceAccountId }) as const;
+      const everybody = [person, ofAccount(robot.id), ofAccount(personal.accountId), ofAccount(shared.accountId)];
+      const callOf = async (accountId: string, ofPerson?: string): Promise<InvocationPrincipalClaims> => ({
+        ...(await mandateOf(accountId))!,
+        sub: accountId,
         principal_type: "service_account",
-        access_subject_type: "service_account",
-        access_subject_id: shared.accountId,
+        access_subject_type: ofPerson ? "user" : "service_account",
+        access_subject_id: ofPerson ?? accountId,
         act: { sub: "app:core" },
         credential_kind: "mandate",
         scopes: [],
         jti: crypto.randomUUID(),
         exp: 4_102_444_800,
-      } satisfies InvocationPrincipalClaims;
-      const sees = async () => (await resolveResourceReaders([person, ofPerson!, ofTeam!])).map(({ principal }) => principal);
-      const takesCall = async () => (await resolveInvocationAuthority(call))?.accessSubject;
-      const both = async () => [await sees(), await takesCall()];
+      });
+      const calls = [await callOf(personal.accountId, userId), await callOf(shared.accountId)];
+      const answers = () =>
+        asApplication(async () => ({
+          sees: (await resolveResourceReaders(everybody)).map(({ principal }) => principal),
+          // At most "read" and "write" for a shared agent, so the application knows that it is one.
+          calls: await Promise.all(
+            calls.map(async (claims) => {
+              const authority = await resolveInvocationAuthority(claims);
+              return authority?.actor.kind === "service_account" ? authority.actor.scopes : null;
+            }),
+          ),
+        }));
+      const stopped = { sees: everybody.slice(0, 2), calls: [null, null] };
+      const working = { sees: everybody, calls: [[], ["read", "write"]] };
 
       await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
-      expect(await refused(() => resolveResourceReaders([person]))).toBe("42501");
-      expect(await refused(takesCall)).toBe("42501");
+      expect(await answers()).toEqual(stopped);
       await sql.unsafe(needed!).simple();
-      expect(await asApplication(both)).toEqual([[person, ofPerson, ofTeam], ofTeam]);
+      expect(await answers()).toEqual(working);
 
       // No column is there for nothing, and no other one is open.
       for (const column of columns) {
         await sql.unsafe(`REVOKE SELECT (${column}) ON auth.mandates FROM ${role}`).simple();
-        expect(await refused(both), column).toBe("42501");
+        const { sees, calls: taken } = await answers();
+        expect(sees.slice(0, 2), column).toEqual(stopped.sees);
+        expect(sees.length === 2 || taken.includes(null), column).toBe(true);
         await sql.unsafe(needed!).simple();
       }
       for (const statement of [
@@ -566,6 +577,7 @@ databaseSuite()("an application with a database role of its own", () => {
       ])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
     } finally {
+      warnings.mockRestore();
       await agents.cleanUp();
     }
   });
@@ -675,6 +687,14 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(asked).toBe(1);
       expect(told()).toHaveLength(1);
       expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
+      // Without the right to read mandates the agents count as stopped. So each page asks Core, and opens as before.
+      await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
+      await open();
+      expect(asked).toBe(4);
+      await sql.unsafe(grants.find((grant) => grant.includes("auth.mandates"))!).simple();
+      await open();
+      expect(asked).toBe(4);
+      expect(told()).toHaveLength(1);
       // It reads only whether there is one, and nothing that a person writes into an agent.
       for (const column of ["name", "instructions"])
         expect(await refused(() => application.unsafe(`SELECT ${column} FROM ai.agents`).simple()), column).toBe("42501");

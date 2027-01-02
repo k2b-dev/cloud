@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
 import { audit } from "../../services/audit";
+import { readMandates } from "../../services/identity/invocation-actor";
 import { violatedConstraint } from "../../services/postgres";
 import { requireCoreForPerson } from "../../services/service-accounts";
 import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE, AGENT_STAYS_STOPPED_CONSTRAINT } from "./contracts";
@@ -16,13 +17,14 @@ const stoppedSql = (userId: string) => sql`SELECT mandate.id FROM auth.service_a
     AND mandate.owner_app_id = 'core' AND mandate.workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE} AND mandate.state = 'paused'`;
 
 /**
- * Whether the person has a default agent and none of their agents is stopped, with one read by index. Every process may ask,
- * also one that may change nothing about it.
+ * Whether the person has a default agent and none of their agents is stopped, with two reads by index. Every process may ask,
+ * also one that may change nothing about it. Without the right to read mandates the agents count as stopped, so Core is asked.
  */
 export const agentsAreReady = async (userId: string, db: SQL = sql): Promise<boolean> => {
-  const [answer] = await db<{ ready: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM ai.agents WHERE owner_user_id = ${userId}::uuid AND is_default) AND NOT EXISTS (${stoppedSql(userId)}) AS ready`;
-  return answer?.ready ?? false;
+  const [agent] = await db`SELECT 1 FROM ai.agents WHERE owner_user_id = ${userId}::uuid AND is_default`;
+  if (!agent) return false;
+  const [mandates] = await readMandates(() => db<{ stopped: boolean }[]>`SELECT EXISTS (${stoppedSql(userId)}) AS stopped`);
+  return mandates?.stopped === false;
 };
 
 /**
