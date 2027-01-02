@@ -132,10 +132,11 @@ test("words that come while the page is open bring the line back, hydrated and d
     const links = (id: string) => (id.startsWith("late-in-beside") ? 2 : 1);
     const all = (line: (first: string) => string) =>
       Object.fromEntries(late.map(({ id, first }) => [id, Array(links(id)).fill(line(first)).join()]));
+    const atFirst = (first: string) => (first === "nothing" ? "" : first);
     for (const drawn of ["by the server", "in the browser"]) {
       if (drawn === "in the browser") await page.evaluate(() => window.__linkLineDraw?.());
       await settled(page);
-      expect({ drawn, lines: await read() }).toEqual({ drawn, lines: all((first) => first) });
+      expect({ drawn, lines: await read() }).toEqual({ drawn, lines: all(atFirst) });
       await page.evaluate(() => window.__linkLineLoad?.());
       await settled(page);
       expect({ drawn, lines: await read() }).toEqual({ drawn, lines: all(() => "underline") });

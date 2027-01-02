@@ -837,9 +837,9 @@ const late = (first: string) => () => (loaded() ? "12 orders by" : first);
 
 /**
  * Words that come while the page is open, beside a link that stays. `first` is the line under a mouse before they come;
- * afterwards every link of a case has its line.
+ * afterwards every link of a case has its line. `nothing`: the link comes with the words, and the place is empty before.
  */
-export type LateCase = { id: string; first: "none" | "underline"; view: (words: () => string) => JSX.Element };
+export type LateCase = { id: string; first: "none" | "underline" | "nothing"; view: (words: () => string) => JSX.Element };
 const ask = (id: string) => <Text href={`#late-${id}`}>Lea Sommer</Text>;
 const beside = (id: string, words: () => string) => (
   <>
@@ -948,10 +948,78 @@ const lateViews: readonly LateCase[] = [
       ),
   },
 ];
-export const lateCases = lateViews.flatMap(({ id, first, view }) => [
-  { id: `late-${id}-dash`, first, view: () => view(late("–")) },
-  { id: `late-${id}-empty`, first, view: () => view(late("")) },
+/**
+ * The places with nothing in them as the page opens. A closed `Show`, and an `Inline` without content, is "" on the
+ * server and a function in the browser, so a part that asks the slot itself draws more there than the server sent.
+ */
+const emptyPlaces: Record<string, (content: () => JSX.Element) => JSX.Element> = {
+  fact: (content) => fact(content()),
+  "fact-end": (content) => <Facts items={[{ label: "Paid", value: "Transfer", end: content() }]} />,
+  head: (content) => <RecordHead name="Order A-1013" meta={content()} />,
+  "head-fact": (content) => <RecordHead name="Order A-1014" facts={[{ label: "Contract", value: content() }]} />,
+  "head-bar": (content) => <Bar start={<RecordHead name="Order A-1015" meta={content()} />} />,
+  row: (content) => (
+    <List label="Notes">
+      <Row lines={["Harbour", content()]} />
+    </List>
+  ),
+  "row-meta": (content) => (
+    <List label="Notes">
+      <Row lines={["Harbour"]} meta={content()} />
+    </List>
+  ),
+  "row-time": (content) => (
+    <List label="Notes">
+      <Row lines={["Harbour"]} time={content()} />
+    </List>
+  ),
+  "row-end": (content) => (
+    <List label="Notes">
+      <Row lines={["Harbour"]} end={content()} />
+    </List>
+  ),
+  cell: (content) => table(content),
+  bar: (content) => <Bar start={content()} />,
+  "bar-end": (content) => <Bar start="Orders" end={content()} />,
+  filter: (content) => <FilterBar query={query} state={query.parse("").state} history="manual" onChange={() => {}} quick={content()} />,
+  foot: (content) => (
+    <Board label="Empty" tiles={[]} foot={content()}>
+      {() => null}
+    </Board>
+  ),
+  "group-name": (content) => summed(content, () => "€64.90"),
+  "group-sum": (content) => summed(() => "Lea Sommer", content),
+};
+const emptyCases = Object.entries(emptyPlaces).flatMap(([place, view]) => [
+  {
+    id: `late-nothing-${place}-inline`,
+    first: "nothing" as const,
+    view: () =>
+      view(() => (
+        <Inline>
+          {loaded() && <span>Order by</span>}
+          {loaded() && ask(`nothing-${place}`)}
+        </Inline>
+      )),
+  },
+  {
+    id: `late-nothing-${place}-show`,
+    first: "nothing" as const,
+    view: () =>
+      view(() => (
+        <Show when={loaded()}>
+          <Text>Order by {ask(`nothing-${place}`)}</Text>
+        </Show>
+      )),
+  },
 ]);
+export const lateCases = [
+  ...lateViews.flatMap(({ id, first, view }) => [
+    { id: `late-${id}-dash`, first, view: () => view(late("–")) },
+    { id: `late-${id}-empty`, first, view: () => view(late("")) },
+  ]),
+  ...emptyCases,
+];
 
 /** The rows that open as a whole, and the table's names. */
 const Rows = () => (

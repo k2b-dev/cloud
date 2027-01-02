@@ -2162,7 +2162,10 @@ export type RecordHeadProps = {
  */
 export const RecordHead = (props: RecordHeadProps) => {
   // Resolve the slot once, even when a scrolling head also needs its plain text in the summary.
-  const meta = resolveChildren(() => props.meta);
+  // `null` where it holds nothing (an empty `Inline`): after the spread, `undefined` lets `props.meta` itself through. That
+  // is a function in the browser and "" on the server, so the browser would look for a line the server never sent.
+  const slot = resolveChildren(() => props.meta);
+  const meta = () => slot() ?? null;
   return useContext(InBarStart) ? <RecordLine {...props} meta={meta()} /> : <RecordBlock {...props} meta={meta()} />;
 };
 
