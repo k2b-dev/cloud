@@ -32,7 +32,7 @@ databaseSuite()("routine definition export", () => {
     owner = await actor("task-export-owner");
     other = await actor("task-export-other");
     admin = await actor("task-export-admin", true);
-    const conversation = await aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Weekly report" });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: owner.user.id }, title: "Weekly report" });
     conversationId = conversation.id;
     chatId = conversation.shortId;
     expect((await exportChatTasks(owner)).items).toEqual([]);

@@ -5,9 +5,8 @@ import { buildConcurrentIndexesInBackground } from "../services/concurrent-index
 import { logger } from "../services/logging";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../services/migration-ddl";
 import { toPgTextArray } from "../services/postgres";
+import { hasChatsFromBefore } from "./agents/chats-migrate";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
-import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
-import { migrateAiConversationOwners } from "./conversation-owners-migrate";
 import { migrateRecordings } from "./dictations-migrate";
 import { migrateAiMaps } from "./map-store";
 import { migrateMessageDraftFiles } from "./message-draft-files-migrate";
@@ -83,17 +82,15 @@ export const migrateCloudAi = async (): Promise<void> => {
       title TEXT NOT NULL DEFAULT 'New chat',
       description TEXT NOT NULL DEFAULT '',
       loaded_tools TEXT[] NOT NULL DEFAULT '{}',
-      -- The three draft columns are former: ./message-drafts-migrate says why they stay.
-      draft_content JSONB NOT NULL DEFAULT '[]'::jsonb,
-      draft_revision BIGINT NOT NULL DEFAULT 0,
-      draft_updated_at TIMESTAMPTZ,
-      created_by_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
       launched_by_app_id TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       archived_at TIMESTAMPTZ
     )
   `.simple();
+
+  // Until the changeover to agents, which comes after this. What reads the former columns of a chat asks it first.
+  const chatsFromBefore = await hasChatsFromBefore(sql);
 
   await addColumns(sql, "ai.conversations", { place_type: "TEXT", place_id: "TEXT", place_title: "VARCHAR(200)" });
   await sql`DO $$ BEGIN
@@ -104,15 +101,9 @@ export const migrateCloudAi = async (): Promise<void> => {
       );
     END IF;
   END $$`.simple();
-  await createIndexes(sql, "ai.conversations", [
-    {
-      name: "idx_ai_conversations_active_place",
-      definition: "(created_by_user_id, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL",
-      unique: true,
-    },
-  ]);
 
-  // Keep the request identity after deletion: retrying a lost response must not resurrect a chat.
+  // Keep the request identity after deletion: retrying a lost response must not resurrect a chat. `./agents/chats-migrate`
+  // adds the agent to the key.
   await sql`
     CREATE TABLE IF NOT EXISTS ai.conversation_creations (
       owner_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -122,7 +113,6 @@ export const migrateCloudAi = async (): Promise<void> => {
       PRIMARY KEY (owner_user_id, request_id)
     )
   `.simple();
-  await migrateAiConversationOwners(sql);
 
   // AI chat ownership was unreleased and only backed local test data. Make the
   // product-model cut once, then keep only the global conversation contract.
@@ -230,11 +220,15 @@ export const migrateCloudAi = async (): Promise<void> => {
       WHERE name ~ '^[a-z][a-z0-9-]*__(query|action)__'
     )
   `.simple();
+  // A draft belongs to a chat and a person now (./message-drafts-migrate). The changeover takes the former one from here.
+  if (chatsFromBefore) {
+    await addColumns(sql, "ai.conversations", {
+      draft_content: "JSONB NOT NULL DEFAULT '[]'::jsonb",
+      draft_revision: "BIGINT NOT NULL DEFAULT 0",
+      draft_updated_at: "TIMESTAMPTZ",
+    });
+  }
   await addColumns(sql, "ai.conversations", {
-    // Former: a draft belongs to a chat and a person now. ./message-drafts-migrate says why these three stay.
-    draft_content: "JSONB NOT NULL DEFAULT '[]'::jsonb",
-    draft_revision: "BIGINT NOT NULL DEFAULT 0",
-    draft_updated_at: "TIMESTAMPTZ",
     launched_by_app_id: "TEXT",
     // Enrichment (description/keywords/title upkeep) — dirty = updated_at > enriched_at.
     keywords: "TEXT[] NOT NULL DEFAULT '{}'",
@@ -400,14 +394,6 @@ export const migrateCloudAi = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_ai_structured_runs_model_created
     ON ai.structured_runs(model_profile_id, created_at DESC)
   `.simple();
-
-  await createIndexes(sql, "ai.conversations", [
-    { name: "idx_ai_conversations_owner_updated", definition: "(created_by_user_id, updated_at DESC) WHERE archived_at IS NULL" },
-    {
-      name: "idx_ai_conversations_owner_pinned",
-      definition: "(created_by_user_id, pinned_at DESC, updated_at DESC) WHERE archived_at IS NULL",
-    },
-  ]);
 
   await sql`
     CREATE TABLE IF NOT EXISTS ai.messages (
@@ -1203,16 +1189,21 @@ export const migrateCloudAi = async (): Promise<void> => {
         WHERE table_schema = 'ai' AND table_name = 'user_prefs' AND column_name = 'memory_learning_chosen_at'
       ) THEN
         ALTER TABLE ai.user_prefs ADD COLUMN memory_learning_chosen_at TIMESTAMPTZ;
-        UPDATE ai.turns turn
-        SET memory_learned_at = COALESCE(turn.completed_at, turn.created_at)
-        FROM ai.conversations conversation
-        WHERE conversation.id = turn.conversation_id
-          AND turn.status = 'completed'
-          AND turn.memory_learned_at IS NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM ai.user_prefs prefs
-            WHERE prefs.user_id = conversation.created_by_user_id AND prefs.memory_learning_enabled
-          );
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'ai' AND table_name = 'conversations' AND column_name = 'created_by_user_id'
+        ) THEN
+          UPDATE ai.turns turn
+          SET memory_learned_at = COALESCE(turn.completed_at, turn.created_at)
+          FROM ai.conversations conversation
+          WHERE conversation.id = turn.conversation_id
+            AND turn.status = 'completed'
+            AND turn.memory_learned_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM ai.user_prefs prefs
+              WHERE prefs.user_id = conversation.created_by_user_id AND prefs.memory_learning_enabled
+            );
+        END IF;
         UPDATE ai.memory_workflow_evidence evidence
         SET reviewed_at = now()
         WHERE evidence.reviewed_at IS NULL
@@ -1973,12 +1964,6 @@ export const migrateCloudAi = async (): Promise<void> => {
   await sql`ALTER TABLE ai.project_resource_refs ALTER COLUMN short_id SET NOT NULL`.simple();
 
   await addColumns(sql, "ai.conversations", { project_id: "UUID REFERENCES ai.projects(id) ON DELETE SET NULL" });
-  await createIndexes(sql, "ai.conversations", [
-    {
-      name: "idx_ai_conversations_project_owner_updated",
-      definition: "(project_id, created_by_user_id, updated_at DESC) WHERE project_id IS NOT NULL AND archived_at IS NULL",
-    },
-  ]);
 
   // Live updates. Triggers live at the persistence seam so route, worker, tool,
   // enrichment, and scheduler writes cannot bypass them. They write to Core's
@@ -2083,61 +2068,9 @@ export const migrateCloudAi = async (): Promise<void> => {
     $$ LANGUAGE plpgsql
   `.simple();
 
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.enqueue_live_for_conversation(
-      p_conversation_id UUID,
-      p_domains TEXT[]
-    ) RETURNS void AS $$
-    DECLARE
-      target RECORD;
-    BEGIN
-      SELECT conversation.created_by_user_id, conversation.short_id
-      INTO target
-      FROM ai.conversations conversation
-      WHERE conversation.id = p_conversation_id;
-      IF NOT FOUND THEN RETURN; END IF;
-      PERFORM ai.enqueue_live_for_user(
-        gen_random_uuid(), target.created_by_user_id, target.short_id, NULL, p_domains
-      );
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-
-  await sql`
-    CREATE OR REPLACE FUNCTION ai.live_conversation_row_changed() RETURNS trigger AS $$
-    DECLARE
-      row_data RECORD;
-    BEGIN
-      IF TG_OP = 'DELETE' THEN row_data := OLD; ELSE row_data := NEW; END IF;
-      PERFORM ai.enqueue_live_for_user(
-        gen_random_uuid(), row_data.created_by_user_id, row_data.short_id, NULL,
-        ARRAY['conversation-list', 'conversation-detail']::text[]
-      );
-      -- Domain access changes use the existing Core live outbox. No output/message
-      -- update emits this hint: only changes that can end an admitted stream.
-      IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND (
-        OLD.archived_at IS DISTINCT FROM NEW.archived_at
-        OR OLD.created_by_user_id IS DISTINCT FROM NEW.created_by_user_id
-        OR OLD.created_by_service_account_id IS DISTINCT FROM NEW.created_by_service_account_id
-      )) THEN
-        PERFORM events.enqueue(
-          gen_random_uuid(), 'core', 'live', 'ai.conversation:' || row_data.id::text,
-          jsonb_build_object('v', 1, 'k', 'ai.conversation:' || row_data.id::text, 'a', true),
-          'ai.conversation.access:' || row_data.id::text
-        );
-      END IF;
-      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
-    END
-    $$ LANGUAGE plpgsql
-  `.simple();
-  await replaceTrigger(
-    sql,
-    "ai.conversations",
-    "ai_live_conversations_changed",
-    "CREATE TRIGGER ai_live_conversations_changed AFTER INSERT OR DELETE OR UPDATE ON ai.conversations " +
-      "FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_row_changed()",
-  );
-
+  // `./agents/chats-migrate` has the function that this one calls, and what tells of a change of the chat itself: to whom a
+  // chat belongs stands at its agent. It runs with the rights of its owner, so an application that writes into a chat needs no
+  // right on agents.
   await sql`
     CREATE OR REPLACE FUNCTION ai.live_conversation_child_changed() RETURNS trigger AS $$
     DECLARE
@@ -2151,7 +2084,8 @@ export const migrateCloudAi = async (): Promise<void> => {
       END IF;
       RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
     END
-    $$ LANGUAGE plpgsql
+    $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION ai.live_conversation_child_changed() FROM PUBLIC
   `.simple();
   await sql`DROP TRIGGER IF EXISTS ai_live_conversation_sources_changed ON ai.conversation_sources`.simple();
   await sql`
@@ -2330,17 +2264,14 @@ export const migrateCloudAi = async (): Promise<void> => {
   }
   await retireChatRoutines();
   await migrateAiCapabilityTargets();
-  await backfillApprovalRequests();
+  if (chatsFromBefore) await backfillApprovalRequests();
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.
-  void buildConcurrentIndexesInBackground(
-    [AI_INFERENCE_TURN_INDEX, ...AI_AUTOMATION_INDEXES, AI_CONVERSATION_SIDEBAR_INDEX, AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX],
-    {
-      log: logger("ai:migrate"),
-      purpose: "AI",
-    },
-  );
+  void buildConcurrentIndexesInBackground([AI_INFERENCE_TURN_INDEX, ...AI_AUTOMATION_INDEXES], {
+    log: logger("ai:migrate"),
+    purpose: "AI",
+  });
 };
 
 const backfillApprovalRequests = async (): Promise<void> => {

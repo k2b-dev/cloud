@@ -767,7 +767,7 @@ suiteFor(
       const { id, draft } = answer.json().conversation;
       if (WAYS[way].inPerson) expect(draft).toMatchObject({ content: [{ type: "text", text: SECRET }], revision: 1 });
       else expect(draft).toEqual(EMPTY);
-      const copied = (await aiConversations.getConversationByShortId({ shortId: id, ownerUserId: anna }))!.id;
+      const copied = (await aiConversations.getConversationByShortId({ shortId: id, asker: { storedPersonId: anna } }))!.id;
       expect([await recordingsOf(copied), await aiFileStore.list({ conversationId: copied })]).toEqual([[], []]);
       return stored(copied);
     };

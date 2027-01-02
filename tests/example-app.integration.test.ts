@@ -134,7 +134,7 @@ suiteFor(
   const turnWith = async (app: RunningExampleApp, localId: string, kind: "query" | "action", input: unknown) => {
     const name = `${app.id}.${localId}`;
     const actor = { kind: "user" as const, user: { ...examplePerson(userId) } };
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: [name] });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId }, preloadTools: [name] });
     answers = calls(`${app.id}__${kind}__${localId.replaceAll(".", "_dot_")}`, input);
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: conversation.id,

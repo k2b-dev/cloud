@@ -2,6 +2,7 @@ export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nes
 export * from "../shared/ai-models";
 export { migrateCloudAgents } from "./agents/agents-migrate";
 export { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+export { hasChatsFromBefore, switchOnChatRules } from "./agents/chats-migrate";
 export {
   AGENT_ACCESS_LEVELS,
   AGENT_PLACE_LEVELS,
@@ -15,6 +16,7 @@ export {
   type AgentRuleLevel,
 } from "./agents/contracts";
 export { AGENT_KINDS, type AgentKind, agentKindOf } from "./agents/kinds";
+export { addMainChats } from "./agents/main-chats";
 export {
   createPersonalAgent,
   DEFAULT_AGENT_NAME,

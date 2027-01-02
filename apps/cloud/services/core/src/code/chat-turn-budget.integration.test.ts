@@ -68,7 +68,7 @@ suiteFor(
   });
 
   const turn = async () => {
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: profile.id,
@@ -339,7 +339,7 @@ suiteFor(
   });
   test("a turn a person starts keeps the model's own output ceiling, even for a priced model without one", async () => {
     await reset();
-    const chat = await aiConversations.createConversation({ ownerUserId: owner });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: owner } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: profile.id,

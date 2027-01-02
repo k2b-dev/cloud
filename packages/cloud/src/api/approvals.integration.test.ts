@@ -53,7 +53,7 @@ suiteFor(
         VALUES(${uid},'local','user',${`${uid}@example.test`}) RETURNING id`;
       if (!user) throw new Error("Missing fixture user");
       users.push(user.id);
-      const chat = await aiConversations.createConversation({ ownerUserId: user.id });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "mock",

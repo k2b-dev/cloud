@@ -20,7 +20,7 @@ import { executeAiCapability, reviewAiCapability } from "./capability-execution"
 import { __aiExecutorTest } from "./executor";
 import { rejectUnavailablePlaceCalls, resolveAiPlaceTools } from "./place-tools";
 import { prepareAiTools } from "./tools";
-import type { AiConversation } from "./types";
+import type { AiChatAskerInput, AiConversation } from "./types";
 
 useUnitClients();
 afterEach(() => {
@@ -96,7 +96,11 @@ const harness = () => {
   let consent = true;
   const place = {
     getConsent: async () => ({ allowed: consent, revision: 1 }),
-    store: { getConversation: async () => conversation, getConversationUnchecked: async () => conversation },
+    store: {
+      getConversation: async ({ asker }: AiChatAskerInput) =>
+        asker && "storedPersonId" in asker && asker.storedPersonId === conversation.createdByUserId ? conversation : null,
+      getConversationUnchecked: async () => conversation,
+    },
     getUser: async () => (active ? person : null),
     providerOptions: { dependencies: { getCapability: async () => app, dispatch } },
   };

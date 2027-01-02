@@ -10,7 +10,7 @@ import type { AuthContext } from "../server/middleware/auth";
 import { buildProjectedUser } from "../services/session/user";
 import { AiCreateConversationInputSchema } from "./http";
 import { createPlaceAssistantLoader } from "./place-assistant";
-import type { AiConversation } from "./types";
+import type { AiConversation, AiConversationService } from "./types";
 
 const ref = { type: PLACE_FIXTURE_TYPE, id: "marta" };
 const at = "2026-11-08T00:00:00.000Z";
@@ -59,8 +59,10 @@ const fixture = () => {
         starters: [{ label: "Shorten reply", prompt: "Make the reply shorter." }],
       }),
     ),
-    conversation: mock(async ({ ownerUserId }: { ownerUserId: string; ref: CloudResourceRef }) =>
-      ownerUserId === PLACE_FIXTURE_PEOPLE.lea ? chat(ownerUserId) : null,
+    conversation: mock<AiConversationService["findPlaceConversation"]>(async ({ asker }) =>
+      asker && "accessSubject" in asker && asker.accessSubject.type === "user" && asker.accessSubject.userId === PLACE_FIXTURE_PEOPLE.lea
+        ? chat(PLACE_FIXTURE_PEOPLE.lea)
+        : null,
     ),
     skills: mock(async () => []),
   };
@@ -104,7 +106,10 @@ test("place snapshot returns only the current person's chat, normal action polic
   const ben = await (await server(PLACE_FIXTURE_PEOPLE.ben).request("/")).json();
   expect(ben.conversationId).toBeNull();
   expect(ben.conversation).toBeNull();
-  expect(deps.conversation).toHaveBeenLastCalledWith({ ownerUserId: PLACE_FIXTURE_PEOPLE.ben, ref });
+  expect(deps.conversation).toHaveBeenLastCalledWith({
+    asker: expect.objectContaining({ accessSubject: { type: "user", userId: PLACE_FIXTURE_PEOPLE.ben } }),
+    ref,
+  });
 });
 
 test("an unavailable place retains the person's chat and title snapshot without place additions", async () => {

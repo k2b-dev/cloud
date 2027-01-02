@@ -32,7 +32,7 @@ const fixture = async () => {
   await migrateAiMessageQueue();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue owner','queue-owner@example.test','Queue','Owner') RETURNING id`;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   const { actor: author } = userResourceContext({ type: "user", userId: user!.id });
   if (author.kind !== "user") throw new Error("fixture actor must be a user");
   const input = (text: string, origin: AiStoredMessageOrigin = { kind: "person", id: user!.id }): Submission => ({
@@ -147,7 +147,7 @@ integration("a service-account subject cannot bypass personal-chat ownership thr
     const submission = f.input("Mailbox Code", { kind: "automation", id: "mailbox-code" });
     submission.runConfig.accessSubject = { type: "service_account", serviceAccountId: f.userId };
     await expect(enqueueChatMessage(crypto.randomUUID(), submission, [{ type: "text", text: "Mailbox Code" }])).rejects.toThrow(
-      "owning person's",
+      "Conversation not found",
     );
     expect(await listQueuedMessages(f.chat.id)).toEqual([]);
   } finally {

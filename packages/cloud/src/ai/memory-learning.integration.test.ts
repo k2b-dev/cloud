@@ -830,7 +830,7 @@ databaseSuite()("AI memory learning (integration)", () => {
     try {
       const old = await insertLearningTurn(userId);
       await sql`UPDATE ai.turns SET memory_learn_failed_at = now(), memory_learn_fail_count = 2 WHERE id = ${old.turnId}::uuid`;
-      expect(await aiConversations.archiveConversation({ conversationId: old.conversationId, ownerUserId: userId })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: old.conversationId, asker: { storedPersonId: userId } })).toEqual({
         discardedQueuedMessages: 0,
       });
       const [turn] = await sql<{ learned: boolean; fail_count: number; failed_at: string | null }[]>`
@@ -854,7 +854,9 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await learnAiMemoriesFromPrivateChats({ deps })).learned).toBe(0);
       expect(calls).toBe(0);
       expect(await memoriesOf(userId)).toEqual([]);
-      expect(await aiConversations.restoreConversation({ conversationId: old.conversationId, ownerUserId: userId })).not.toBeNull();
+      expect(
+        await aiConversations.restoreConversation({ conversationId: old.conversationId, asker: { storedPersonId: userId } }),
+      ).not.toBeNull();
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === old.turnId)).toBe(false);
       expect((await learnAiMemoriesFromPrivateChats({ deps: { ...deps, listCandidates: async () => [old] } })).skipped).toBe(1);
       expect(calls).toBe(0);
@@ -880,7 +882,9 @@ databaseSuite()("AI memory learning (integration)", () => {
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(true);
 
       await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${first.conversationId}::uuid`;
-      expect(await aiConversations.restoreConversation({ conversationId: first.conversationId, ownerUserId: userId })).not.toBeNull();
+      expect(
+        await aiConversations.restoreConversation({ conversationId: first.conversationId, asker: { storedPersonId: userId } }),
+      ).not.toBeNull();
 
       expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.userId === userId)).toBe(false);
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
@@ -915,12 +919,14 @@ databaseSuite()("AI memory learning (integration)", () => {
           if (timing.startsWith("deleted")) {
             await sql`DELETE FROM ai.conversations WHERE id = ${candidate.conversationId}::uuid`;
           } else {
-            expect(await aiConversations.archiveConversation({ conversationId: candidate.conversationId, ownerUserId: userId })).toEqual({
+            expect(
+              await aiConversations.archiveConversation({ conversationId: candidate.conversationId, asker: { storedPersonId: userId } }),
+            ).toEqual({
               discardedQueuedMessages: 0,
             });
             if (timing === "restored-during-model") {
               expect(
-                await aiConversations.restoreConversation({ conversationId: candidate.conversationId, ownerUserId: userId }),
+                await aiConversations.restoreConversation({ conversationId: candidate.conversationId, asker: { storedPersonId: userId } }),
               ).not.toBeNull();
             }
           }
@@ -992,12 +998,14 @@ databaseSuite()("AI memory learning (integration)", () => {
           if (timing.startsWith("deleted")) {
             await sql`DELETE FROM ai.conversations WHERE id = ${removed.conversationId}::uuid`;
           } else {
-            expect(await aiConversations.archiveConversation({ conversationId: removed.conversationId, ownerUserId: userId })).toEqual({
+            expect(
+              await aiConversations.archiveConversation({ conversationId: removed.conversationId, asker: { storedPersonId: userId } }),
+            ).toEqual({
               discardedQueuedMessages: 0,
             });
             if (timing === "restored-during-model") {
               expect(
-                await aiConversations.restoreConversation({ conversationId: removed.conversationId, ownerUserId: userId }),
+                await aiConversations.restoreConversation({ conversationId: removed.conversationId, asker: { storedPersonId: userId } }),
               ).not.toBeNull();
             }
           }

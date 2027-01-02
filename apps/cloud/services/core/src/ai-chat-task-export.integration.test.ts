@@ -30,7 +30,7 @@ suiteFor(
     ownerToken = await token("routine-export-http-owner");
     otherToken = await token("routine-export-http-other");
     adminToken = await token("routine-export-http-admin", true);
-    const conversation = await aiConversations.createConversation({ ownerUserId: users[0]!, title: "Report target" });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: users[0]! }, title: "Report target" });
     chatId = conversation.shortId;
     conversationId = conversation.id;
     await createArchivedTaskExportFixture(sql, { conversationId, ownerUserId: users[0]!, shortId: "ExTask" });

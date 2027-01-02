@@ -54,7 +54,7 @@ databaseSuite()("open questions", () => {
     if (!user) throw new Error("Missing fixture user");
     const userId = user.id;
     users.push(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Write a letter" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Write a letter" });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "mock",
@@ -102,7 +102,7 @@ databaseSuite()("open questions", () => {
       return { id: request.id, callId };
     };
     const read = (cursor?: AiOpenQuestionsCursor) =>
-      listAiOpenQuestions({ ownerUserId: userId, locale: "en", timeZone: "Europe/Berlin", cursor });
+      listAiOpenQuestions({ asker: { storedPersonId: userId }, locale: "en", timeZone: "Europe/Berlin", cursor });
     return { userId, chat, turn, ask, read };
   };
 
@@ -131,10 +131,10 @@ databaseSuite()("open questions", () => {
       event: { type: "approval_response", callId: resolved.callId, approved: false },
     });
     expect(await owner.read()).toMatchObject({ items: [{ id: open.id, conversationId: owner.chat.shortId }], count: 1 });
-    expect(await countAiOpenQuestions(owner.userId)).toBe(1);
+    expect(await countAiOpenQuestions({ storedPersonId: owner.userId })).toBe(1);
     await sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${owner.userId}::uuid`;
     expect(await owner.read()).toEqual({ items: [], count: 0 });
-    expect(await countAiOpenQuestions(owner.userId)).toBe(0);
+    expect(await countAiOpenQuestions({ storedPersonId: owner.userId })).toBe(0);
   });
 
   test("bounds the oldest-first page while counting all questions, including timestamp ties", async () => {
@@ -286,7 +286,7 @@ databaseSuite()("open questions", () => {
     });
     expect(await f.read()).toMatchObject({ count: 1, items: [{ kind: "secret", anchor: "tool-secret-call", short: "Enter secret: API" }] });
     expect((await other.read()).count).toBe(0);
-    expect(await countAiOpenQuestions(f.userId)).toBe(1);
+    expect(await countAiOpenQuestions({ storedPersonId: f.userId })).toBe(1);
     expect(JSON.stringify(await f.read())).not.toContain(privateValue);
     const events = await sql<
       { payload: unknown }[]

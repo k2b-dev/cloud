@@ -19,7 +19,7 @@ suite("Gustav's page on the server", () => {
     user = await addPageReader("page-reader");
     // More open chats than one page of the sidebar holds, so the bound shows in the count too.
     for (let n = 1; n <= 120; n++) {
-      const chat = await ai.aiConversations.createConversation({ ownerUserId: user.id, title: `Chat ${n}` });
+      const chat = await ai.aiConversations.createConversation({ asker: { storedPersonId: user.id }, title: `Chat ${n}` });
       if (n === 120) open = chat.shortId;
     }
   }, 120_000);

@@ -22,7 +22,7 @@ suite("fetch_file integration", () => {
       RETURNING id
     `;
     if (!user) throw new Error("Failed to create download deadline user");
-    const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
     try {
       await expect(
         runCloudAiFetchFile(
@@ -44,7 +44,7 @@ suite("fetch_file integration", () => {
       VALUES (${`fetch-html-${suffix}`}, 'local', 'user', 'Fetch HTML Test', ${`fetch-html-${suffix}@example.test`}, 'Fetch', 'HTML')
       RETURNING id
     `;
-    const conversation = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     try {
       const fetched = await runCloudAiFetchFile(
         { url: "https://files.example/article.html" },
@@ -88,7 +88,7 @@ suite("fetch_file integration", () => {
       VALUES (${`fetch-file-${suffix}`}, 'local', 'user', 'Fetch File Test', ${`fetch-file-${suffix}@example.test`}, 'Fetch', 'File')
       RETURNING id
     `;
-    const conversation = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     const actor = {
       kind: "user",
       user: { id: user!.id, uid: `fetch-file-${suffix}`, roles: ["user"], provider: "local" },

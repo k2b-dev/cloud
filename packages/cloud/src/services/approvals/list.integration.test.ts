@@ -30,7 +30,7 @@ databaseSuite()("pending approval lists", () => {
   const fixture = async () => {
     const userId = await insertUser();
     users.push(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Write a letter" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Write a letter" });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "mock",

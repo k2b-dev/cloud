@@ -9,8 +9,6 @@ import { useRegisteredTestApp } from "../services/identity/application.test-fixt
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
-import { inBrowser } from "./agents/chat-access.test-fixture";
-import { AiMessageDraftError } from "./message-drafts";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -78,7 +76,7 @@ suiteFor(
   }, 60_000);
   afterAll(() => settingsSpy?.mockRestore());
   beforeEach(async () => {
-    if (people.anna) chat = await aiConversations.createConversation({ ownerUserId: people.anna.id });
+    if (people.anna) chat = await aiConversations.createConversation({ asker: { storedPersonId: people.anna.id } });
   });
 
   const as =
@@ -209,7 +207,7 @@ suiteFor(
     expect((await ben("GET", `/sends/${key}`)).status).toBe(404);
     expect((await ben("POST", "/turns", { key, content: text("First question") })).status).toBe(404);
     // In a chat of their own the same key is a new one.
-    const own = await aiConversations.createConversation({ ownerUserId: people.ben.id });
+    const own = await aiConversations.createConversation({ asker: { storedPersonId: people.ben.id } });
     expect((await ben("GET", `/sends/${key}`, undefined, own)).body.sent).toBeNull();
     expect((await ben("POST", "/turns", { key, content: text("First question") }, own)).status).toBe(201);
   });
@@ -468,7 +466,7 @@ suiteFor(
         test(`a person is removed while they ${action} a draft in ${place}, the ${first} first: neither blocks the other`, async () => {
           const id = await agents.addPerson("Example leaving");
           people.leaving = { id, token: await createTestSession(id) };
-          if (place === "their own chat") chat = await aiConversations.createConversation({ ownerUserId: id });
+          if (place === "their own chat") chat = await aiConversations.createConversation({ asker: { storedPersonId: id } });
           else {
             const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: id }, level: "read" }] });
             await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL WHERE id = ${chat.id}::uuid`;
@@ -477,26 +475,7 @@ suiteFor(
           expect((await leaving("PUT", "/draft", { expectedRevision: 0, content: text("Seen text") })).status).toBe(200);
           const actions = {
             save: async () => (await leaving("PUT", "/draft", { expectedRevision: 1, content: text("Newer text") })).status,
-            // The route opens a chat only for its owner so far, so a message in the chat of a shared agent goes to the store.
-            send: async () =>
-              place === "their own chat"
-                ? (await send({ draftRevision: 1 }, leaving)).status
-                : aiConversations
-                    .submitChatTurn({
-                      conversationId: chat.id,
-                      modelId: "mock-sends",
-                      runConfig: { kind: "chat", input: "Seen text", toolSource: { kind: "none" }, writerOrigin: { kind: "person", id } },
-                      userMessage: { role: "user", content: text("Seen text") },
-                      sendKey: { key: crypto.randomUUID(), senderId: id, inputHash: "seen" },
-                      draft: { authority: await inBrowser(id), revision: 1 },
-                    })
-                    .then(
-                      () => 201,
-                      (error) => {
-                        if (error instanceof AiMessageDraftError && error.reason === "not_found") return 404;
-                        throw error;
-                      },
-                    ),
+            send: async () => (await send({ draftRevision: 1 }, leaving)).status,
             removal: () =>
               sql.begin(async (tx) => {
                 await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
@@ -517,7 +496,7 @@ suiteFor(
         });
   test("the queue starts a message at the moment when the person takes it back: it is in one place", async () => {
     for (const first of ["start", "take back"] as const) {
-      chat = await aiConversations.createConversation({ ownerUserId: people.anna.id });
+      chat = await aiConversations.createConversation({ asker: { storedPersonId: people.anna.id } });
       await busy();
       const waiting = await send({ content: text("Waiting words"), queue: true });
       await finishTurn();

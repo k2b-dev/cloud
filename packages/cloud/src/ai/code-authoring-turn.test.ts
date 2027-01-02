@@ -173,6 +173,7 @@ test("the executor ends a model that keeps changing failing fixtures, after two 
       abortController: new AbortController(),
       interruption: new AiTurnInterruption(() => {}),
       prepared: prepareAiTools({ tools: [] }),
+      personId: undefined,
       allowRememberedApprovals: false,
       rememberableCapabilityApprovals: new Map(),
       capabilityActionReviews: new Map(),

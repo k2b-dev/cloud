@@ -304,13 +304,11 @@ databaseSuite()("who asks for a chat", () => {
     const chat = await chatOf(await addChat({ userId: member }));
     for (const [name, { ask }] of Object.entries(SERVICE)) {
       if (name === "findPendingTurnActionByApproval") continue; // Its preparation needs a person already.
-      await expect(ask(undefined as unknown as AiChatAsker, chat)).rejects.toThrow("Say who asks");
+      await expect(ask(undefined as unknown as AiChatAsker, chat)).rejects.toBeInstanceOf(TypeError);
     }
-    const both = { asker: { storedPersonId: stranger }, ownerUserId: member } as unknown as AiChatAskerInput;
-    await expect(Promise.resolve().then(() => aiConversations.getConversation({ ...both, conversationId: chat.id }))).rejects.toThrow(
-      "Say who asks",
-    );
-    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.id).toBe(chat.id);
+    // The work of Cloud itself that holds a chat already asks nobody.
+    const held = await addChat({ userId: member });
+    expect((await aiConversations.getConversationUnchecked({ conversationId: held }))?.id).toBe(held);
   });
 
   test("a refusal names the way only for one's own private chat", async () => {
@@ -325,14 +323,6 @@ databaseSuite()("who asks for a chat", () => {
     expect(await ask({ storedPersonId: member })).toBe("only_in_person");
     expect(await ask(await inBrowser(stranger))).toBe("not_found");
     expect(await ask(await inBrowser(stranger), createAiShortId())).toBe("not_found");
-  });
-
-  test("the former owner is the same question as a stored person", async () => {
-    const chat = await chatOf(await addChat({ userId: member }));
-    const find = async (input: AiChatAskerInput) => (await aiConversations.getConversation({ ...input, conversationId: chat.id }))?.id;
-    expect(await find({ ownerUserId: member })).toBe(chat.id);
-    expect(await find({ asker: { storedPersonId: member } })).toBe(chat.id);
-    expect(await find({ ownerUserId: stranger })).toBeUndefined();
   });
 
   test("a query that locks a chat asks for a request and for a stored person alike", async () => {

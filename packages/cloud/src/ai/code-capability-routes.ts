@@ -80,7 +80,7 @@ export function createCodeCapabilityRoutes(
       const conversationId = c.req.param("conversationId")!;
       const turnId = c.req.param("turnId")!;
       try {
-        await authorizeCodeExecution(conversationId, turnId, actor.user.id, { store });
+        await authorizeCodeExecution(conversationId, turnId, { storedPersonId: actor.user.id }, { store });
       } catch {
         return denied();
       }
