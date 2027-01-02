@@ -3,12 +3,14 @@ import { Button, dialogCore, PanelDialog, panelDialogOptions, TextInput } from "
 import { createSignal, Show } from "solid-js";
 import type { AiStoredMessage, AiUserContentPart } from "../types";
 import type { AiRetryDraft, AiRetrySend } from "./message-actions";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
 
 /** "Edit and send again" for a person's message: loaded with the first press, so no chat's first frame carries it. */
 export const openModifyRetryDialog = (entry: AiStoredMessage, send: AiRetrySend, locale: string, resumed?: AiRetryDraft) => {
   const t = aiChatMessages(locale);
+  const d = aiMessageDialogMessages(locale);
   const closed: Promise<unknown> = dialogCore.open<void>((close) => {
     // The edited words go without the message's quotes, which the server keeps as it checked them.
     const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
@@ -37,11 +39,11 @@ export const openModifyRetryDialog = (entry: AiStoredMessage, send: AiRetrySend,
 
     return (
       <PanelDialog>
-        <PanelDialog.Header title={t.retryTitle} icon="ti ti-pencil" close={close} />
+        <PanelDialog.Header title={d.retryTitle} icon="ti ti-pencil" close={close} />
         <PanelDialog.Body>
           <TextInput
-            label={t.retryPrompt}
-            description={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}
+            label={d.retryPrompt}
+            description={entry.meta?.quotes?.length ? d.retryPromptHintQuotes : d.retryPromptHint}
             multiline
             lines={8}
             value={draft}

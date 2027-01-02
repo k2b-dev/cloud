@@ -1,6 +1,7 @@
 import { confirm } from "@k2b/ui/v2";
 import { type AiMessageTimelineItem, buildAiMessageTimeline } from "../timeline";
 import type { AiStoredMessage } from "../types";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { aiChatMessages } from "./messages";
 
 type RetryWindow = {
@@ -47,15 +48,15 @@ export const askToRetry = async (
   pressed: Element | null,
   onAsk?: () => void | Promise<void>,
 ): Promise<boolean> => {
-  const t = aiChatMessages(locale);
+  const d = aiMessageDialogMessages(locale);
   let agreed = 0;
   for (let count = laterMessages(window, entry); count > agreed; count = laterMessages(window, entry)) {
     if (!agreed) await onAsk?.();
     const yes = await confirm({
-      title: t.retryDeletesTitle({ count }),
-      description: t.retryDeletesText({ count }),
-      confirm: t.retryDeletes,
-      cancel: t.cancel,
+      title: d.retryDeletesTitle({ count }),
+      description: d.retryDeletesText({ count }),
+      confirm: d.retryDeletes,
+      cancel: aiChatMessages(locale).cancel,
       danger: true,
     });
     if (!yes) {

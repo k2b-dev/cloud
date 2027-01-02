@@ -5,6 +5,7 @@ import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import type { AiMessageFeedbackReason } from "../types";
 import type { AiChatMessageDialogs } from "./message-actions";
+import { aiMessageDialogMessages } from "./message-dialog-messages";
 import { assistantResponseInfo } from "./message-info-data";
 import { displayToolName, formatWorkedDuration, userContentWithEditedVisibleText, userVisibleTextFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
@@ -99,6 +100,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
   feedback: ({ locale, send }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const [chosen, setChosen] = createSignal<AiMessageFeedbackReason[]>([]);
       const [comment, setComment] = createSignal("");
       const valid = () => chosen().length > 0 || comment().trim().length > 0;
@@ -132,7 +134,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             <Input multiline rows={3} maxLength={1_000} value={comment()} onInput={setComment} />
           </Field>
           <Show when={step.failed()}>
-            <Notice tone="bad">{t.feedbackFailed}</Notice>
+            <Notice tone="bad">{d.feedbackFailed}</Notice>
           </Show>
         </Dialog>
       );
@@ -141,6 +143,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
   messageInfo: ({ locale, entries }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const info = assistantResponseInfo(entries, locale);
       const number = (value: number) => value.toLocaleString(locale);
       const tokens = (value: number | null) => (value === null ? "–" : number(value));
@@ -157,32 +160,32 @@ export const messageDialogsV2: AiChatMessageDialogs = {
           <Show when={info} fallback={<Text muted>{t.infoUnknown}</Text>}>
             {(info) => (
               <>
-                <Section level={3} title={t.infoDetails}>
+                <Section level={3} title={d.infoDetails}>
                   <Facts items={info().meta} />
                 </Section>
                 <Show when={info().timing}>
                   {(timing) => (
-                    <Section level={3} title={t.infoTiming}>
+                    <Section level={3} title={d.infoTiming}>
                       {/* Worked = writing + tool execution; waiting for approvals and answers is listed separately. */}
                       <Facts
                         items={[
-                          { label: t.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: t.infoWorkedHint },
-                          { label: t.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
+                          { label: d.infoWorked, value: formatWorkedDuration(timing().totalElapsedMs), hint: d.infoWorkedHint },
+                          { label: d.infoGeneration, value: formatWorkedDuration(timing().generationMs) },
                           {
-                            label: t.infoToolTime,
+                            label: d.infoToolTime,
                             value: timing().toolExecutionMs > 0 ? formatWorkedDuration(timing().toolExecutionMs) : "–",
                           },
                           {
-                            label: t.infoWaiting,
+                            label: d.infoWaiting,
                             value: timing().actionWaitMs > 0 ? formatWorkedDuration(timing().actionWaitMs) : "–",
-                            hint: t.infoWaitingHint,
+                            hint: d.infoWaitingHint,
                           },
-                          { label: t.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
+                          { label: d.infoWallClock, value: formatWorkedDuration(timing().wallMs) },
                           {
-                            label: t.infoSpeed,
+                            label: d.infoSpeed,
                             value:
                               timing().outputTokensPerSecond !== undefined
-                                ? t.infoTokensPerSecond({
+                                ? d.infoTokensPerSecond({
                                     value: timing().outputTokensPerSecond!.toLocaleString(locale, { maximumFractionDigits: 1 }),
                                   })
                                 : "–",
@@ -192,16 +195,16 @@ export const messageDialogsV2: AiChatMessageDialogs = {
                     </Section>
                   )}
                 </Show>
-                <Section level={3} title={t.infoUsage}>
+                <Section level={3} title={d.infoUsage}>
                   <Facts
                     items={[
-                      { label: t.infoInputTokens, value: tokens(info().usage.input) },
-                      { label: t.infoOutputTokens, value: tokens(info().usage.output) },
-                      { label: t.infoTotalTokens, value: tokens(info().usage.total) },
-                      { label: t.assistantTurns, value: number(info().turns) },
-                      { label: t.toolCalls, value: number(info().toolCallCount) },
+                      { label: d.infoInputTokens, value: tokens(info().usage.input) },
+                      { label: d.infoOutputTokens, value: tokens(info().usage.output) },
+                      { label: d.infoTotalTokens, value: tokens(info().usage.total) },
+                      { label: d.assistantTurns, value: number(info().turns) },
+                      { label: d.toolCalls, value: number(info().toolCallCount) },
                       {
-                        label: t.toolIssues,
+                        label: d.toolIssues,
                         value:
                           issues.length > 0
                             ? `${number(issueTotal)} · ${issues.map((issue) => `${issue.count} ${issue.label}`).join(" · ")}`
@@ -211,7 +214,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
                   />
                 </Section>
                 <Show when={info().tools.length > 0}>
-                  <Section level={3} title={t.infoTools} summary={t.infoToolsHint}>
+                  <Section level={3} title={d.infoTools} summary={d.infoToolsHint}>
                     <Facts
                       items={info().tools.map((tool) => ({ label: displayToolName(tool.name, locale), value: `${number(tool.count)}×` }))}
                     />
@@ -229,6 +232,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
       locale,
       (close, leave, host) => {
         const t = aiChatMessages(locale);
+        const d = aiMessageDialogMessages(locale);
         // The edited words go without the message's quotes, which the server keeps as it checked them.
         const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
         const content = () => userContentWithEditedVisibleText(entry.message, draft());
@@ -238,7 +242,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
         else if (resumed) requestAnimationFrame(() => host.querySelector("textarea")?.focus());
         return (
           <Dialog
-            title={t.retryTitle}
+            title={d.retryTitle}
             open
             onOpenChange={(open) => !open && close()}
             foot={
@@ -251,12 +255,12 @@ export const messageDialogsV2: AiChatMessageDialogs = {
                   disabled={content().length === 0}
                   onClick={() => void step.run()}
                 >
-                  {t.retrySend}
+                  {d.retrySend}
                 </Button>
               </>
             }
           >
-            <Field name="message" label={t.retryPrompt} hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}>
+            <Field name="message" label={d.retryPrompt} hint={entry.meta?.quotes?.length ? d.retryPromptHintQuotes : d.retryPromptHint}>
               <Input multiline rows={8} value={draft()} onInput={setDraft} />
             </Field>
             <Show when={step.failed()}>
@@ -271,6 +275,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
   fork: ({ locale, title, create }) =>
     show(locale, (close) => {
       const t = aiChatMessages(locale);
+      const d = aiMessageDialogMessages(locale);
       const [name, setName] = createSignal(title);
       const step = sending(() => create(name().trim()), close);
       // Enter and the button send through here: a chat needs a name.
@@ -300,7 +305,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             />
           </Field>
           <Show when={step.failed()}>
-            <Notice tone="bad">{t.forkFailed}</Notice>
+            <Notice tone="bad">{d.forkFailed}</Notice>
           </Show>
         </Dialog>
       );
