@@ -803,8 +803,9 @@ at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accoun
 
 ## The member list of a chat says whose account it is
 
-**Breaking:** `GET /api/chat/conversations/<id>/members` no longer has `serviceAccountKind`. If you
-call this route yourself, read these fields of a service account instead:
+`GET /api/chat/conversations/<id>/members` has new fields for a service account. If you call this
+route yourself, read them instead of `serviceAccountKind`, which goes with the next major version
+and is missing for an account with rights of its own that belongs to a person:
 
 | Field | What it says |
 | --- | --- |

@@ -218,7 +218,7 @@ suite("chat list search", () => {
       const response = await f.request(owner.headers, `/${chat.shortId}`);
       expect(response.status).toBe(200);
       const listed = ConversationSchema.parse(await response.json());
-      const [computed] = await sql<{ title: string }[]>`SELECT ${conversationSearchTitle(owner.context, sql)} AS title
+      const [computed] = await sql<{ title: string }[]>`SELECT ${conversationSearchTitle(owner.context, [], sql)} AS title
         FROM chat.conversations c WHERE c.id = ${chat.id}::uuid`;
       expect(computed?.title).toBe(listed.title);
       expect((await search(owner, listed.title)).items).toContainEqual(
