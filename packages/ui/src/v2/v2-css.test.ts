@@ -505,6 +505,12 @@ test("no :has() stands inside another :has(), which a browser drops with its who
   expect(nested).toEqual([]);
 });
 
+test("what stands above the bar of a list keeps the edge that it has in the column itself", () => {
+  const lists = [...css.matchAll(/:is\(([^()]*\.k2-scroll, [^()]*\.k2-band\b[^()]*)/g)].map((match) => match[1]!);
+  expect(lists.length).toBeGreaterThan(20);
+  expect(lists.filter((list) => !list.includes(".k2-above"))).toEqual([]);
+});
+
 test("no state has a round sign: a motif or one line of text", () => {
   expect(css).not.toMatch(/\.k2-sign\b(?!-)/);
 });

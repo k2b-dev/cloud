@@ -29,7 +29,8 @@
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  margin-block-start: 8px;
+  /* the search below never covers the edge of a number, which a finger hits */
+  margin-block: 8px 4px;
   padding-inline: var(--k2-edge);
 }
 .me-activity-problems > span {

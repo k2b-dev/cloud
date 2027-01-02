@@ -363,7 +363,7 @@
   color: inherit;
 }
 .k2-ui > .k2-text,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text {
   display: block;
   padding-inline: var(--k2-edge);
 }
@@ -619,9 +619,9 @@
    invisible extension can cover the next link, a fact's copy button or the line above. */
 @media (any-pointer: coarse) {
   .k2-ui > .k2-text[href],
-  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text[href],
+  .k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text[href],
   .k2-ui > .k2-inline > .k2-text[href],
-  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-inline > .k2-text[href],
+  .k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-inline > .k2-text[href],
   .k2-ui .k2-fact-value > .k2-held > a[href]:not(.k2-btn),
   .k2-ui .k2-ohead-fact > dd > .k2-text[href],
   .k2-ui :is(.k2-ohead-meta, .k2-record-meta) > .k2-text[href] {
@@ -8647,12 +8647,12 @@
 .k2-ui .k2-inline > * {
   flex: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-inline {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-inline {
   padding: 0 var(--k2-edge);
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
    a line that fits stays one line. `Inline wrap` does so wherever it stands (a field, a ported value). */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-board-foot) > .k2-inline,
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-board-foot) > .k2-inline,
 .k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
@@ -8675,7 +8675,7 @@
 /* A text that ends the line wraps its words: a sentence longer than the line (a note beside its sign, a phone's column)
    takes the rest of the line beside what stands before it and breaks between its words there, never running past the
    column's edge, where the line would cut it. With less than 12 characters of room left it starts the next line. */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline > .k2-text:last-child {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline > .k2-text:last-child {
   flex: 1 1 0%;
   min-width: min(12ch, 100%);
 }
@@ -8683,19 +8683,19 @@
    forms) with such a line: its things and its end flow as one line that wraps, the end after the last thing when it
    has room there. One line stays the bar's 40 px (a small control of 28 px with equal air above and below, the line
    below), only a second line makes it higher. */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]):has(> .k2-bar-start > .k2-inline) {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]):has(> .k2-bar-start > .k2-inline) {
   height: auto;
   min-height: var(--k2-h-bar);
   padding-block: calc((var(--k2-h-bar) - 1px - var(--k2-h-control-small)) / 2);
   flex-wrap: wrap;
   row-gap: 8px;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]) > .k2-bar-start:has(> .k2-inline),
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]) > .k2-bar-start > .k2-inline {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]) > .k2-bar-start:has(> .k2-inline),
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, [data-slot="status"]) > .k2-bar:not([data-status-row]) > .k2-bar-start > .k2-inline {
   display: contents;
 }
 /* a button in the flow of a column keeps its own width and stands on the text edge (only the phone's FAB is wide) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-btn {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-btn {
   align-self: flex-start;
   margin-inline: var(--k2-edge);
   /* the text edge a `flush` button reaches past (below) */
@@ -11608,7 +11608,7 @@
   }
 }
 /* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
   width: auto;
   margin-inline: var(--k2-edge);
 }
@@ -11634,11 +11634,11 @@
   width: auto;
 }
 /* a select and an icon input are as wide as their field; without one, as wide as the column between its edges */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input:is([data-k2-part="Select"], [data-k2-part="IconInput"]) {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input:is([data-k2-part="Select"], [data-k2-part="IconInput"]) {
   width: auto;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-choice,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-choices {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-choice,
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-choices {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-choice[data-label-hidden] {
@@ -11785,7 +11785,7 @@
   border-radius: var(--k2-seg-radius);
   background: var(--k2-seg-track);
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-seg {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-seg {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-seg-item {
@@ -12330,8 +12330,8 @@
 .k2-ui .k2-field:where([data-unlabelled]) {
   grid-template-rows: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-field,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-fswap {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-field,
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-fswap {
   padding: 0 var(--k2-edge);
 }
 /* Field.Swap: the versions of what a choice asks lie in one place, the tallest gives its height, and only the one shown
@@ -12408,14 +12408,14 @@
   align-content: center;
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside, .k2-fswap) {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside, .k2-fswap) {
   max-width: 600px;
 }
 /* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
    on the text edge */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-icons-picker {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input,
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color,
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-icons-picker {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -12875,7 +12875,7 @@
   gap: 12px;
   min-width: 0;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-fbeside {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-fbeside {
   padding: 0 var(--k2-edge);
 }
 /* the group keeps the text edge; a row of fields in it keeps none of its own */
@@ -16337,7 +16337,7 @@
   }
 }
 .k2-ui
-  :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
+  :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
   > :is(.k2-digest, .k2-loading)
   .k2-event[data-timeline],
 .k2-ui .k2-virtual .k2-event[data-virtual-event],
@@ -23189,7 +23189,7 @@
   min-width: 0;
 }
 /* in a column the group carries the text edge itself, as a line of things does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-reactions {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-reactions {
   padding: 0 var(--k2-edge);
 }
 .k2-ui .k2-reaction-emoji {
@@ -27377,7 +27377,7 @@
     margin: -12px -4px;
   }
   /* Only flow bars grow around a field. Head/status/foot slots keep their frame and collapse contracts. */
-  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-bar:has(.k2-input) {
+  .k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-bar:has(.k2-input) {
     min-height: 52px;
   }
   /* Keep one text line above the foot when a control scrolls into view. Native focus must not scroll a radio
@@ -27398,7 +27398,7 @@
   min-width: 0;
 }
 /* in a column's flow it keeps the text edge, as a field does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-rowbox {
+.k2-ui :is(.k2-scroll, .k2-above, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-rowbox {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-rowbox-in {
